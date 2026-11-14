@@ -1,5 +1,9 @@
 # Working rules for Ovygram
 
+- Mandatory UI rule: every Ovygram-owned dialog and window uses Telegram's
+  native UI components and theme palette, including plugin installation,
+  warnings and confirmations. Do not introduce unstyled Qt/OS message boxes.
+  Plugin descriptions must remain complete, wrapping and scrolling as needed.
 - Windows builds run only through GitHub Actions and only after the owner
   explicitly commands a build. Do not run local Windows CMake/compiler/native
   smoke builds, or dispatch a workflow merely because a change is ready.
