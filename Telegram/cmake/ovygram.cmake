@@ -150,6 +150,9 @@ add_custom_target(ovygram_sdk
 )
 add_dependencies(Telegram ovygram_host ovygram_sdk)
 if (WIN32)
+    # Static Qt Network uses the Windows DNS API for lookups.
+    target_link_libraries(Telegram PRIVATE dnsapi)
+
     add_executable(OvygramUpdater WIN32
         SourceFiles/_other/ovygram_updater_win.cpp
     )
