@@ -1,21 +1,42 @@
+"""Decorates the opened chat row, hides the emoji button, and adds a compose hotkey.
+
+Shows how to:
+- paint a chat list decoration with ui.decorate_chat and remove it on chat_changed;
+- hide a built-in compose button (ui.element("compose.emoji"));
+- bind a focused keyboard shortcut (Ctrl+Alt+U) on compose.field and modify text
+  with ui.compose_text / ui.set_compose_text.
+"""
+
 from base_plugin import BasePlugin
 from desktop import client, ui
 from desktop_utils import run_on_ui
 from ui.settings import Switch
 
 __id__ = "chat_style"
-__name__ = "Список чатов и строка ввода"
-__version__ = "1.0.0"
+__name__ = "Chat List & Compose"
+__name_i18n__ = {"en": "Chat List & Compose", "ru": "Список чатов и строка ввода"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Метка на открытом чате в списке, скрытая кнопка эмодзи и "
-                   "Ctrl+Alt+U, который делает текст в поле заглавным.")
+__description__ = ("Highlights the opened chat in the list, hides the emoji button, and "
+                   "binds Ctrl+Alt+U to uppercase text in the compose field.")
+__description_i18n__ = {
+    "en": ("Highlights the opened chat in the list, hides the emoji button, and "
+           "binds Ctrl+Alt+U to uppercase text in the compose field."),
+    "ru": ("Метка на открытом чате в списке, скрытая кнопка эмодзи и "
+           "Ctrl+Alt+U, который делает текст в поле заглавным."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class ChatStylePlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {"hide_emoji": "Hide emoji button"},
+        "ru": {"hide_emoji": "Скрыть кнопку эмодзи"},
+    }
+
     def on_plugin_load(self):
         self.mark = None
         self.subscribe("chat_changed", lambda event: self.mark_chat(event.chat))
@@ -52,4 +73,4 @@ class ChatStylePlugin(BasePlugin):
         self.run_async(run())
 
     def create_settings(self):
-        return [Switch("hide_emoji", "Скрыть кнопку эмодзи", True)]
+        return [Switch("hide_emoji", self.tr("hide_emoji"), True)]

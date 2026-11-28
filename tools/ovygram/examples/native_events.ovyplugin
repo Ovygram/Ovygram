@@ -1,19 +1,47 @@
+"""Watches Qt windows, menus, and signals via desktop.native.
+
+Shows how to:
+- observe native window, dialog, and popup events with native.on_window;
+- connect to a Qt signal (windowTitleChanged) via native.connect;
+- list a widget's Qt slots via native.methods on a Ctrl+Alt+N hotkey.
+"""
+
 from base_plugin import BasePlugin
 from desktop import native, ui
 
 __id__ = "native_events"
-__name__ = "События Qt"
-__version__ = "1.0.0"
+__name__ = "Qt Native Events"
+__name_i18n__ = {"en": "Qt Native Events", "ru": "События Qt"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Пишет в журнал открытие окон и меню и смену заголовка окна "
-                   "(в нём счётчик непрочитанных); Ctrl+Alt+N показывает слоты окна.")
+__description__ = ("Logs window/menu lifecycle events and window title changes "
+                   "(unread counter); Ctrl+Alt+N lists the main window's Qt slots.")
+__description_i18n__ = {
+    "en": ("Logs window/menu lifecycle events and window title changes "
+           "(unread counter); Ctrl+Alt+N lists the main window's Qt slots."),
+    "ru": ("Пишет в журнал открытие окон и меню и смену заголовка окна "
+           "(в нём счётчик непрочитанных); Ctrl+Alt+N показывает слоты окна."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class NativeEventsPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "window_title": "Window title: {title}",
+            "slots_count": "{cls}: {count} slots",
+            "slots_title": "Window Slots",
+        },
+        "ru": {
+            "window_title": "Заголовок окна: {title}",
+            "slots_count": "{cls}: {count} слотов",
+            "slots_title": "Слоты окна",
+        },
+    }
+
     def on_plugin_load(self):
         native.on_window(self.on_window)
         ui.on_key("Ctrl+Alt+N", self.show_slots, replace=True)
@@ -27,7 +55,7 @@ class NativeEventsPlugin(BasePlugin):
         window = await ui.widget_tree(depth=0)
         if window is not None:
             native.connect(window, "windowTitleChanged",
-                           lambda title: self.log(f"Заголовок окна: {title}"))
+                           lambda title: self.log(self.tr("window_title", title=title)))
 
     async def show_slots(self):
         window = await ui.widget_tree(depth=0)
@@ -35,7 +63,11 @@ class NativeEventsPlugin(BasePlugin):
             return
         slots = [item["signature"] for item in await native.methods(window)
                  if item["type"] == "slot"]
-        ui.show_dialog(ui.Column(
-            ui.Text(f"{window['cls']}: {len(slots)} слотов"),
-            *(ui.Text(signature) for signature in slots[:40]),
-        ), title="Слоты окна")
+        ui.show_dialog(
+            ui.Column(
+                ui.Text(self.tr("slots_count", cls=window["cls"], count=len(slots)), bold=True),
+                *(ui.Text(signature) for signature in slots[:40]),
+                gap=4,
+            ),
+            title=self.tr("slots_title"),
+        )

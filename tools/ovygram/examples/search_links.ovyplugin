@@ -1,22 +1,50 @@
+"""Filters native Telegram message search results to messages with 2+ links.
+
+Shows how to:
+- add a button to the native search actions bar ("search.actions", SDK 4);
+- register a per-window/per-chat predicate filter with desktop.search.add_filter;
+- embed a live filter chip bar via ui.Insert with a "Load more" trigger (rule.more).
+"""
+
 from base_plugin import BasePlugin
 from desktop import search, ui
 
 __id__ = "search_links"
-__name__ = "Поиск сообщений с двумя ссылками"
-__version__ = "1.0.0"
+__name__ = "Two-Links Search Filter"
+__name_i18n__ = {"en": "Two-Links Search Filter", "ru": "Поиск сообщений с двумя ссылками"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Фильтр штатной выдачи сообщений для активного окна и чата."
+__description__ = "Filters native message search results in the active window to messages with at least two links."
+__description_i18n__ = {
+    "en": "Filters native message search results in the active window to messages with at least two links.",
+    "ru": "Фильтр штатной выдачи сообщений для активного окна и чата (не менее двух ссылок).",
+}
 __platform__ = "desktop"
 __desktop_sdk__ = 4
 __requirements__ = []
 
 
 class SearchLinksPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "tooltip": "Only messages with at least two links",
+            "chip": "Two links ×",
+            "more": "Search further",
+        },
+        "ru": {
+            "tooltip": "Только сообщения с двумя ссылками",
+            "chip": "Две ссылки ×",
+            "more": "Искать дальше",
+        },
+    }
+
     def on_plugin_load(self):
         self.active = {}
-        ui.add_panel_button("search.actions", "2↗", self.toggle,
-                            tooltip="Только сообщения с двумя ссылками")
+        self.button = ui.add_panel_button(
+            "search.actions", "2↗", self.toggle, tooltip=self.tr("tooltip"))
+        self.subscribe("language_changed",
+                       lambda _: self.button.update(tooltip=self.tr("tooltip")))
 
     def toggle(self, panel):
         key = (panel.account_id, panel.chat.id, panel.handle)
@@ -25,8 +53,12 @@ class SearchLinksPlugin(BasePlugin):
             return
         rule = search.add_filter(panel.handle, panel.account_id, lambda row: row.links >= 2,
                                  chat=panel.chat, media="url")
-        content = ui.Row(ui.Button("Две ссылки ×", lambda: self.close_filter(key)),
-                         ui.Button("Искать дальше", rule.more))
+        content = ui.Row(
+            ui.Button(self.tr("chip"), lambda: self.close_filter(key),
+                      variant="chip", width="fit"),
+            ui.Button(self.tr("more"), rule.more, variant="subtle", width="fit"),
+            ui.Spacer(0, stretch=1),
+        )
         bar = ui.Insert(panel.handle, content, on_close=lambda: self.closed(key, rule))
         self.active[key] = (rule, bar)
         bar.show()

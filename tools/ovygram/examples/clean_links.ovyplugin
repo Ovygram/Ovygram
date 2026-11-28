@@ -16,14 +16,21 @@ from hook_utils import MODIFY, HookResult
 from ui.settings import Switch
 
 __id__ = "clean_links"
-__name__ = "Чистые ссылки"
-__version__ = "1.0.0"
+__name__ = "Clean Links"
+__name_i18n__ = {"en": "Clean Links", "ru": "Чистые ссылки"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Убирает из отправляемых ссылок метки отслеживания: utm_*, fbclid, gclid, "
-                   "si, igshid и другие.")
+__description__ = ("Strips tracking parameters (utm_*, fbclid, gclid, si, igshid, and others) "
+                   "from outgoing links.")
+__description_i18n__ = {
+    "en": ("Strips tracking parameters (utm_*, fbclid, gclid, si, igshid, and others) "
+           "from outgoing links."),
+    "ru": ("Убирает из отправляемых ссылок метки отслеживания: utm_*, fbclid, gclid, "
+           "si, igshid и другие."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 URL = re.compile(r"https?://[^\s<>\"']+")
@@ -54,13 +61,18 @@ def clean_text(text):
 
 
 class CleanLinksPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {"enabled": "Clean outgoing links"},
+        "ru": {"enabled": "Очищать ссылки"},
+    }
+
     def on_plugin_load(self):
         # Without request= the hook sees media and albums too; text is None
         # for an album, whose captions are in request.multi_media.
         self.add_hook("before_send", self.before_send)
 
     def create_settings(self):
-        return [Switch("enabled", "Очищать ссылки", True)]
+        return [Switch("enabled", self.tr("enabled"), True)]
 
     def before_send(self, message):
         text = message.text

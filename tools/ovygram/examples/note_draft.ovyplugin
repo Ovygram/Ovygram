@@ -1,27 +1,77 @@
+"""Local note draft edited in a standalone plugin window.
+
+Shows how to:
+- open a plugin ui.Window from both the main menu and a ui.settings.Link;
+- validate form inputs, update status tones dynamically, and persist a dict
+  in plugin settings;
+- localize metadata, settings, and window controls in English and Russian.
+"""
+
 from base_plugin import BasePlugin
 from desktop import ui
 from ui.settings import Link
 
 __id__ = "note_draft"
-__name__ = "Черновик заметки"
-__version__ = "1.0.0"
+__name__ = "Note Draft"
+__name_i18n__ = {"en": "Note Draft", "ru": "Черновик заметки"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Локальный черновик из заголовка, одной строки текста и отметки о закреплении."
+__description__ = "A local note draft with a title, one line of text, and a pin toggle."
+__description_i18n__ = {
+    "en": "A local note draft with a title, one line of text, and a pin toggle.",
+    "ru": "Локальный черновик из заголовка, одной строки текста и отметки о закреплении.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class NoteDraftPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "title": "Note Draft",
+            "open_link": "Open draft",
+            "open_desc": "Also available in the main menu",
+            "default_title": "Weekend idea",
+            "default_text": "Stop by the bookstore and pick a gift",
+            "title_placeholder": "Title",
+            "note_placeholder": "Note text",
+            "pin": "Pin draft",
+            "save": "Save",
+            "missing": "Fill in both the title and text.",
+            "saved": "Draft saved",
+        },
+        "ru": {
+            "title": "Черновик заметки",
+            "open_link": "Открыть черновик",
+            "open_desc": "Также доступно в главном меню",
+            "default_title": "Идея для выходных",
+            "default_text": "Зайти в книжный и выбрать подарок",
+            "title_placeholder": "Заголовок",
+            "note_placeholder": "Текст заметки",
+            "pin": "Закрепить черновик",
+            "save": "Сохранить",
+            "missing": "Заполните заголовок и текст",
+            "saved": "Черновик сохранён",
+        },
+    }
+
     def on_plugin_load(self):
         self.window = None
-        ui.add_menu_item("main", "Черновик заметки", lambda _: self.open_draft())
+        self.menu_item = None
+        self.register_menu()
+        self.subscribe("language_changed", lambda _: self.register_menu())
+
+    def register_menu(self):
+        if self.menu_item is not None:
+            self.menu_item.remove()
+        self.menu_item = ui.add_menu_item("main", self.tr("title"), lambda _: self.open_draft())
 
     def create_settings(self):
         return [
-            Link("open_draft", "Открыть черновик", self.open_draft,
-                 description="Также доступно в главном меню"),
+            Link("open_draft", self.tr("open_link"), self.open_draft,
+                 description=self.tr("open_desc")),
         ]
 
     def open_draft(self):
@@ -29,41 +79,45 @@ class NoteDraftPlugin(BasePlugin):
             self.window.close()
 
         draft = self.get_setting("draft", {
-            "title": "Идея для выходных",
-            "text": "Зайти в книжный и выбрать подарок",
+            "title": self.tr("default_title"),
+            "text": self.tr("default_text"),
             "pinned": False,
         })
-        status = ui.Text("")
+        status = ui.Text("", tone="muted")
 
         def clear_status(_):
-            window.update(status, text="")
+            window.update(status, text="", tone="muted")
 
-        title = ui.Input(text=draft["title"], placeholder="Заголовок", on_change=clear_status)
-        note = ui.Input(text=draft["text"], placeholder="Текст заметки", on_change=clear_status)
-        pinned = ui.Switch("Закрепить черновик", value=draft["pinned"], on_toggle=clear_status)
+        title = ui.Input(text=draft["title"], placeholder=self.tr("title_placeholder"),
+                         on_change=clear_status)
+        note = ui.Input(text=draft["text"], placeholder=self.tr("note_placeholder"),
+                        on_change=clear_status)
+        pinned = ui.Switch(self.tr("pin"), value=draft["pinned"], on_toggle=clear_status)
 
         def save():
             title_text = title.props["text"].strip()
             note_text = note.props["text"].strip()
             if not title_text or not note_text:
-                window.update(status, text="Заполните заголовок и текст")
+                window.update(status, text=self.tr("missing"), tone="attention")
                 return
             self.set_setting("draft", {
                 "title": title_text,
                 "text": note_text,
                 "pinned": pinned.props["value"],
             })
-            window.update(status, text="Черновик сохранён")
+            window.update(status, text=self.tr("saved"), tone="positive")
 
         window = ui.Window(
             ui.Column(
                 title,
                 note,
                 pinned,
-                ui.Row(status, ui.Button("Сохранить", on_click=save, width="fit")),
+                ui.Row(status, ui.Button(self.tr("save"), on_click=save, width="fit")),
+                gap=8,
             ),
-            title="Черновик заметки",
+            title=self.tr("title"),
             width=460,
             height=350,
+            max_content_width=460,
         )
         self.window = window.show()
