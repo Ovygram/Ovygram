@@ -2,8 +2,8 @@
 
 Shows how to:
 - read a chat's history page by page with client.history and offset_id;
-- report progress in an open window while a long task runs;
-- stop the work when the user closes the window (on_close);
+- report progress with ui.Progress in an open window while a long task runs;
+- stop the work when the user closes the window;
 - draw charts on a Canvas with fill_rect and text commands.
 """
 
@@ -15,14 +15,21 @@ from desktop import client, ui
 from ui.settings import Selector
 
 __id__ = "chat_stats"
-__name__ = "Статистика чата"
-__version__ = "1.0.0"
+__name__ = "Chat Statistics"
+__name_i18n__ = {"en": "Chat Statistics", "ru": "Статистика чата"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Пункт «Статистика сообщений» в меню чата: самые активные участники и "
-                   "активность по часам за последние сообщения.")
+__description__ = ("Adds a Message Statistics item to the chat menu: most active senders "
+                   "and hourly activity across recent messages.")
+__description_i18n__ = {
+    "en": ("Adds a Message Statistics item to the chat menu: most active senders "
+           "and hourly activity across recent messages."),
+    "ru": ("Пункт «Статистика сообщений» в меню чата: самые активные участники и "
+           "активность по часам за последние сообщения."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 LIMITS = [500, 1000, 3000]
@@ -61,31 +68,68 @@ def hours_chart(hours, width=420):
 
 
 class ChatStatsPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "menu": "Message statistics",
+            "limit": "Messages to inspect",
+            "loading": "Loading history…",
+            "top_senders": "Most active",
+            "by_hour": "Messages by hour",
+            "title": "Statistics: {chat}",
+            "error": "Error: {error}",
+            "loaded": "Loaded messages: {total}…",
+            "analyzed": "Analyzed messages: {total}",
+        },
+        "ru": {
+            "menu": "Статистика сообщений",
+            "limit": "Сколько сообщений смотреть",
+            "loading": "Загружаю историю…",
+            "top_senders": "Самые активные",
+            "by_hour": "Сообщения по часам",
+            "title": "Статистика: {chat}",
+            "error": "Ошибка: {error}",
+            "loaded": "Загружено сообщений: {total}…",
+            "analyzed": "Проанализировано сообщений: {total}",
+        },
+    }
+
     def on_plugin_load(self):
-        ui.add_menu_item("chat", "Статистика сообщений", self.open)
+        self.menu_item = None
+        self.register_menu()
+        self.subscribe("language_changed", lambda _: self.register_menu())
+
+    def register_menu(self):
+        if self.menu_item is not None:
+            self.menu_item.remove()
+        self.menu_item = ui.add_menu_item("chat", self.tr("menu"), self.open)
 
     def create_settings(self):
-        return [Selector("limit", "Сколько сообщений смотреть", [str(item) for item in LIMITS], 1)]
+        return [Selector("limit", self.tr("limit"), [str(item) for item in LIMITS], 1)]
 
     async def open(self, menu):
-        status = ui.Text("Загружаю историю…")
+        status = ui.Text(self.tr("loading"), tone="muted")
+        progress = ui.Progress(0.0)
         senders_canvas = ui.Canvas(BARS_HEIGHT)
         hours_canvas = ui.Canvas(90)
-        window = ui.Window(ui.Column(
-            status,
-            ui.Text("Самые активные:"),
-            senders_canvas,
-            ui.Text("Сообщения по часам:"),
-            hours_canvas,
-        ), title=f"Статистика: {menu.chat.name}", width=460, height=520)
-        window.show()
+        window = ui.Window(
+            ui.Column(
+                status,
+                progress,
+                ui.Card(ui.Text(self.tr("top_senders"), bold=True), senders_canvas, gap=6),
+                ui.Card(ui.Text(self.tr("by_hour"), bold=True), hours_canvas, gap=6),
+                gap=10,
+            ),
+            title=self.tr("title", chat=menu.chat.name),
+            width=480,
+            height=560,
+        ).show()
         try:
-            await self.collect(menu, window, status, senders_canvas, hours_canvas)
+            await self.collect(menu, window, status, progress, senders_canvas, hours_canvas)
         except Exception as error:
             if not window.closed:
-                window.update(status, text=f"Ошибка: {error}")
+                window.update(status, text=self.tr("error", error=error), tone="attention")
 
-    async def collect(self, menu, window, status, senders_canvas, hours_canvas):
+    async def collect(self, menu, window, status, progress, senders_canvas, hours_canvas):
         chat, limit = menu.chat, LIMITS[self.get_setting("limit", 1)]
         accounts = {account.id: account for account in await client.accounts()}
         me = accounts[chat.account_id].user_id
@@ -99,7 +143,8 @@ class ChatStatsPlugin(BasePlugin):
                 hours[time.localtime(message.date).tm_hour] += 1
             total += len(page)
             offset = page[-1].id
-            window.update(status, text=f"Загружено сообщений: {total}…")
+            window.update(progress, value=min(1.0, total / limit))
+            window.update(status, text=self.tr("loaded", total=total))
         if window.closed:
             return
         names = [(await self.name_of(chat, sender), count)
@@ -108,7 +153,8 @@ class ChatStatsPlugin(BasePlugin):
         window.draw(senders_canvas, commands)
         commands, _ = hours_chart(hours)
         window.draw(hours_canvas, commands)
-        window.update(status, text=f"Проанализировано сообщений: {total}")
+        window.update(progress, value=1.0)
+        window.update(status, text=self.tr("analyzed", total=total))
 
     @staticmethod
     def sender_of(message, chat, me):

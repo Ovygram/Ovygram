@@ -1,19 +1,47 @@
+"""Bar pinned above messages of the opened chat, with a live counter and actions.
+
+Shows how to:
+- attach a ui.ChatBar to the active chat and replace it on chat_changed;
+- center controls inside a Row with stretching Spacers and width="fit";
+- update text in place on incoming messages and keep primary/secondary button roles.
+"""
+
 from base_plugin import BasePlugin
 from desktop import client, ui
 from desktop_utils import run_on_ui
 
 __id__ = "chat_bar"
-__name__ = "Полоса в чате"
-__version__ = "1.0.0"
+__name__ = "Chat Bar"
+__name_i18n__ = {"en": "Chat Bar", "ru": "Полоса в чате"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Полоса над сообщениями открытого чата со счётчиком и кнопками."
+__description__ = "Displays a bar above messages of the opened chat with a counter and buttons."
+__description_i18n__ = {
+    "en": "Displays a bar above messages of the opened chat with a counter and buttons.",
+    "ru": "Полоса над сообщениями открытого чата со счётчиком и кнопками.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class ChatBarPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "counter": "🧩 {chat}: {count} new messages",
+            "greet": "Say hi",
+            "hide": "Hide",
+            "hello": "Hello 👋",
+        },
+        "ru": {
+            "counter": "🧩 {chat}: новых сообщений {count}",
+            "greet": "Поздороваться",
+            "hide": "Скрыть",
+            "hello": "Привет 👋",
+        },
+    }
+
     def on_plugin_load(self):
         self.bar = None
         self.chat = None
@@ -21,6 +49,7 @@ class ChatBarPlugin(BasePlugin):
         self.counter = None
         self.subscribe("chat_changed", self.on_chat)
         self.subscribe("new_message", self.on_message)
+        self.subscribe("language_changed", lambda _: self.refresh_bar())
         self.run_async(self.show_for_current_chat())
 
     async def show_for_current_chat(self):
@@ -33,6 +62,13 @@ class ChatBarPlugin(BasePlugin):
 
     def on_chat(self, event):
         self.show_bar(event.chat)
+
+    def refresh_bar(self):
+        if self.chat is not None and self.bar is not None and not self.bar.closed:
+            count = self.count
+            self.show_bar(self.chat)
+            self.count = count
+            self.bar.update(self.counter, text=self.label())
 
     def show_bar(self, chat):
         if self.bar is not None:
@@ -51,8 +87,8 @@ class ChatBarPlugin(BasePlugin):
             ui.Row(
                 ui.Spacer(0, stretch=1),
                 self.counter,
-                ui.Button("Поздороваться", on_click=self.greet, width="fit"),
-                ui.Button("Скрыть", on_click=self.hide, width="fit"),
+                ui.Button(self.tr("greet"), on_click=self.greet, width="fit"),
+                ui.Button(self.tr("hide"), on_click=self.hide, variant="secondary", width="fit"),
                 ui.Spacer(0, stretch=1),
                 align="center",
                 spacing=12,
@@ -60,7 +96,7 @@ class ChatBarPlugin(BasePlugin):
         ).show()
 
     def label(self):
-        return f"🧩 {self.chat.name}: новых сообщений {self.count}"
+        return self.tr("counter", chat=self.chat.name, count=self.count)
 
     def on_message(self, event):
         chat = self.chat
@@ -72,7 +108,7 @@ class ChatBarPlugin(BasePlugin):
 
     def greet(self):
         if self.chat is not None:
-            self.run_async(client.send_message(self.chat, "Привет 👋"))
+            self.run_async(client.send_message(self.chat, self.tr("hello")))
 
     def hide(self):
         if self.bar is not None:

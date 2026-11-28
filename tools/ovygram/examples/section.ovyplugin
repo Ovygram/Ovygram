@@ -1,46 +1,100 @@
+"""Opens a dedicated plugin page (ui.Section) in the main column from the main menu.
+
+Shows how to:
+- build a native ui.Section with Card, bold heading, and max_content_width;
+- fetch open accounts asynchronously and update a live counter in place;
+- handle section close events cleanly via on_close.
+"""
+
 from base_plugin import BasePlugin
 from desktop import client, ui
 
 __id__ = "section"
-__name__ = "Раздел плагина"
-__version__ = "1.0.0"
+__name__ = "Plugin Section"
+__name_i18n__ = {"en": "Plugin Section", "ru": "Раздел плагина"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Открывает собственную страницу плагина в основной колонке "
-                   "из главного меню: аккаунты и счётчик нажатий.")
+__description__ = ("Opens a custom plugin page in the main column from the main menu, "
+                   "listing accounts and a click counter.")
+__description_i18n__ = {
+    "en": ("Opens a custom plugin page in the main column from the main menu, "
+           "listing accounts and a click counter."),
+    "ru": ("Открывает собственную страницу плагина в основной колонке "
+           "из главного меню: аккаунты и счётчик нажатий."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class SectionPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "title": "Plugin Section",
+            "accounts": "Accounts",
+            "clicks": "Clicks: {count}",
+            "click": "Click",
+            "close": "Close",
+            "closed": "Section closed",
+        },
+        "ru": {
+            "title": "Раздел плагина",
+            "accounts": "Аккаунты",
+            "clicks": "Нажатий: {count}",
+            "click": "Нажать",
+            "close": "Закрыть",
+            "closed": "Раздел закрыт",
+        },
+    }
+
     def on_plugin_load(self):
         self.section = None
         self.clicks = 0
-        ui.add_menu_item("main", "Раздел плагина", self.open)
+        self.counter = None
+        self.menu_item = None
+        self.register_menu()
+        self.subscribe("language_changed", lambda _: self.register_menu())
 
-    async def open(self, menu):
+    def register_menu(self):
+        if self.menu_item is not None:
+            self.menu_item.remove()
+        self.menu_item = ui.add_menu_item("main", self.tr("title"), self.open)
+
+    async def open(self, _menu):
         accounts = await client.accounts()
         if self.section is not None and not self.section.closed:
             self.section.close()
-        self.counter = ui.Text(self.counter_text())
+        self.counter = ui.Text(self.counter_text(), bold=True)
         content = ui.Column(
-            ui.Text("Аккаунты:"),
-            *(ui.Text(("● " if account.active else "○ ") + account.name) for account in accounts),
-            ui.Spacer(12),
-            self.counter,
-            ui.Row(
-                ui.Button("Нажать", on_click=self.on_click, width="fit"),
-                ui.Button("Закрыть", on_click=lambda: self.section.close(), width="fit"),
-                ui.Spacer(0, stretch=1),
+            ui.Card(
+                ui.Text(self.tr("accounts"), bold=True),
+                *(ui.Text(("● " if account.active else "○ ") + account.name)
+                  for account in accounts),
+                gap=4,
             ),
+            ui.Card(
+                self.counter,
+                ui.Row(
+                    ui.Button(self.tr("click"), on_click=self.on_click, width="fit"),
+                    ui.Button(self.tr("close"), on_click=lambda: self.section.close(),
+                              variant="secondary", width="fit"),
+                    ui.Spacer(0, stretch=1),
+                ),
+                gap=8,
+            ),
+            gap=10,
         )
-        self.section = ui.Section(content, title="Раздел плагина",
-                                  on_close=lambda: self.log("Раздел закрыт"))
+        self.section = ui.Section(
+            content,
+            title=self.tr("title"),
+            max_content_width=560,
+            on_close=lambda: self.log(self.tr("closed")),
+        )
         self.section.show()
 
     def counter_text(self):
-        return f"Нажатий: {self.clicks}"
+        return self.tr("clicks", count=self.clicks)
 
     def on_click(self):
         self.clicks += 1

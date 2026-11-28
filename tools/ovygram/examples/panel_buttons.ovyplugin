@@ -1,38 +1,95 @@
+"""Adds native buttons to the chat top bar and compose bar.
+
+Shows how to:
+- register panel buttons in "chat.top_bar" and "compose" with priority and tooltip;
+- receive PanelContext(account_id, chat, panel) on click;
+- update button properties in place and clean up on unload;
+- show a native dialog with one primary footer_action.
+"""
+
 from base_plugin import BasePlugin
 from desktop import ui
 
 __id__ = "panel_buttons"
-__name__ = "Кнопки в панелях"
-__version__ = "1.0.0"
+__name__ = "Panel Buttons"
+__name_i18n__ = {"en": "Panel Buttons", "ru": "Кнопки в панелях"}
+__version__ = "1.1.0"
 __release__ = False
-__author__ = "SDK Examples"
-__description__ = ("Добавляет настоящие кнопки в верхнюю панель чата и строку ввода. "
-                   "Показывает контекст аккаунта, обновление кнопки и удаление при выгрузке.")
+__author__ = "Ovygram"
+__description__ = ("Adds native buttons to the chat top bar and compose bar. Demonstrates "
+                   "account context, live button updates, and cleanup on unload.")
+__description_i18n__ = {
+    "en": ("Adds native buttons to the chat top bar and compose bar. Demonstrates "
+           "account context, live button updates, and cleanup on unload."),
+    "ru": ("Добавляет настоящие кнопки в верхнюю панель чата и строку ввода. "
+           "Показывает контекст аккаунта, обновление кнопки и удаление при выгрузке."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class PanelButtonsPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "top_tooltip": "Context of this chat",
+            "compose_tooltip": "Compose bar action",
+            "clicks_tooltip": "Clicks: {count}",
+            "title": "Plugin Button",
+            "account": "Account: {account_id}",
+            "chat": "Chat: {name} ({chat_id})",
+            "panel": "Panel: {panel}",
+            "copy_id": "Copy chat ID",
+        },
+        "ru": {
+            "top_tooltip": "Контекст этого чата",
+            "compose_tooltip": "Действие в строке ввода",
+            "clicks_tooltip": "Нажатий: {count}",
+            "title": "Кнопка плагина",
+            "account": "Аккаунт: {account_id}",
+            "chat": "Чат: {name} ({chat_id})",
+            "panel": "Панель: {panel}",
+            "copy_id": "Скопировать ID чата",
+        },
+    }
+
     def on_plugin_load(self):
         self.clicks = 0
         self.buttons = [
             ui.add_panel_button("chat.top_bar", "★", self.clicked,
-                                tooltip="Контекст этого чата", priority=10),
+                                tooltip=self.tr("top_tooltip"), priority=10),
             ui.add_panel_button("compose", "+", self.clicked,
-                                tooltip="Действие в строке ввода"),
+                                tooltip=self.tr("compose_tooltip")),
         ]
+        self.subscribe("language_changed", lambda _: self.refresh_tooltips())
+
+    def refresh_tooltips(self):
+        if len(self.buttons) == 2:
+            top_tip = (self.tr("clicks_tooltip", count=self.clicks)
+                       if self.clicks else self.tr("top_tooltip"))
+            self.buttons[0].update(tooltip=top_tip)
+            self.buttons[1].update(tooltip=self.tr("compose_tooltip"))
 
     def clicked(self, panel):
         self.clicks += 1
-        self.buttons[0].update(tooltip=f"Нажатий: {self.clicks}")
-        dialog = ui.Dialog(ui.Column(
-            ui.Text(f"Аккаунт: {panel.account_id}"),
-            ui.Text(f"Чат: {panel.chat.name} ({panel.chat.id})"),
-            ui.Text(f"Панель: {panel.panel}"),
-            ui.Button("Закрыть", on_click=lambda: dialog.close()),
-        ), title="Кнопка плагина")
-        dialog.show()
+        self.buttons[0].update(tooltip=self.tr("clicks_tooltip", count=self.clicks))
+        dialog = None
+
+        def copy_id():
+            ui.set_clipboard(str(panel.chat.id))
+            if dialog is not None and not dialog.closed:
+                dialog.close()
+
+        dialog = ui.Dialog(
+            ui.Column(
+                ui.Text(self.tr("account", account_id=panel.account_id)),
+                ui.Text(self.tr("chat", name=panel.chat.name, chat_id=panel.chat.id)),
+                ui.Text(self.tr("panel", panel=panel.panel), tone="muted"),
+                gap=4,
+            ),
+            title=self.tr("title"),
+            footer_action=ui.Button(self.tr("copy_id"), on_click=copy_id),
+        ).show()
 
     def on_plugin_unload(self):
         # The runtime also removes any remaining buttons automatically.

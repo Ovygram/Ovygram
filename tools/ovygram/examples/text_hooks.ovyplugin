@@ -1,24 +1,43 @@
+"""Modifies or cancels outgoing text messages in a before_send hook.
+
+Shows how to:
+- filter a before_send hook to a specific TL request ("messages.sendMessage");
+- cancel sending with HookResult(CANCEL, reason=...);
+- modify outgoing text with HookResult(MODIFY, message);
+- leave ordinary messages untouched by returning HookResult().
+"""
+
 from base_plugin import BasePlugin
 from hook_utils import CANCEL, MODIFY, HookResult
 
 __id__ = "text_hooks"
-__name__ = "Обработка текста"
-__version__ = "1.0.0"
+__name__ = "Text Hooks"
+__name_i18n__ = {"en": "Text Hooks", "ru": "Обработка текста"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Команда /cancel отменяется, /upper текст отправляется заглавными буквами."
+__description__ = "Cancels /cancel messages and converts /upper text to uppercase before sending."
+__description_i18n__ = {
+    "en": "Cancels /cancel messages and converts /upper text to uppercase before sending.",
+    "ru": "Команда /cancel отменяется, а /upper текст отправляется заглавными буквами.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class TextHooksPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {"cancelled": "The /cancel command was cancelled by the example plugin."},
+        "ru": {"cancelled": "Команда /cancel отменена примером плагина."},
+    }
+
     def on_plugin_load(self):
         self.add_hook("before_send", self.before_send, request="messages.sendMessage")
 
     def before_send(self, message):
         if message.text.startswith("/cancel"):
-            return HookResult(CANCEL, reason="Команда /cancel отменена примером плагина.")
+            return HookResult(CANCEL, reason=self.tr("cancelled"))
         if message.text.startswith("/upper "):
             message.text = message.text.removeprefix("/upper ").upper()
             return HookResult(MODIFY, message)

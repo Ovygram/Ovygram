@@ -1,18 +1,36 @@
+"""Intercepts outgoing history RPC requests and logs their responses.
+
+Shows how to:
+- register before_rpc and after_rpc hooks filtered to a single TL method;
+- modify a TL request field cleanly with HookResult(MODIFY, context);
+- inspect whether the final response succeeded or returned an error.
+"""
+
 from base_plugin import BasePlugin
 from hook_utils import MODIFY, HookResult
 
 __id__ = "rpc_hooks"
-__name__ = "Перехват истории"
-__version__ = "1.0.0"
+__name__ = "RPC Hooks"
+__name_i18n__ = {"en": "RPC Hooks", "ru": "Перехват истории"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Ограничивает один запрос истории двадцатью сообщениями и отмечает ответы в журнале."
+__description__ = "Caps each history request to 20 messages and logs history responses."
+__description_i18n__ = {
+    "en": "Caps each history request to 20 messages and logs history responses.",
+    "ru": "Ограничивает один запрос истории двадцатью сообщениями и отмечает ответы в журнале.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class RpcHooksPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {"response": "History response on account {account_id}, error={has_error}"},
+        "ru": {"response": "Ответ истории аккаунта {account_id}, ошибка={has_error}"},
+    }
+
     def on_plugin_load(self):
         self.add_hook("before_rpc", self.before_rpc, request="messages.getHistory")
         self.add_hook("after_rpc", self.after_rpc, request="messages.getHistory")
@@ -24,5 +42,6 @@ class RpcHooksPlugin(BasePlugin):
         return HookResult()
 
     def after_rpc(self, context):
-        self.log(f"Ответ истории аккаунта {context.account_id}, ошибка={context.error is not None}")
+        self.log(self.tr("response", account_id=context.account_id,
+                         has_error=context.error is not None))
         return HookResult()
