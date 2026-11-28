@@ -1,0 +1,158 @@
+"""Browses shared files in a chat via desktop.lists and opens or hides them.
+
+Shows how to:
+- iterate over shared documents lazily with async for desktop.lists.shared_media (SDK 4);
+- jump directly to a file's message with client.navigate(chat, "message", item_id=...);
+- hide/restore specific shared media rows in Telegram's native shared media screen
+  with desktop.lists.hide_shared_media;
+- present results cleanly in a ui.Section with ui.Card rows.
+"""
+
+from functools import partial
+
+from base_plugin import BasePlugin
+from desktop import client, lists, ui
+
+__id__ = "shared_files"
+__name__ = "Shared Files Browser"
+__name_i18n__ = {"en": "Shared Files Browser", "ru": "Файлы чата"}
+__version__ = "1.0.0"
+__release__ = False
+__author__ = "Ovygram"
+__description__ = ("Lists recent shared files in a chat via desktop.lists, lets you jump to "
+                   "any file message, or temporarily hide listed files in shared media.")
+__description_i18n__ = {
+    "en": ("Lists recent shared files in a chat via desktop.lists, lets you jump to "
+           "any file message, or temporarily hide listed files in shared media."),
+    "ru": ("Показывает последние файлы чата через desktop.lists, позволяет перейти к "
+           "сообщению или временно скрыть найденные файлы в общих медиа."),
+}
+__platform__ = "desktop"
+__desktop_sdk__ = 4
+__requirements__ = []
+
+MAX_FILES = 20
+
+
+class SharedFilesPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "menu": "Shared files (SDK)",
+            "title": "Shared files: {chat}",
+            "loading": "Loading shared files…",
+            "empty": "No shared files found in this chat.",
+            "found": "Showing {count} recent files.",
+            "unnamed": "File #{message_id}",
+            "size_kb": "{size:.1f} KiB",
+            "open": "Open",
+            "hide_all": "Hide in shared media",
+            "restore": "Restore hidden",
+            "error": "Could not load files: {error}",
+        },
+        "ru": {
+            "menu": "Файлы чата (SDK)",
+            "title": "Файлы чата: {chat}",
+            "loading": "Загружаю список файлов…",
+            "empty": "В этом чате не найдено файлов.",
+            "found": "Показано последних файлов: {count}.",
+            "unnamed": "Файл #{message_id}",
+            "size_kb": "{size:.1f} КиБ",
+            "open": "Открыть",
+            "hide_all": "Скрыть в общих медиа",
+            "restore": "Вернуть скрытые",
+            "error": "Не удалось загрузить файлы: {error}",
+        },
+    }
+
+    def on_plugin_load(self):
+        self.section = None
+        self.hidden_rule = None
+        self.menu_item = None
+        self.register_menu()
+        self.subscribe("language_changed", lambda _: self.register_menu())
+
+    def register_menu(self):
+        if self.menu_item is not None:
+            self.menu_item.remove()
+        self.menu_item = ui.add_menu_item("chat", self.tr("menu"), self.open_chat_files)
+
+    async def open_chat_files(self, menu):
+        chat = menu.chat
+        if chat is None:
+            return
+        if self.section is not None and not self.section.closed:
+            self.section.close()
+        status = ui.Text(self.tr("loading"), tone="muted")
+        self.section = ui.Section(
+            ui.Column(status, gap=8),
+            title=self.tr("title", chat=chat.name),
+            max_content_width=560,
+        ).show()
+        files = []
+        try:
+            async for message in lists.shared_media(chat, kind="file", limit=MAX_FILES):
+                files.append(message)
+                if len(files) >= MAX_FILES:
+                    break
+        except Exception as error:
+            if not self.section.closed:
+                self.section.update(status, text=self.tr("error", error=error), tone="attention")
+            return
+        if self.section.closed:
+            return
+        self.section.close()
+        if not files:
+            self.section = ui.Section(
+                ui.Card(ui.Text(self.tr("empty"), tone="muted")),
+                title=self.tr("title", chat=chat.name),
+                max_content_width=560,
+            ).show()
+            return
+        ids = [message.id for message in files]
+        toggle_btn = None
+
+        def toggle_hidden():
+            if self.hidden_rule is not None:
+                self.hidden_rule.remove()
+                self.hidden_rule = None
+                self.section.update(toggle_btn, text=self.tr("hide_all"))
+            else:
+                self.hidden_rule = lists.hide_shared_media(chat, ids)
+                self.section.update(toggle_btn, text=self.tr("restore"))
+
+        toggle_btn = ui.Button(
+            self.tr("restore") if self.hidden_rule is not None else self.tr("hide_all"),
+            on_click=toggle_hidden,
+            variant="secondary",
+            width="fit",
+        )
+        rows = []
+        for message in files:
+            attachment = message.attachment
+            name = (attachment.name if attachment and attachment.name
+                    else self.tr("unnamed", message_id=message.id))
+            size = attachment.size if attachment and attachment.size else 0
+            rows.append(ui.Row(
+                ui.Column(
+                    ui.Text(name, bold=True),
+                    ui.Text(self.tr("size_kb", size=size / 1024), tone="muted"),
+                    gap=2,
+                ),
+                ui.Button(self.tr("open"),
+                          on_click=partial(self.jump_to, chat, message.id),
+                          variant="subtle", width="fit"),
+                align="center",
+            ))
+        self.section = ui.Section(
+            ui.Column(
+                ui.Row(ui.Text(self.tr("found", count=len(files)), tone="muted"),
+                       toggle_btn, align="center"),
+                ui.Card(*rows, gap=8),
+                gap=10,
+            ),
+            title=self.tr("title", chat=chat.name),
+            max_content_width=560,
+        ).show()
+
+    def jump_to(self, chat, message_id):
+        self.run_async(client.navigate(chat, "message", item_id=message_id))

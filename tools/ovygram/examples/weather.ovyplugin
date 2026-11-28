@@ -6,34 +6,56 @@ Shows how to:
   it after "/", and Enter runs the handler instead of sending the text;
 - suggest values of an argument while the user types, here the cities the
   geocoder finds;
-- keep network code off the UI thread and report errors to the user.
+- keep network code off the UI thread and localize geocoding & replies with
+  desktop.i18n.
 """
 
 import requests
 
 from base_plugin import BasePlugin
-from desktop import commands, ui
+from desktop import commands, i18n, ui
 from desktop_utils import run_in_background
 
 __id__ = "weather"
-__name__ = "Погода"
-__version__ = "1.0.0"
+__name__ = "Weather"
+__name_i18n__ = {"en": "Weather", "ru": "Погода"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Команда «/погода Город» (или /weather) отправляет в чат текущую погоду "
-                   "по данным Open-Meteo. Пример плагина с библиотекой requests.")
+__description__ = ("The /weather City (or /погода) command sends current weather from "
+                   "Open-Meteo into the chat. Example plugin using requests.")
+__description_i18n__ = {
+    "en": ("The /weather City (or /погода) command sends current weather from "
+           "Open-Meteo into the chat. Example plugin using requests."),
+    "ru": ("Команда «/погода Город» (или /weather) отправляет в чат текущую погоду "
+           "по данным Open-Meteo. Пример плагина с библиотекой requests."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = ["requests>=2.31,<3"]
 
 GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT = 15
+
 # WMO weather codes, https://open-meteo.com/en/docs
-CODES = {0: "ясно ☀️", 1: "в основном ясно 🌤", 2: "переменная облачность ⛅", 3: "пасмурно ☁️",
-         45: "туман 🌫", 48: "изморозь 🌫", 51: "морось 🌦", 53: "морось 🌦", 55: "сильная морось 🌧",
-         61: "небольшой дождь 🌦", 63: "дождь 🌧", 65: "ливень 🌧", 71: "небольшой снег 🌨",
-         73: "снег 🌨", 75: "сильный снег ❄️", 80: "ливневый дождь 🌧", 95: "гроза ⛈"}
+CODES = {
+    "en": {
+        0: "clear ☀️", 1: "mainly clear 🌤", 2: "partly cloudy ⛅", 3: "overcast ☁️",
+        45: "fog 🌫", 48: "rime fog 🌫", 51: "light drizzle 🌦", 53: "drizzle 🌦",
+        55: "heavy drizzle 🌧", 61: "light rain 🌦", 63: "rain 🌧", 65: "heavy rain 🌧",
+        71: "light snow 🌨", 73: "snow 🌨", 75: "heavy snow ❄️", 80: "rain showers 🌧",
+        95: "thunderstorm ⛈",
+    },
+    "ru": {
+        0: "ясно ☀️", 1: "в основном ясно 🌤", 2: "переменная облачность ⛅", 3: "пасмурно ☁️",
+        45: "туман 🌫", 48: "изморозь 🌫", 51: "морось 🌦", 53: "морось 🌦",
+        55: "сильная морось 🌧", 61: "небольшой дождь 🌦", 63: "дождь 🌧", 65: "ливень 🌧",
+        71: "небольшой снег 🌨", 73: "снег 🌨", 75: "сильный снег ❄️", 80: "ливневый дождь 🌧",
+        95: "гроза ⛈",
+    },
+}
+
 
 def degrees(value):
     # round() first: "{:+.0f}" would print -0.3 as "-0".
@@ -41,15 +63,20 @@ def degrees(value):
 
 
 session = requests.Session()
-session.headers["User-Agent"] = "Ovygram-plugin-example/1.0"
+session.headers["User-Agent"] = "Ovygram-plugin-example/1.1"
 
 
-def weather(city):
+def weather(city, lang="en"):
     """Blocking network code, run through run_in_background."""
-    places = session.get(GEOCODING, params={"name": city, "count": 1, "language": "ru"},
+    locale = "ru" if lang == "ru" else "en"
+    places = session.get(GEOCODING, params={"name": city, "count": 1, "language": locale},
                          timeout=TIMEOUT).json().get("results")
     if not places:
-        return f"Город «{city}» не найден."
+        return i18n.pick(
+            {"en": 'City "{city}" not found.', "ru": "Город «{city}» не найден."},
+            language=locale,
+            city=city,
+        )
     place = places[0]
     current = session.get(FORECAST, params={
         "latitude": place["latitude"], "longitude": place["longitude"], "timezone": "auto",
@@ -57,41 +84,79 @@ def weather(city):
         "wind_speed_unit": "ms",
     }, timeout=TIMEOUT).json()["current"]
     where = ", ".join(item for item in (place["name"], place.get("country")) if item)
-    sky = CODES.get(current["weather_code"], "")
-    return (f"{where}: {degrees(current['temperature_2m'])}, ощущается как "
-            f"{degrees(current['apparent_temperature'])}, {sky}, ветер "
-            f"{current['wind_speed_10m']:.0f} м/с")
+    sky = CODES[locale].get(current["weather_code"], "")
+    parts = [f"{where}: {degrees(current['temperature_2m'])}",
+             i18n.pick({"en": "feels like {temp}", "ru": "ощущается как {temp}"},
+                       language=locale, temp=degrees(current["apparent_temperature"]))]
+    if sky:
+        parts.append(sky)
+    parts.append(i18n.pick({"en": "wind {speed:.0f} m/s", "ru": "ветер {speed:.0f} м/с"},
+                           language=locale, speed=current["wind_speed_10m"]))
+    return ", ".join(parts)
 
 
-def cities(prefix):
+def cities(prefix, lang="en"):
     """Blocking: (city, country) pairs the geocoder knows for a prefix."""
-    places = session.get(GEOCODING, params={"name": prefix, "count": 8, "language": "ru"},
+    locale = "ru" if lang == "ru" else "en"
+    places = session.get(GEOCODING, params={"name": prefix, "count": 8, "language": locale},
                          timeout=TIMEOUT).json().get("results") or []
     return [(place["name"], place.get("country", "")) for place in places]
 
 
 class WeatherPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "title": "Weather",
+            "cmd_desc": "Current weather in a city",
+            "arg_city": "city",
+            "fetch_error": "Could not get weather: {error}",
+            "send_failed": "Weather was not sent: {error}",
+        },
+        "ru": {
+            "title": "Погода",
+            "cmd_desc": "Текущая погода в городе",
+            "arg_city": "город",
+            "fetch_error": "Не удалось получить погоду: {error}",
+            "send_failed": "Погода не отправлена: {error}",
+        },
+    }
+
     def on_plugin_load(self):
-        commands.add("погода", self.answer, description="Текущая погода в городе",
-                     args=[commands.Arg("город", rest=True, suggest=self.suggest)],
-                     aliases=["weather"])
+        self.command = None
+        self.register_command()
+        self.subscribe("language_changed", lambda _: self.register_command())
+
+    def register_command(self):
+        if self.command is not None:
+            self.command.remove()
+        if i18n.ui_language() == "ru":
+            name, aliases = "погода", ["weather"]
+        else:
+            name, aliases = "weather", ["погода"]
+        self.command = commands.add(
+            name,
+            self.answer,
+            description=self.tr("cmd_desc"),
+            args=[commands.Arg(self.tr("arg_city"), rest=True, suggest=self.suggest)],
+            aliases=aliases,
+        )
 
     async def suggest(self, prefix, context):
         # The geocoder needs two letters; an error only means no suggestions.
         if len(prefix) < 2:
             return []
         try:
-            return await run_in_background(cities, prefix)
+            return await run_in_background(cities, prefix, i18n.ui_language())
         except requests.RequestException:
             return []
 
     async def answer(self, context, city):
         try:
-            text = await run_in_background(weather, city)
+            text = await run_in_background(weather, city, i18n.ui_language())
         except requests.RequestException as error:
-            text = f"Не удалось получить погоду: {error}"
+            text = self.tr("fetch_error", error=error)
         try:
             await context.reply(text)
         except Exception as error:
-            self.log(f"Погода не отправлена: {error}")
-            ui.show_dialog(text, title="Погода")
+            self.log(self.tr("send_failed", error=error))
+            ui.show_dialog(text, title=self.tr("title"))

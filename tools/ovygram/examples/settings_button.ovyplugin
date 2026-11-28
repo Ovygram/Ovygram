@@ -1,25 +1,62 @@
+"""Inserts a persistent counter button into Telegram's main Settings screen.
+
+Shows how to:
+- attach a reusable UI factory to a named native container via ui.Placement (SDK 4);
+- open a plugin ui.Section when the embedded settings button is clicked;
+- re-register the placement label if the user changes Telegram's UI language.
+"""
+
 from base_plugin import BasePlugin
 from desktop import ui
 
 __id__ = "settings_button"
-__name__ = "Кнопка в настройках"
-__version__ = "1.0.0"
+__name__ = "Settings Button"
+__name_i18n__ = {"en": "Settings Button", "ru": "Кнопка в настройках"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Добавляет в общие настройки кнопку со счётчиком нажатий."
+__description__ = "Embeds a click-counter button into Telegram's main Settings page."
+__description_i18n__ = {
+    "en": "Embeds a click-counter button into Telegram's main Settings page.",
+    "ru": "Добавляет в общие настройки кнопку со счётчиком нажатий.",
+}
 __platform__ = "desktop"
 __desktop_sdk__ = 4
 __requirements__ = []
 
 
 class SettingsButton(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "button": "Plugin counter",
+            "title": "Counter",
+            "total": "Total clicks: {count}",
+        },
+        "ru": {
+            "button": "Счётчик плагина",
+            "title": "Счётчик",
+            "total": "Всего нажатий: {count}",
+        },
+    }
+
     def on_plugin_load(self):
+        self.placement = None
+        self.register_placement()
+        self.subscribe("language_changed", lambda _: self.register_placement())
+
+    def register_placement(self):
+        if self.placement is not None:
+            self.placement.remove()
         self.placement = ui.Placement(self.create_row, name="settings.main")
 
-    def create_row(self, handle):
+    def create_row(self, _handle):
         def clicked():
-            self.set_setting("clicks", self.get_setting("clicks", 0) + 1)
-            ui.Section(ui.Text(f"Всего нажатий: {self.get_setting('clicks', 0)}"),
-                       title="Счётчик").show()
+            clicks = self.get_setting("clicks", 0) + 1
+            self.set_setting("clicks", clicks)
+            ui.Section(
+                ui.Card(ui.Text(self.tr("total", count=clicks), bold=True)),
+                title=self.tr("title"),
+                max_content_width=560,
+            ).show()
 
-        return ui.Button("Счётчик плагина", on_click=clicked)
+        return ui.Button(self.tr("button"), on_click=clicked, variant="settings_row")

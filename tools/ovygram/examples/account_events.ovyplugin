@@ -1,36 +1,91 @@
+"""Reads accounts and RPC state, and logs account, chat, theme, and language events.
+
+Shows how to:
+- call client.accounts() and typed TL RPCs (tl.updates.getState());
+- subscribe to core and SDK 4 events: new_message, account_changed,
+  chat_changed, reaction_changed, theme_changed, and language_changed;
+- store counters per account with get_account_setting / set_account_setting.
+"""
+
 from base_plugin import BasePlugin
 from desktop import client, tl
 
 __id__ = "account_events"
-__name__ = "Аккаунты и события"
-__version__ = "1.0.0"
+__name__ = "Accounts & Events"
+__name_i18n__ = {"en": "Accounts & Events", "ru": "Аккаунты и события"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Читает список аккаунтов и состояние RPC, журналирует переключения и сообщения."
+__description__ = ("Reads accounts and RPC state, and logs messages, chat switches, "
+                   "reactions, theme changes, and language changes.")
+__description_i18n__ = {
+    "en": ("Reads accounts and RPC state, and logs messages, chat switches, "
+           "reactions, theme changes, and language changes."),
+    "ru": ("Читает список аккаунтов и состояние RPC, журналирует сообщения, "
+           "переключения чатов, реакции, смену темы и языка."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class AccountEventsPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "account_pts": "Account {account_id}, pts={pts}",
+            "new_msg": "New message on account {account_id}, total={count}",
+            "active_acc": "Active account: {account_id}",
+            "chat_open": "Opened chat on account {account_id}: {chat_id}",
+            "reaction": "Reactions updated on account {account_id}, chat={chat_id}, messages={ids}",
+            "theme": "Theme changed: night={night}",
+            "language": "Language changed: {language} (UI={ui_language})",
+        },
+        "ru": {
+            "account_pts": "Аккаунт {account_id}, pts={pts}",
+            "new_msg": "Новое сообщение аккаунта {account_id}, всего={count}",
+            "active_acc": "Активный аккаунт: {account_id}",
+            "chat_open": "Открыт чат аккаунта {account_id}: {chat_id}",
+            "reaction": "Обновлены реакции аккаунта {account_id}, чат={chat_id}, сообщения={ids}",
+            "theme": "Сменилась тема: night={night}",
+            "language": "Сменился язык: {language} (UI={ui_language})",
+        },
+    }
+
     def on_plugin_load(self):
         self.subscribe("new_message", self.new_message)
         self.subscribe("account_changed", self.account_changed)
         self.subscribe("chat_changed", self.chat_changed)
+        self.subscribe("reaction_changed", self.reaction_changed)
+        self.subscribe("theme_changed", self.theme_changed)
+        self.subscribe("language_changed", self.language_changed)
         self.run_async(self.describe_accounts())
 
     async def describe_accounts(self):
         for account in await client.accounts():
             state = await client.rpc(account, tl.updates.getState())
-            self.log(f"Аккаунт {account.id}, pts={state.pts}")
+            self.log(self.tr("account_pts", account_id=account.id, pts=state.pts))
 
     def new_message(self, event):
         count = self.get_account_setting(event.account_id, "received", 0) + 1
         self.set_account_setting(event.account_id, "received", count)
-        self.log(f"Новое сообщение аккаунта {event.account_id}, всего={count}")
+        self.log(self.tr("new_msg", account_id=event.account_id, count=count))
 
     def account_changed(self, event):
-        self.log(f"Активный аккаунт {event.account_id}")
+        self.log(self.tr("active_acc", account_id=event.account_id))
 
     def chat_changed(self, event):
-        self.log(f"Открыт чат аккаунта {event.account_id}: {event.chat.id if event.chat else None}")
+        self.log(self.tr("chat_open", account_id=event.account_id,
+                         chat_id=event.chat.id if event.chat else None))
+
+    def reaction_changed(self, event):
+        self.log(self.tr("reaction", account_id=event.account_id,
+                         chat_id=event.chat_id, ids=list(event.message_ids)))
+
+    def theme_changed(self, event):
+        details = event.details or {}
+        self.log(self.tr("theme", night=details.get("night")))
+
+    def language_changed(self, event):
+        details = event.details or {}
+        self.log(self.tr("language", language=details.get("language", self.get_language()),
+                         ui_language=details.get("ui_language", "")))

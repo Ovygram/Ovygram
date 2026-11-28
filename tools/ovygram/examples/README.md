@@ -1,50 +1,71 @@
-# Примеры плагинов
+# Example Plugins
 
-Каждый пример — рабочий плагин: импортируйте файл в «Настройки → Плагины» и
-включите. В начале каждого файла написано, какой приём он показывает.
+Every example is a working plugin for Ovygram Desktop SDK 4: import the file
+in **Settings → Plugins** and enable it. The docstring at the top of each file
+explains which SDK patterns it demonstrates. All examples include English and
+Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
+`self.tr(...)`) with English as the fallback.
 
-## Полезные плагины
+## Practical Plugins
 
-| Пример | Что делает | Чему учит |
+| Example | What it does | What it teaches |
 | --- | --- | --- |
-| [`currency_rates`](currency_rates.ovyplugin) | Курсы валют на странице из главного меню | HTTP стандартной библиотекой в фоне, кэш на диске, периодический таймер, `ui.Section` |
-| [`weather`](weather.ovyplugin) | Команда `/погода Город` присылает погоду в чат | Библиотека с PyPI (`requests`), команда с подсказками городов (`desktop.commands`), фоновая задача |
-| [`wiki_summary`](wiki_summary.ovyplugin) | «Что это?» в меню сообщения — справка из Википедии | Асинхронный пункт меню, REST API, экранирование текста в URL, диалог с действиями |
-| [`rss_feed`](rss_feed.ovyplugin) | Новые записи RSS или Atom ленты в Избранное | Фоновый опрос, разбор XML, состояние между перезапусками, защита от лавины сообщений |
-| [`clean_links`](clean_links.ovyplugin) | Убирает `utm_*`, `fbclid`, `si` из отправляемых ссылок | Быстрый `before_send`, `DEFAULT` без изменений сохраняет форматирование |
-| [`away_reply`](away_reply.ovyplugin) | Автоответ в личных чатах | Событие `new_message`, фильтрация, ограничение частоты, настройки по аккаунтам |
-| [`chat_stats`](chat_stats.ovyplugin) | Самые активные участники и активность по часам | Постраничная история, прогресс в окне, остановка при закрытии, графики на `Canvas` |
-| [`reminders`](reminders.ovyplugin) | «Напомнить через…» в меню сообщения | Несколько пунктов меню, JSON с атомарной записью, один таймер вместо многих |
-| [`qr_code`](qr_code.ovyplugin) | QR-код текста сообщения | Бинарная библиотека с PyPI (Pillow) |
-| [`math_autocomplete`](math_autocomplete.ovyplugin) | Подсказка результата `1+3=` в строке ввода | Строка ввода, сочетания клавиш, безопасный разбор выражений через `ast` |
+| [`currency_rates`](currency_rates.ovyplugin) | Exchange rates page opened from the main menu or settings | Background HTTP with the standard library, atomic disk cache, periodic timer, `ui.Section`, `ui.Card`, `ui.settings.Link` |
+| [`weather`](weather.ovyplugin) | `/weather City` (and `/погода`) sends current weather to the chat | PyPI dependency (`requests`), message-field commands with city suggestions (`desktop.commands`), background task, `desktop.i18n` |
+| [`wiki_summary`](wiki_summary.ovyplugin) | "What is this?" in the message menu fetches a Wikipedia summary | Async menu item, REST API, URL escaping, native `Dialog` with `footer_action`, auto language selection |
+| [`rss_feed`](rss_feed.ovyplugin) | Sends new RSS or Atom feed items to Saved Messages | Background polling, XML parsing, atomic state across restarts, `ui.settings.Button`, anti-flooding |
+| [`clean_links`](clean_links.ovyplugin) | Strips `utm_*`, `fbclid`, `si`, etc. from outgoing links | Fast synchronous `before_send` hook; returning `DEFAULT` preserves message formatting |
+| [`away_reply`](away_reply.ovyplugin) | Auto-reply in private chats | `new_message` event, careful filtering, rate limiting, per-account settings |
+| [`chat_stats`](chat_stats.ovyplugin) | Most active participants and hourly activity charts | Paginated `client.history`, live `ui.Progress`, stopping when closed, `Canvas` charts |
+| [`reminders`](reminders.ovyplugin) | "Remind me in…" in the message menu | Multiple menu items, atomic JSON writes, one shared timer, `client.navigate` back to the message |
+| [`qr_code`](qr_code.ovyplugin) | QR code for a message's text, optionally sent as a photo | Binary PyPI wheel (`Pillow` + `qrcode`), background rendering, `desktop.media.send_photo` |
+| [`math_autocomplete`](math_autocomplete.ovyplugin) | Live result suggestion for `1+3=` in the compose field | Compose state, focused keybindings, safe arithmetic evaluation with `ast` |
+| [`note_draft`](note_draft.ovyplugin) | Local note draft window from the main menu or settings | `ui.Window`, `ui.settings.Link`, input validation, status tones, persistent dict settings |
+| [`palette_lab`](palette_lab.ovyplugin) | Interactive Ovygram button/label style editor with JSON export | `desktop.supports`, `ui.get_style_palette`, `Slider`, `Canvas`, per-control color/radius overrides, `Dialog(footer_action=...)` |
 
-## Возможности SDK
+## SDK Capabilities
 
-| Пример | Что показывает |
+| Example | What it demonstrates |
 | --- | --- |
-| [`lifecycle`](lifecycle.ovyplugin) | Загрузка, выгрузка, настройки |
-| [`account_events`](account_events.ovyplugin) | События аккаунтов и сообщений |
-| [`text_hooks`](text_hooks.ovyplugin), [`rpc_hooks`](rpc_hooks.ovyplugin) | Хуки отправки, запросов и ответов |
-| [`media_transfer`](media_transfer.ovyplugin) | Отправка и скачивание файлов с прогрессом |
-| [`ui_widgets`](ui_widgets.ovyplugin), [`chat_bar`](chat_bar.ovyplugin), [`section`](section.ovyplugin), [`menus`](menus.ovyplugin) | Окна, холст, полоса в чате, страница, меню |
-| [`top_bar`](top_bar.ovyplugin), [`chat_style`](chat_style.ovyplugin), [`highlight`](highlight.ovyplugin) | Встроенные кнопки, декорации чатов и сообщений, цвета |
-| [`panel_buttons`](panel_buttons.ovyplugin) | Новые кнопки в штатном заголовке чата и строке ввода, контекст аккаунта, изменение и удаление |
-| [`widget_inspector`](widget_inspector.ovyplugin), [`native_events`](native_events.ovyplugin) | Дерево виджетов, сигналы и окна Qt |
+| [`lifecycle`](lifecycle.ovyplugin) | Load/unload lifecycle, all `ui.settings` controls (`Header`, `Switch`, `Input`, `Selector`, `Button`, `Link`), `self.tr()` / `self.get_language()` |
+| [`account_events`](account_events.ovyplugin) | Accounts, typed TL RPC, and events (`new_message`, `account_changed`, `chat_changed`, `reaction_changed`, `theme_changed`, `language_changed`) |
+| [`text_hooks`](text_hooks.ovyplugin), [`rpc_hooks`](rpc_hooks.ovyplugin) | Outgoing send hooks and RPC request/response hooks |
+| [`media_transfer`](media_transfer.ovyplugin) | Native file picker (`media.pick_file`), file upload/download with progress, native download queue (`media.downloads`), and download events |
+| [`ui_widgets`](ui_widgets.ovyplugin), [`chat_bar`](chat_bar.ovyplugin), [`section`](section.ovyplugin), [`menus`](menus.ovyplugin) | Windows, `Card`/`Divider`/`Progress`/`Slider`/`Canvas`, dialogs with `footer_action`, chat bar, plugin section, and all four menus (`main`, `chat`, `profile`, `message`) |
+| [`top_bar`](top_bar.ovyplugin), [`chat_style`](chat_style.ovyplugin), [`highlight`](highlight.ovyplugin) | Built-in Telegram elements, chat and message decorations, live theme colors, hiding chats |
+| [`panel_buttons`](panel_buttons.ovyplugin) | Native buttons in the chat top bar and compose bar, `PanelContext`, live updates, and cleanup |
+| [`settings_button`](settings_button.ovyplugin) | Embedding persistent rows in Telegram's Settings screen via `ui.Placement` |
+| [`search_links`](search_links.ovyplugin) | Custom predicate filter for native message search (`desktop.search`, `search.actions`, `ui.Insert`) |
+| [`quick_actions`](quick_actions.ovyplugin) | Named actions (`desktop.actions.register`) across menu, system tray, window/global shortcuts, local `tg://ovyaction` links, and `client.navigate` |
+| [`notification_filter`](notification_filter.ovyplugin) | Desktop notification banner masking, hiding, and grouping (`desktop.notifications.add_rule`) |
+| [`shared_files`](shared_files.ovyplugin) | Lazy shared-media listing (`desktop.lists.shared_media`), hiding shared media rows (`lists.hide_shared_media`), and `client.navigate` |
+| [`widget_inspector`](widget_inspector.ovyplugin), [`native_events`](native_events.ovyplugin) | Live Qt widget tree with insertion positions, click-through `Overlay`, native window events, and Qt signals/slots |
 
-## Правила, которым следуют примеры
+## Rules These Examples Follow
 
-- **Не блокируйте главный поток.** Сеть, диск и долгие вычисления — в
-  `async def` и `run_in_background`. Хуки синхронные: в них только быстрая
-  локальная работа, остальное — через `self.run_async(...)`.
-- **Сеть ненадёжна.** Таймаут у каждого запроса, понятный `User-Agent`,
-  ошибки показываются пользователю или пишутся в журнал, плагин не падает.
-- **Ничего не меняйте зря.** Хук без изменений возвращает `HookResult()`;
-  новое значение `message.text` сбрасывает форматирование.
-- **Не устраивайте лавину.** Автоответы ограничены по частоте, первая
-  проверка ленты только запоминает записи, за раз отправляется немного.
-- **Состояние — в каталоге данных.** `get_plugin_data_dir()` и атомарная
-  запись (временный файл и `replace`); настройки пишутся в главном потоке.
-- **Всё снимается при выгрузке само.** Хуки, подписки, пункты меню, окна и
-  таймеры принадлежат плагину, отдельно их убирать не нужно.
+- **Do not block the main thread.** Run network I/O, disk I/O, and heavy
+  computation in `async def` handlers and `run_in_background`. Hooks are
+  synchronous: keep them fast and local, and offload async work via
+  `self.run_async(...)`.
+- **Assume the network is unreliable.** Set timeouts on every request, send a
+  clear `User-Agent`, report errors to the user or log them, and never crash
+  the plugin.
+- **Do not modify messages unnecessarily.** Return `HookResult()` when nothing
+  changed; assigning `message.text` clears existing formatting entities.
+- **Avoid flooding.** Rate-limit auto-replies, let the first feed poll record
+  existing entries without posting them, and cap messages sent per check.
+- **Keep state in the data directory.** Use `get_plugin_data_dir()` with atomic
+  writes (write a temporary file and call `replace`); write settings on the
+  main thread only.
+- **Localize user-facing strings.** Provide `__name_i18n__`,
+  `__description_i18n__`, and `TRANSLATIONS` with `self.tr(...)` /
+  `desktop.i18n` (with English as the fallback), and react to
+  `language_changed` when labels are registered up front.
+- **Check optional APIs cleanly.** Declare `__desktop_sdk__ = 4` for SDK 4
+  features and use `desktop.supports("module.symbol")` before calling
+  capability-gated operations.
+- **Everything cleans up on unload.** Hooks, subscriptions, menu items, panel
+  buttons, notification rules, actions, surfaces, and timers belong to the
+  plugin installation and are removed automatically when unloaded.
 
-Подробности — в [руководстве](../../../docs/guide.md).
+For details, see the [plugin guide](../../../docs/guide.md).

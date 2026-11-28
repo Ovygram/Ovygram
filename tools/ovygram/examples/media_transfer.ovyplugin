@@ -1,55 +1,150 @@
+"""Uploads and downloads files with progress, plus SDK 4 file picker and download queue.
+
+Shows how to:
+- pick a local file through the native dialog via desktop.media.pick_file (SDK 4);
+- send a file with progress via desktop.media.send_file;
+- download a message attachment into the account's plugin data directory via
+  desktop.media.download_file;
+- inspect Telegram's native download queue via desktop.media.downloads (SDK 4)
+  and subscribe to download_started / download_finished events.
+"""
+
 from pathlib import Path
 
 from base_plugin import BasePlugin
-from desktop import client
-from desktop.media import download_file, send_file
+from desktop import client, media, ui
 from file_utils import get_plugin_data_dir
-from hook_utils import CANCEL, HookResult
 
 __id__ = "media_transfer"
-__name__ = "Проверка файлов в Избранном"
-__version__ = "1.0.1"
+__name__ = "Media & File Transfer"
+__name_i18n__ = {"en": "Media & File Transfer", "ru": "Файлы и загрузки"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "В Избранном команда /plugin-file полный_путь отправляет файл, /plugin-download в подписи скачивает вложение."
+__description__ = ("Pick and send files to Saved Messages, download message attachments "
+                   "with progress, and inspect the native download queue.")
+__description_i18n__ = {
+    "en": ("Pick and send files to Saved Messages, download message attachments "
+           "with progress, and inspect the native download queue."),
+    "ru": ("Выбор и отправка файлов в Избранное, скачивание вложений с прогрессом "
+           "и просмотр штатной очереди загрузок."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class MediaTransferPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "menu_send": "Send file to Saved Messages…",
+            "menu_queue": "Active downloads",
+            "menu_download": "Download to plugin folder",
+            "title": "Media Transfer",
+            "caption": "Uploaded via Ovygram SDK",
+            "no_attachment": "This message has no downloadable attachment.",
+            "uploaded": "Uploaded: {name}",
+            "saved": "Saved to plugin folder: {name}",
+            "progress": "Account {account_id}: {transferred}/{total} bytes",
+            "queue_empty": "Download queue is empty.",
+            "queue_row": "Chat {chat_id}, msg #{message_id}: {transferred}/{size} bytes ({state})",
+            "done": "done",
+            "active": "in progress",
+            "dl_started": "Native download started: chat={chat_id}, size={size}",
+            "dl_finished": "Native download finished: chat={chat_id}, size={size}",
+            "error": "Transfer failed: {error}",
+        },
+        "ru": {
+            "menu_send": "Отправить файл в Избранное…",
+            "menu_queue": "Очередь загрузок",
+            "menu_download": "Скачать в каталог плагина",
+            "title": "Файлы и загрузки",
+            "caption": "Отправлено через Ovygram SDK",
+            "no_attachment": "У этого сообщения нет вложения для скачивания.",
+            "uploaded": "Файл отправлен: {name}",
+            "saved": "Файл сохранён в каталог плагина: {name}",
+            "progress": "Аккаунт {account_id}: {transferred}/{total} байт",
+            "queue_empty": "Очередь загрузок пуста.",
+            "queue_row": "Чат {chat_id}, сообщ. #{message_id}: {transferred}/{size} байт ({state})",
+            "done": "готово",
+            "active": "загружается",
+            "dl_started": "Началась загрузка: чат={chat_id}, размер={size}",
+            "dl_finished": "Завершилась загрузка: чат={chat_id}, размер={size}",
+            "error": "Ошибка передачи: {error}",
+        },
+    }
+
     def on_plugin_load(self):
-        self.subscribe("new_message", self.new_message)
-        self.subscribe("edited_message", self.new_message)
-        self.add_hook("before_send", self.before_send, request="messages.sendMessage")
-        self.log("Проверка файлов в Избранном включена.")
+        self.menu_items = []
+        self.register_menus()
+        self.subscribe("language_changed", lambda _: self.register_menus())
+        self.subscribe("download_started", self.on_download_started)
+        self.subscribe("download_finished", self.on_download_finished)
 
-    def before_send(self, message):
-        if (message.request.peer.constructor_name == "inputPeerSelf"
-                and message.text.startswith("/plugin-file ")):
-            path = message.text.removeprefix("/plugin-file ").strip().strip('"')
-            self.run_async(self.upload(message.account_id, path))
-            return HookResult(CANCEL, reason="Начата загрузка файла из команды.")
-        return HookResult()
+    def register_menus(self):
+        for item in self.menu_items:
+            item.remove()
+        self.menu_items = [
+            ui.add_menu_item("main", self.tr("menu_send"), self.pick_and_send),
+            ui.add_menu_item("main", self.tr("menu_queue"), self.show_downloads),
+            ui.add_menu_item("message", self.tr("menu_download"), self.download_message),
+        ]
 
-    async def upload(self, account_id, path):
-        account = next(item for item in await client.accounts() if item.id == account_id)
-        chat = await client.get_chat(account, account.user_id)
-        await send_file(chat, path, caption="Проверка SDK", progress=self.progress)
+    async def pick_and_send(self, menu):
+        try:
+            path = await media.pick_file(menu.account_id)
+            if path is None:
+                return
+            account = next(item for item in await client.accounts() if item.id == menu.account_id)
+            saved = await client.get_chat(account, account.user_id)
+            await media.send_file(saved, path, caption=self.tr("caption"), progress=self.progress)
+            self.log(self.tr("uploaded", name=path.name))
+        except Exception as error:
+            ui.show_dialog(self.tr("error", error=error), title=self.tr("title"))
 
-    async def new_message(self, event):
-        message = event.message
-        if message is None or message.text.strip() != "/plugin-download":
+    async def download_message(self, menu):
+        message = menu.message
+        if message is None or message.attachment is None:
+            ui.show_dialog(self.tr("no_attachment"), title=self.tr("title"))
             return
-        account = next((item for item in await client.accounts() if item.id == event.account_id), None)
-        if account is None or message.chat_id != account.user_id:
+        try:
+            filename = Path(message.attachment.name or f"file_{message.id}").name
+            target = get_plugin_data_dir(menu.account_id) / filename
+            await media.download_file(message.attachment, target, progress=self.progress)
+            ui.show_dialog(self.tr("saved", name=target.name), title=self.tr("title"))
+        except Exception as error:
+            ui.show_dialog(self.tr("error", error=error), title=self.tr("title"))
+
+    async def show_downloads(self, menu):
+        try:
+            entries = await media.downloads(menu.account_id)
+        except Exception as error:
+            ui.show_dialog(self.tr("error", error=error), title=self.tr("title"))
             return
-        if message.attachment is None:
-            self.log("Добавь /plugin-download в подпись к файлу в Избранном.")
+        if not entries:
+            ui.show_dialog(self.tr("queue_empty"), title=self.tr("menu_queue"))
             return
-        path = get_plugin_data_dir(account.id) / Path(message.attachment.name).name
-        await download_file(message.attachment, path, progress=self.progress)
-        self.log(f"Файл сохранён: {path.name}")
+        rows = [
+            ui.Text(self.tr(
+                "queue_row",
+                chat_id=entry["chat_id"],
+                message_id=entry["message_id"],
+                transferred=entry["transferred"],
+                size=entry["size"],
+                state=self.tr("done") if entry.get("done") else self.tr("active"),
+            ))
+            for entry in entries[:25]
+        ]
+        ui.show_dialog(ui.Column(*rows, gap=6), title=self.tr("menu_queue"), width=480)
+
+    def on_download_started(self, event):
+        details = event.details or {}
+        self.log(self.tr("dl_started", chat_id=event.chat_id, size=details.get("size", 0)))
+
+    def on_download_finished(self, event):
+        details = event.details or {}
+        self.log(self.tr("dl_finished", chat_id=event.chat_id, size=details.get("size", 0)))
 
     def progress(self, progress):
-        self.log(f"Аккаунт {progress.account_id}, {progress.transferred}/{progress.total} байт")
+        self.log(self.tr("progress", account_id=progress.account_id,
+                         transferred=progress.transferred, total=progress.total))

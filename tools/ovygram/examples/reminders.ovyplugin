@@ -1,13 +1,15 @@
-"""«Напомнить через…» in a message's menu, with reminders that survive a restart.
+"""Message reminders from the context menu that survive a restart.
 
 Shows how to:
 - add several related menu items with one handler;
 - store state as JSON in the plugin data directory and write it atomically;
 - use one periodic timer instead of a timer per reminder: it is cheap,
   catches up after sleep or a restart, and stops on unload;
-- tell the user through Saved Messages and a dialog.
+- jump back to a reminded message with client.navigate (SDK 4);
+- tell the user through Saved Messages and a native dialog.
 """
 
+from functools import partial
 import json
 import time
 import uuid
@@ -18,31 +20,85 @@ from desktop_utils import set_timer
 from file_utils import get_plugin_data_dir
 
 __id__ = "reminders"
-__name__ = "Напоминания"
-__version__ = "1.0.0"
+__name__ = "Reminders"
+__name_i18n__ = {"en": "Reminders", "ru": "Напоминания"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Пункты «Напомнить через…» в меню сообщения. Напоминание приходит в "
-                   "Избранное и сохраняется после перезапуска клиента.")
+__description__ = ("Adds Remind me in… items to the message menu. Reminders arrive in "
+                   "Saved Messages, survive restarts, and can open the original message.")
+__description_i18n__ = {
+    "en": ("Adds Remind me in… items to the message menu. Reminders arrive in "
+           "Saved Messages, survive restarts, and can open the original message."),
+    "ru": ("Пункты «Напомнить через…» в меню сообщения. Напоминание приходит в "
+           "Избранное, сохраняется после перезапуска и открывает исходное сообщение."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
-DELAYS = [("10 минут", 10 * 60), ("1 час", 60 * 60), ("завтра", 24 * 60 * 60)]
+DELAYS = [("10m", 10 * 60), ("1h", 60 * 60), ("1d", 24 * 60 * 60)]
 CHECK_EVERY = 20  # Seconds.
 
 
 class RemindersPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "delay_10m": "10 minutes",
+            "delay_1h": "1 hour",
+            "delay_1d": "tomorrow",
+            "menu_delay": "Remind me in {label}",
+            "menu_list": "My reminders",
+            "title_one": "Reminder",
+            "title_list": "Reminders",
+            "no_text": "message without text",
+            "scheduled": 'I will remind you in {label}: "{text}"',
+            "deliver": '⏰ Reminder from "{chat}":\n{text}',
+            "send_failed": "Reminder was not sent: {error}",
+            "empty": "No active reminders.",
+            "open_msg": "Open",
+            "open_failed": "Could not open the original message: {error}",
+        },
+        "ru": {
+            "delay_10m": "10 минут",
+            "delay_1h": "1 час",
+            "delay_1d": "завтра",
+            "menu_delay": "Напомнить через {label}",
+            "menu_list": "Мои напоминания",
+            "title_one": "Напоминание",
+            "title_list": "Напоминания",
+            "no_text": "сообщение без текста",
+            "scheduled": "Напомню через {label}: «{text}»",
+            "deliver": "⏰ Напоминание из «{chat}»:\n{text}",
+            "send_failed": "Напоминание не отправлено: {error}",
+            "empty": "Напоминаний нет.",
+            "open_msg": "Открыть",
+            "open_failed": "Не удалось открыть исходное сообщение: {error}",
+        },
+    }
+
     def on_plugin_load(self):
         self.path = get_plugin_data_dir() / "reminders.json"
         self.reminders = self.load()
-        for label, delay in DELAYS:
-            # Bind delay now: a lambda in a loop would see the last value.
-            ui.add_menu_item("message", f"Напомнить через {label}",
-                             lambda menu, delay=delay, label=label: self.add(menu, delay, label))
-        ui.add_menu_item("main", "Мои напоминания", self.show_list)
+        self.menu_items = []
+        self.register_menus()
+        self.subscribe("language_changed", lambda _: self.register_menus())
         set_timer(CHECK_EVERY, self.check, repeat=True)
         self.check()  # Reminders that came due while the client was closed.
+
+    def register_menus(self):
+        for item in self.menu_items:
+            item.remove()
+        self.menu_items.clear()
+        for key, delay in DELAYS:
+            label = self.tr(f"delay_{key}")
+            # Bind delay and key now: a lambda in a loop would see the last value.
+            self.menu_items.append(ui.add_menu_item(
+                "message",
+                self.tr("menu_delay", label=label),
+                lambda menu, delay=delay, key=key: self.add(menu, delay, key),
+            ))
+        self.menu_items.append(ui.add_menu_item("main", self.tr("menu_list"), self.show_list))
 
     def load(self):
         try:
@@ -55,14 +111,21 @@ class RemindersPlugin(BasePlugin):
         temporary.write_text(json.dumps(self.reminders, ensure_ascii=False), encoding="utf-8")
         temporary.replace(self.path)  # Never leaves a half-written file.
 
-    def add(self, menu, delay, label):
-        text = " ".join(menu.message.text.split())[:300] or "сообщение без текста"
+    def add(self, menu, delay, key):
+        text = " ".join(menu.message.text.split())[:300] or self.tr("no_text")
         self.reminders.append({
-            "id": uuid.uuid4().hex, "account_id": menu.account_id, "due": time.time() + delay,
-            "chat": menu.chat.name, "text": text,
+            "id": uuid.uuid4().hex,
+            "account_id": menu.account_id,
+            "chat_id": menu.chat.id,
+            "message_id": menu.message.id,
+            "due": time.time() + delay,
+            "chat": menu.chat.name,
+            "text": text,
         })
         self.save()
-        ui.show_dialog(f"Напомню через {label}: «{text[:80]}»", title="Напоминание")
+        label = self.tr(f"delay_{key}")
+        ui.show_dialog(self.tr("scheduled", label=label, text=text[:80]),
+                       title=self.tr("title_one"))
 
     def check(self):
         """Runs on the main thread from the timer, so it only picks due
@@ -78,21 +141,53 @@ class RemindersPlugin(BasePlugin):
     async def deliver(self, due):
         accounts = {account.id: account for account in await client.accounts()}
         for item in due:
-            message = f"⏰ Напоминание из «{item['chat']}»:\n{item['text']}"
+            message = self.tr("deliver", chat=item["chat"], text=item["text"])
             account = accounts.get(item["account_id"])
             try:
                 saved = await client.get_chat(account, account.user_id)
                 await client.send_message(saved, message)
             except Exception as error:  # Account closed or no network.
-                self.log(f"Напоминание не отправлено: {error}")
-                ui.show_dialog(message, title="Напоминание")
+                self.log(self.tr("send_failed", error=error))
+                ui.show_dialog(message, title=self.tr("title_one"))
 
-    def show_list(self, menu):
+    async def open_message(self, item, dialog):
+        try:
+            chat = await client.get_chat(item["account_id"], item["chat_id"])
+            if item.get("message_id"):
+                await client.navigate(chat, "message", item_id=item["message_id"])
+            else:
+                await client.navigate(chat, "chat")
+            if not dialog.closed:
+                dialog.close()
+        except Exception as error:
+            self.log(self.tr("open_failed", error=error))
+
+    def show_list(self, _menu):
         if not self.reminders:
-            ui.show_dialog("Напоминаний нет.", title="Напоминания")
+            ui.show_dialog(self.tr("empty"), title=self.tr("title_list"))
             return
+        dialog = None
         rows = []
-        for item in sorted(self.reminders, key=lambda item: item["due"]):
+        for item in sorted(self.reminders, key=lambda entry: entry["due"]):
             when = time.strftime("%d.%m %H:%M", time.localtime(item["due"]))
-            rows.append(ui.Text(f"{when} — {item['chat']}: {item['text'][:60]}"))
-        ui.show_dialog(ui.Column(*rows), title="Напоминания", width=460)
+            meta = ui.Column(
+                ui.Text(f"{when} — {item['chat']}", tone="muted"),
+                ui.Text(item["text"][:80]),
+                gap=2,
+            )
+            if item.get("chat_id"):
+                rows.append(ui.Row(
+                    meta,
+                    ui.Button(self.tr("open_msg"),
+                              on_click=partial(self.run_open, item, lambda: dialog),
+                              variant="subtle", width="fit"),
+                    align="center",
+                ))
+            else:
+                rows.append(meta)
+        dialog = ui.show_dialog(ui.Column(*rows, gap=8), title=self.tr("title_list"), width=480)
+
+    def run_open(self, item, get_dialog):
+        dialog = get_dialog()
+        if dialog is not None:
+            self.run_async(self.open_message(item, dialog))

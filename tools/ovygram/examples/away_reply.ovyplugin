@@ -16,14 +16,21 @@ from desktop import client, ui
 from ui.settings import Input, Selector
 
 __id__ = "away_reply"
-__name__ = "Автоответ"
-__version__ = "1.0.0"
+__name__ = "Away Auto-Reply"
+__name_i18n__ = {"en": "Away Auto-Reply", "ru": "Автоответ"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Отвечает в личных чатах, пока вы отсутствуете. Включается отдельно для "
-                   "каждого аккаунта из главного меню.")
+__description__ = ("Replies in private chats while you are away. Toggled separately for "
+                   "each account from the main menu.")
+__description_i18n__ = {
+    "en": ("Replies in private chats while you are away. Toggled separately for "
+           "each account from the main menu."),
+    "ru": ("Отвечает в личных чатах, пока вы отсутствуете. Включается отдельно для "
+           "каждого аккаунта из главного меню."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 PERIODS = [1, 6, 24]  # Hours between replies in one chat.
@@ -31,23 +38,54 @@ CHAT_ID_LIMIT = 1 << 48  # Ids of groups and channels are above it, see desktop.
 
 
 class AwayReplyPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "menu": "Away auto-reply: on/off",
+            "title": "Away Auto-Reply",
+            "reply_label": "Reply text",
+            "default_text": "I'm currently away and will reply later.",
+            "period": "At most once every",
+            "hours": "{hours} h",
+            "enabled": "Auto-reply enabled for this account.",
+            "disabled": "Auto-reply disabled for this account.",
+        },
+        "ru": {
+            "menu": "Автоответ: вкл/выкл",
+            "title": "Автоответ",
+            "reply_label": "Текст ответа",
+            "default_text": "Сейчас не на связи, отвечу позже.",
+            "period": "Не чаще, чем раз в",
+            "hours": "{hours} ч",
+            "enabled": "Автоответ включён для этого аккаунта.",
+            "disabled": "Автоответ выключен для этого аккаунта.",
+        },
+    }
+
     def on_plugin_load(self):
         self.replied = {}  # (account, chat) -> time of the last reply.
+        self.menu_item = None
         self.subscribe("new_message", self.on_message)
-        ui.add_menu_item("main", "Автоответ: вкл/выкл", self.toggle)
+        self.register_menu()
+        self.subscribe("language_changed", lambda _: self.register_menu())
+
+    def register_menu(self):
+        if self.menu_item is not None:
+            self.menu_item.remove()
+        self.menu_item = ui.add_menu_item("main", self.tr("menu"), self.toggle)
 
     def create_settings(self):
         return [
-            Input("text", "Текст ответа", "Сейчас не на связи, отвечу позже."),
-            Selector("period", "Не чаще, чем раз в", [f"{hours} ч" for hours in PERIODS], 1),
+            Input("text", self.tr("reply_label"), self.tr("default_text")),
+            Selector("period", self.tr("period"),
+                     [self.tr("hours", hours=hours) for hours in PERIODS], 1),
         ]
 
     def toggle(self, menu):
         # Menu callbacks run on the main thread, so settings can be written.
         enabled = not self.get_account_setting(menu.account_id, "enabled", False)
         self.set_account_setting(menu.account_id, "enabled", enabled)
-        ui.show_dialog("Автоответ включён для этого аккаунта." if enabled
-                       else "Автоответ выключен для этого аккаунта.", title="Автоответ")
+        ui.show_dialog(self.tr("enabled") if enabled else self.tr("disabled"),
+                       title=self.tr("title"))
 
     async def on_message(self, event):
         message = event.message
@@ -65,4 +103,5 @@ class AwayReplyPlugin(BasePlugin):
             return
         self.replied[key] = time.time()
         chat = await client.get_chat(event.account_id, event.chat_id)
-        await client.send_message(chat, self.get_setting("text", "Сейчас не на связи, отвечу позже."))
+        reply = self.get_setting("text") or self.tr("default_text")
+        await client.send_message(chat, reply)
