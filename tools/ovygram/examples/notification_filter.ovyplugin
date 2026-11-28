@@ -1,0 +1,105 @@
+"""Filters, masks, or groups desktop notification banners via desktop.notifications.
+
+Shows how to:
+- register native notification banner rules with desktop.notifications.add_rule (SDK 4);
+- replace preview text containing a keyword, hide matching banners, or group
+  repeated banners over a time window;
+- apply settings changes immediately without reloading the plugin.
+"""
+
+from base_plugin import BasePlugin
+from desktop import notifications
+from ui.settings import Button, Header, Input, Selector, Switch
+
+__id__ = "notification_filter"
+__name__ = "Notification Filter"
+__name_i18n__ = {"en": "Notification Filter", "ru": "Фильтр уведомлений"}
+__version__ = "1.0.0"
+__release__ = False
+__author__ = "Ovygram"
+__description__ = ("Masks or hides desktop notification previews matching a keyword, "
+                   "and groups repeated banners.")
+__description_i18n__ = {
+    "en": ("Masks or hides desktop notification previews matching a keyword, "
+           "and groups repeated banners."),
+    "ru": ("Скрывает или заменяет текст уведомлений рабочего стола по ключевому слову "
+           "и группирует повторяющиеся баннеры."),
+}
+__platform__ = "desktop"
+__desktop_sdk__ = 4
+__requirements__ = []
+
+GROUP_OPTIONS = [0, 30, 120, 300]  # Seconds.
+
+
+class NotificationFilterPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "header": "Desktop banners",
+            "keyword": "Keyword to match (empty = all)",
+            "default_keyword": "spoiler",
+            "hide": "Hide matching banners completely",
+            "replacement": "Replacement text (when not hidden)",
+            "default_replacement": "Hidden spoiler",
+            "group": "Group repeated banners",
+            "group_off": "Off",
+            "group_sec": "{seconds} s",
+            "apply": "Apply rule now",
+            "applied": "Notification rule updated.",
+        },
+        "ru": {
+            "header": "Уведомления рабочего стола",
+            "keyword": "Ключевое слово (пусто = все)",
+            "default_keyword": "спойлер",
+            "hide": "Полностью скрывать подходящие баннеры",
+            "replacement": "Текст замены (если не скрывать)",
+            "default_replacement": "Скрытый спойлер",
+            "group": "Группировать повторные баннеры",
+            "group_off": "Выкл",
+            "group_sec": "{seconds} с",
+            "apply": "Применить правило",
+            "applied": "Правило уведомлений обновлено.",
+        },
+    }
+
+    def on_plugin_load(self):
+        self.rule = None
+        self.apply_rule()
+        self.subscribe("language_changed", lambda _: self.apply_rule())
+
+    def create_settings(self):
+        group_labels = [
+            self.tr("group_off") if seconds == 0 else self.tr("group_sec", seconds=seconds)
+            for seconds in GROUP_OPTIONS
+        ]
+        return [
+            Header(self.tr("header")),
+            Input("keyword", self.tr("keyword"), self.tr("default_keyword")),
+            Switch("hide", self.tr("hide"), False),
+            Input("replacement", self.tr("replacement"), self.tr("default_replacement")),
+            Selector("group", self.tr("group"), group_labels, 1),
+            Button("apply", self.tr("apply"), self.apply_rule),
+        ]
+
+    def apply_rule(self):
+        if self.rule is not None:
+            self.rule.remove()
+            self.rule = None
+        keyword = (self.get_setting("keyword")
+                   if self.get_setting("keyword") is not None
+                   else self.tr("default_keyword")).strip()
+        hide = bool(self.get_setting("hide", False))
+        replacement = (self.get_setting("replacement")
+                       if self.get_setting("replacement") is not None
+                       else self.tr("default_replacement")).strip()
+        group_seconds = GROUP_OPTIONS[self.get_setting("group", 1)]
+        if not (hide or replacement or group_seconds):
+            return
+        self.rule = notifications.add_rule(
+            contains=keyword,
+            replacement="" if hide else replacement,
+            hide=hide,
+            group_seconds=group_seconds,
+            priority=10,
+        )
+        self.log(self.tr("applied"))

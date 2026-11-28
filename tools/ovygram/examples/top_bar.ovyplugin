@@ -1,19 +1,49 @@
+"""Customizes built-in top bar buttons and live theme palette colors.
+
+Shows how to:
+- hide or restore a built-in Telegram element via ui.element("chat.top_bar.call");
+- intercept clicks on a built-in button with replace=True;
+- override and reset live theme color keys via ui.set_colors / ui.reset_colors.
+"""
+
 from base_plugin import BasePlugin
 from desktop import ui
 from ui.settings import Switch
 
 __id__ = "top_bar"
-__name__ = "Верхняя панель чата"
-__version__ = "1.0.0"
+__name__ = "Chat Top Bar"
+__name_i18n__ = {"en": "Chat Top Bar", "ru": "Верхняя панель чата"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Скрывает кнопку звонка, перехватывает поиск и перекрашивает фон."
+__description__ = "Hides the call button, intercepts search clicks, and tints the window background."
+__description_i18n__ = {
+    "en": "Hides the call button, intercepts search clicks, and tints the window background.",
+    "ru": "Скрывает кнопку звонка, перехватывает поиск и перекрашивает фон.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class TopBarPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "search_title": "Search",
+            "search_body": 'Search was intercepted by the "Chat Top Bar" plugin.',
+            "hide_call": "Hide call button",
+            "replace_search": "Replace search button action",
+            "dark_background": "Dark window background",
+        },
+        "ru": {
+            "search_title": "Поиск",
+            "search_body": "Поиск перехвачен плагином «Верхняя панель чата».",
+            "hide_call": "Скрыть кнопку звонка",
+            "replace_search": "Заменить действие кнопки поиска",
+            "dark_background": "Тёмный фон окна",
+        },
+    }
+
     def on_plugin_load(self):
         self.apply()
 
@@ -34,11 +64,11 @@ class TopBarPlugin(BasePlugin):
             ui.reset_colors()
 
     def on_search(self):
-        ui.show_dialog("Поиск перехвачен плагином «Верхняя панель чата».", title="Поиск")
+        ui.show_dialog(self.tr("search_body"), title=self.tr("search_title"))
 
     def create_settings(self):
         return [
-            Switch("hide_call", "Скрыть кнопку звонка", True),
-            Switch("replace_search", "Заменить действие кнопки поиска", False),
-            Switch("dark_background", "Тёмный фон окна", False),
+            Switch("hide_call", self.tr("hide_call"), True),
+            Switch("replace_search", self.tr("replace_search"), False),
+            Switch("dark_background", self.tr("dark_background"), False),
         ]

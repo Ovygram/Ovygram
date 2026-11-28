@@ -1,29 +1,99 @@
+"""Plugin lifecycle, persistent settings, and localization basics.
+
+Shows how to:
+- use on_plugin_load, on_plugin_unload, get_setting, and set_setting;
+- declare every ui.settings control: Header, Switch, Input, Selector, Button,
+  and Link;
+- localize metadata, settings, dialogs, and log messages with self.tr() and
+  self.get_language().
+"""
+
 from base_plugin import BasePlugin
-from ui.settings import Input, Selector, Switch
+from desktop import ui
+from ui.settings import Button, Header, Input, Link, Selector, Switch
 
 __id__ = "lifecycle"
-__name__ = "Проверка жизненного цикла"
+__name__ = "Lifecycle & Settings"
+__name_i18n__ = {"en": "Lifecycle & Settings", "ru": "Жизненный цикл и настройки"}
 __version__ = "1.0.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Счётчик запусков и пример трёх типов настроек."
+__description__ = "Counts plugin loads and demonstrates all declarative settings controls."
+__description_i18n__ = {
+    "en": "Counts plugin loads and demonstrates all declarative settings controls.",
+    "ru": "Счётчик запусков и пример всех типов декларативных настроек.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 1
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class LifecyclePlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "loaded": "Plugin started (language={lang}). Total loads: {count}",
+            "unloaded": "Plugin unloaded.",
+            "switch": "Toggle switch",
+            "greeting": "Greeting",
+            "greeting_default": "Hello!",
+            "choice": "Choice",
+            "choice_first": "First",
+            "choice_second": "Second",
+            "header_actions": "Actions",
+            "reset": "Reset load counter",
+            "reset_done": "Load counter reset to 0.",
+            "open_summary": "Show status dialog",
+            "open_desc": "Opens a native dialog from settings",
+            "dialog_title": "Lifecycle",
+            "summary": "Loads: {count}\nActive language: {lang}\nGreeting: {greeting}",
+        },
+        "ru": {
+            "loaded": "Плагин запущен (язык={lang}). Всего запусков: {count}",
+            "unloaded": "Плагин выгружен.",
+            "switch": "Переключатель",
+            "greeting": "Приветствие",
+            "greeting_default": "Привет!",
+            "choice": "Выбор",
+            "choice_first": "Первый",
+            "choice_second": "Второй",
+            "header_actions": "Действия",
+            "reset": "Сбросить счётчик запусков",
+            "reset_done": "Счётчик запусков сброшен в 0.",
+            "open_summary": "Показать сводку",
+            "open_desc": "Открывает нативный диалог из настроек",
+            "dialog_title": "Жизненный цикл",
+            "summary": "Запусков: {count}\nАктивный язык: {lang}\nПриветствие: {greeting}",
+        },
+    }
+
     def on_plugin_load(self):
         count = self.get_setting("load_count", 0) + 1
         self.set_setting("load_count", count)
-        self.log(f"Плагин запущен. Всего запусков: {count}")
+        self.log(self.tr("loaded", lang=self.get_language(), count=count))
 
     def on_plugin_unload(self):
-        self.log("Плагин выгружен.")
+        self.log(self.tr("unloaded"))
+
+    def reset_counter(self):
+        self.set_setting("load_count", 0)
+        self.log(self.tr("reset_done"))
+
+    def show_summary(self):
+        greeting = self.get_setting("greeting") or self.tr("greeting_default")
+        ui.show_dialog(
+            self.tr("summary", count=self.get_setting("load_count", 0),
+                    lang=self.get_language(), greeting=greeting),
+            title=self.tr("dialog_title"),
+        )
 
     def create_settings(self):
         return [
-            Switch("enabled_example", "Переключатель"),
-            Input("greeting", "Приветствие", "Привет!"),
-            Selector("choice", "Выбор", ["Первый", "Второй"]),
+            Switch("enabled_example", self.tr("switch")),
+            Input("greeting", self.tr("greeting"), self.tr("greeting_default")),
+            Selector("choice", self.tr("choice"),
+                     [self.tr("choice_first"), self.tr("choice_second")]),
+            Header(self.tr("header_actions")),
+            Button("reset", self.tr("reset"), self.reset_counter),
+            Link("summary", self.tr("open_summary"), self.show_summary,
+                 description=self.tr("open_desc")),
         ]

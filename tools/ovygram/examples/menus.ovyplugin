@@ -1,31 +1,100 @@
+"""Adds custom items to all four Telegram menus: main, chat, profile, and message.
+
+Shows how to:
+- register main, chat, profile (SDK 4), and message menu items;
+- filter menu items by chat kind (user, chat, channel);
+- write both synchronous and async menu callbacks;
+- re-register menu labels when Telegram's UI language changes.
+"""
+
 from base_plugin import BasePlugin
 from desktop import client, ui
 
 __id__ = "menus"
-__name__ = "Пункты меню"
-__version__ = "1.0.0"
+__name__ = "Menu Items"
+__name_i18n__ = {"en": "Menu Items", "ru": "Пункты меню"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Добавляет пункты в главное меню, меню чата и меню сообщения: "
-                   "сводка, копирование ID чата, текста сообщения и цитата в поле ввода.")
+__description__ = ("Adds items to the main, chat, profile, and message menus: account summary, "
+                   "profile info, copying chat ID or message text, and quoting into compose.")
+__description_i18n__ = {
+    "en": ("Adds items to the main, chat, profile, and message menus: account summary, "
+           "profile info, copying chat ID or message text, and quoting into compose."),
+    "ru": ("Добавляет пункты в главное меню, меню чата, профиля и сообщения: сводка аккаунтов, "
+           "данные профиля, копирование ID чата и текста, цитата в поле ввода."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class MenusPlugin(BasePlugin):
-    def on_plugin_load(self):
-        ui.add_menu_item("main", "Аккаунты Ovygram", self.on_accounts)
-        ui.add_menu_item("chat", "Скопировать ID чата", self.on_copy_chat_id)
-        ui.add_menu_item("message", "Скопировать текст", self.on_copy_text)
-        ui.add_menu_item("message", "Цитировать в поле ввода", self.on_quote,
-                         kinds=["user", "chat", "channel"])
+    TRANSLATIONS = {
+        "en": {
+            "menu_accounts": "Ovygram accounts",
+            "menu_copy_chat": "Copy chat ID",
+            "menu_profile": "Profile info",
+            "menu_copy_text": "Copy message text",
+            "menu_quote": "Quote into compose field",
+            "title_accounts": "Accounts",
+            "title_profile": "Profile",
+            "profile_name": "Name: {name}",
+            "profile_id": "Peer ID: {chat_id}",
+            "profile_kind": "Kind: {kind}",
+            "quote": '"{text}" ',
+        },
+        "ru": {
+            "menu_accounts": "Аккаунты Ovygram",
+            "menu_copy_chat": "Скопировать ID чата",
+            "menu_profile": "Сведения о профиле",
+            "menu_copy_text": "Скопировать текст",
+            "menu_quote": "Цитировать в поле ввода",
+            "title_accounts": "Аккаунты",
+            "title_profile": "Профиль",
+            "profile_name": "Название: {name}",
+            "profile_id": "ID чата: {chat_id}",
+            "profile_kind": "Тип: {kind}",
+            "quote": "«{text}» ",
+        },
+    }
 
-    async def on_accounts(self, menu):
+    def on_plugin_load(self):
+        self.menu_items = []
+        self.register_menus()
+        self.subscribe("language_changed", lambda _: self.register_menus())
+
+    def register_menus(self):
+        for item in self.menu_items:
+            item.remove()
+        self.menu_items = [
+            ui.add_menu_item("main", self.tr("menu_accounts"), self.on_accounts),
+            ui.add_menu_item("chat", self.tr("menu_copy_chat"), self.on_copy_chat_id),
+            ui.add_menu_item("profile", self.tr("menu_profile"), self.on_profile),
+            ui.add_menu_item("message", self.tr("menu_copy_text"), self.on_copy_text),
+            ui.add_menu_item("message", self.tr("menu_quote"), self.on_quote,
+                             kinds=["user", "chat", "channel"]),
+        ]
+
+    async def on_accounts(self, _menu):
         # A coroutine callback: the client API is asynchronous.
         lines = [f"{'● ' if account.active else '○ '}{account.name}"
                  for account in await client.accounts()]
-        ui.show_dialog(ui.Column(*(ui.Text(line) for line in lines)), title="Аккаунты")
+        ui.show_dialog(ui.Column(*(ui.Text(line) for line in lines), gap=4),
+                       title=self.tr("title_accounts"))
+
+    def on_profile(self, menu):
+        if menu.chat is None:
+            return
+        ui.show_dialog(
+            ui.Column(
+                ui.Text(self.tr("profile_name", name=menu.chat.name), bold=True),
+                ui.Text(self.tr("profile_id", chat_id=menu.chat.id), tone="muted"),
+                ui.Text(self.tr("profile_kind", kind=menu.chat.kind), tone="muted"),
+                gap=4,
+            ),
+            title=self.tr("title_profile"),
+        )
 
     def on_copy_chat_id(self, menu):
         ui.set_clipboard(str(menu.chat.id))
@@ -35,4 +104,4 @@ class MenusPlugin(BasePlugin):
 
     def on_quote(self, menu):
         if menu.message.text:
-            ui.insert_compose_text("«" + menu.message.text.strip() + "» ")
+            ui.insert_compose_text(self.tr("quote", text=menu.message.text.strip()))

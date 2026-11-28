@@ -1,13 +1,30 @@
+"""Inspects the live Qt widget tree and highlights the chat top bar with an overlay.
+
+Shows how to:
+- inspect the widget under the cursor (ui.widget_at_cursor) and the full window
+  tree (ui.widget_tree) including SDK 4 insertion positions;
+- show a copyable tree in a ui.Window;
+- draw a click-through ui.Overlay on top of a matched native widget.
+"""
+
 from base_plugin import BasePlugin
 from desktop import ui
 from desktop_utils import run_on_ui, set_timer
 
 __id__ = "widget_inspector"
-__name__ = "Инспектор виджетов"
-__version__ = "1.0.0"
+__name__ = "Widget Inspector"
+__name_i18n__ = {"en": "Widget Inspector", "ru": "Инспектор виджетов"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Ctrl+Shift+I показывает дерево виджетов окна и подсвечивает верхнюю панель чата."
+__description__ = ("Press Ctrl+Shift+I to inspect the window widget tree (including insertion "
+                   "positions) and highlight the chat top bar.")
+__description_i18n__ = {
+    "en": ("Press Ctrl+Shift+I to inspect the window widget tree (including insertion "
+           "positions) and highlight the chat top bar."),
+    "ru": ("Ctrl+Shift+I показывает дерево виджетов окна (включая позиции вставки) "
+           "и подсвечивает верхнюю панель чата."),
+}
 __platform__ = "desktop"
 __desktop_sdk__ = 4
 __requirements__ = []
@@ -38,6 +55,21 @@ def lines(node, depth=0, limit=200, out=None):
 
 
 class WidgetInspectorPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "under_cursor": "Under cursor",
+            "copy": "Copy",
+            "copied": "Copied",
+            "title": "Window Widgets",
+        },
+        "ru": {
+            "under_cursor": "Под курсором",
+            "copy": "Копировать",
+            "copied": "Скопировано",
+            "title": "Виджеты окна",
+        },
+    }
+
     def on_plugin_load(self):
         self.overlay = None
         ui.on_key("Ctrl+Shift+I", self.inspect, replace=True)
@@ -50,21 +82,24 @@ class WidgetInspectorPlugin(BasePlugin):
         tree = await ui.widget_tree(depth=12)
         if tree is None:
             return
-        text = ("Под курсором\n" + "\n".join(lines(target)) + "\n\n" if target else "") + "\n".join(lines(tree))
+        prefix = (self.tr("under_cursor") + "\n" + "\n".join(lines(target)) + "\n\n"
+                  if target else "")
+        text = prefix + "\n".join(lines(tree))
         top_bar = find(tree, "HistoryView::TopBarWidget")
 
         def show():
-            copy = ui.Button("Копировать", width="fit")
+            window = None
 
             def copied():
                 ui.set_clipboard(text)
-                window.update(copy, text="Скопировано")
-                set_timer(2, lambda: None if window.closed else window.update(copy, text="Копировать"))
+                window.update(copy, text=self.tr("copied"))
+                set_timer(2, lambda: None if window.closed else window.update(copy, text=self.tr("copy")))
 
-            copy.handlers["click"] = copied
+            copy = ui.Button(self.tr("copy"), on_click=copied, variant="secondary", width="fit")
             window = ui.Window(
-                ui.Column(ui.Row(ui.Spacer(0, stretch=1), copy), ui.Text(text)),
-                title="Виджеты окна", width=640, height=720).show()
+                ui.Column(ui.Row(ui.Spacer(0, stretch=1), copy), ui.Text(text), gap=8),
+                title=self.tr("title"), width=640, height=720,
+            ).show()
             if top_bar is not None:
                 if self.overlay is not None:
                     self.overlay.close()

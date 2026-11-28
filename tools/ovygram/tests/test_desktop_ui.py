@@ -349,7 +349,7 @@ class DesktopUiTests(unittest.TestCase):
         for account, chat_id in (("42", 777), ("43", 777), ("42", 5)):
             self.runtime.emit("new_message", Event(account, Message(account, 1, chat_id, "hi", 0, False)))
         updates = [item for item in self.commands_list() if item["method"] == "ui.update"]
-        self.assertEqual([item["props"]["text"] for item in updates], ["🧩 Друзья: новых сообщений 1"])
+        self.assertEqual([item["props"]["text"] for item in updates], ["🧩 Друзья: 1 new messages"])
         self.assertEqual(updates[0]["node_id"], counter.id)
         self.runtime.native_event({"point": "chat_changed", "account_id": "42", "chat": self.native_chat(chat_id=5, name="Другой")})
         sent = self.commands_list()
@@ -665,7 +665,7 @@ class DesktopUiTests(unittest.TestCase):
         plugin_id = self.manager.install(str(ROOT / "tools/ovygram/examples/menus.ovyplugin"))
         self.manager.enable(plugin_id)
         menus = [item["menu"] for item in self.commands_list() if item["method"] == "ui.menu.add"]
-        self.assertEqual(menus, ["main", "chat", "message", "message"])
+        self.assertEqual(menus, ["main", "chat", "profile", "message", "message"])
         self.manager.disable(plugin_id)
         self.assertIn("ui.close_plugin", [item["method"] for item in self.commands_list()])
 

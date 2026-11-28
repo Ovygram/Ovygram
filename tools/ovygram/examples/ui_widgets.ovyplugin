@@ -1,64 +1,139 @@
+"""Standalone window, interactive Canvas, native widgets, and a modal dialog.
+
+Shows how to:
+- open a ui.Window with Card, Divider, Progress, Slider, Canvas, and
+  primary/secondary buttons;
+- redraw a Canvas on click with window.draw();
+- open a native ui.Dialog with Input, Switch, live updates, and one primary
+  footer_action.
+"""
+
 from base_plugin import BasePlugin
 from desktop import ui
 
 __id__ = "ui_widgets"
-__name__ = "Окна и отрисовка"
-__version__ = "1.0.0"
+__name__ = "Windows & Drawing"
+__name_i18n__ = {"en": "Windows & Drawing", "ru": "Окна и отрисовка"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = "Диалог, отдельное окно и холст с собственной отрисовкой."
+__description__ = "Standalone window, native widgets, interactive canvas, and modal dialog."
+__description_i18n__ = {
+    "en": "Standalone window, native widgets, interactive canvas, and modal dialog.",
+    "ru": "Отдельное окно, нативные виджеты, интерактивный холст и диалог.",
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 
 class UiWidgetsPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "title": "Windows & Drawing",
+            "hint": "Click the canvas to place a point.",
+            "points": "Points: {count}",
+            "radius": "Dot radius: {radius} px",
+            "clear": "Clear",
+            "open_dialog": "Open dialog",
+            "closed": "Window closed.",
+            "dialog_title": "Plugin Dialog",
+            "clicks": "Clicks: {count}",
+            "input_placeholder": "Type something…",
+            "switch": "Toggle switch",
+            "click": "Click",
+            "input_log": "Input: {value}",
+            "switch_log": "Switch: {value}",
+        },
+        "ru": {
+            "title": "Окна и отрисовка",
+            "hint": "Нажмите на холст, чтобы поставить точку.",
+            "points": "Точек: {count}",
+            "radius": "Радиус точки: {radius} px",
+            "clear": "Очистить",
+            "open_dialog": "Диалог",
+            "closed": "Окно закрыто.",
+            "dialog_title": "Диалог плагина",
+            "clicks": "Нажатий: {count}",
+            "input_placeholder": "Текст",
+            "switch": "Переключатель",
+            "click": "Нажать",
+            "input_log": "Ввод: {value}",
+            "switch_log": "Переключатель: {value}",
+        },
+    }
+
     def on_plugin_load(self):
         self.clicks = 0
+        self.radius = 5
         self.points = []
-        self.counter = ui.Text("Нажатий: 0")
+        self.radius_label = ui.Text(self.tr("radius", radius=self.radius), tone="muted")
+        self.progress = ui.Progress(0.0)
         self.canvas = ui.Canvas(160, self.drawing(), on_click=self.on_canvas)
         self.window = ui.Window(
             ui.Column(
-                "Нажмите на холст, чтобы поставить точку.",
+                ui.Text(self.tr("hint"), tone="muted"),
                 self.canvas,
-                ui.Row(
-                    ui.Button("Очистить", on_click=self.clear),
-                    ui.Button("Диалог", on_click=self.show_dialog),
+                self.progress,
+                ui.Card(
+                    self.radius_label,
+                    ui.Slider(value=self.radius, minimum=2, maximum=14,
+                              on_change=self.on_radius),
+                    gap=4,
                 ),
+                ui.Row(
+                    ui.Button(self.tr("clear"), on_click=self.clear, variant="secondary"),
+                    ui.Button(self.tr("open_dialog"), on_click=self.show_dialog),
+                ),
+                gap=8,
             ),
-            title="Окна и отрисовка",
-            width=420,
-            height=360,
-            on_close=lambda: self.log("Окно закрыто."),
+            title=self.tr("title"),
+            width=440,
+            height=420,
+            max_content_width=440,
+            on_close=lambda: self.log(self.tr("closed")),
         ).show()
 
     def drawing(self):
         commands = [ui.fill_rect(0, 0, 400, 160, "#1e2a38", radius=8),
-                    ui.text(12, 24, f"Точек: {len(self.points)}", "#ffffff", size=14)]
+                    ui.text(12, 24, self.tr("points", count=len(self.points)), "#ffffff", size=14)]
+        size = self.radius * 2
         for x, y in self.points:
-            commands.append(ui.ellipse(x - 5, y - 5, 10, 10, "#4fc3f7"))
+            commands.append(ui.ellipse(x - self.radius, y - self.radius, size, size, "#4fc3f7"))
         return commands
 
     def on_canvas(self, x, y):
         self.points.append((x, y))
+        self.window.update(self.progress, value=min(1.0, len(self.points) / 10))
+        self.window.draw(self.canvas, self.drawing())
+
+    def on_radius(self, value):
+        self.radius = value
+        self.window.update(self.radius_label, text=self.tr("radius", radius=value))
         self.window.draw(self.canvas, self.drawing())
 
     def clear(self):
         self.points.clear()
+        self.window.update(self.progress, value=0.0)
         self.window.draw(self.canvas, self.drawing())
 
     def show_dialog(self):
+        counter = ui.Text(self.tr("clicks", count=self.clicks), bold=True)
+
         def pressed():
             self.clicks += 1
-            dialog.update(self.counter, text=f"Нажатий: {self.clicks}")
+            dialog.update(counter, text=self.tr("clicks", count=self.clicks))
 
         dialog = ui.show_dialog(
             ui.Column(
-                self.counter,
-                ui.Input(placeholder="Текст", on_change=lambda value: self.log(f"Ввод: {value}")),
-                ui.Switch("Переключатель", on_toggle=lambda value: self.log(f"Переключатель: {value}")),
-                ui.Button("Нажать", on_click=pressed),
+                counter,
+                ui.Divider(),
+                ui.Input(placeholder=self.tr("input_placeholder"),
+                         on_change=lambda value: self.log(self.tr("input_log", value=value))),
+                ui.Switch(self.tr("switch"),
+                          on_toggle=lambda value: self.log(self.tr("switch_log", value=value))),
+                gap=8,
             ),
-            title="Диалог плагина",
+            title=self.tr("dialog_title"),
+            footer_action=ui.Button(self.tr("click"), on_click=pressed),
         )

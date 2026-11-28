@@ -1,0 +1,125 @@
+"""Registers a named SDK 4 action across menu, tray, shortcut, global hotkey, and link.
+
+Shows how to:
+- register a named action with desktop.actions.register (SDK 4);
+- bind the same handler to the main menu, system tray, window shortcut,
+  system-wide shortcut, and local tg://ovyaction link;
+- configure a global shortcut from plugin settings via action.configure_shortcut();
+- jump to Saved Messages with client.navigate(chat, "chat").
+"""
+
+from base_plugin import BasePlugin
+import desktop
+from desktop import actions, client, ui
+from ui.settings import Button, Header
+
+__id__ = "quick_actions"
+__name__ = "Quick Actions"
+__name_i18n__ = {"en": "Quick Actions", "ru": "Быстрые действия"}
+__version__ = "1.0.0"
+__release__ = False
+__author__ = "Ovygram"
+__description__ = ("Opens Saved Messages via a named SDK 4 action bound to the main menu, "
+                   "system tray, Ctrl+Alt+S shortcut, global hotkey, and local Ovygram link.")
+__description_i18n__ = {
+    "en": ("Opens Saved Messages via a named SDK 4 action bound to the main menu, "
+           "system tray, Ctrl+Alt+S shortcut, global hotkey, and local Ovygram link."),
+    "ru": ("Открывает Избранное через именованное действие SDK 4: пункт меню, системный трей, "
+           "сочетание Ctrl+Alt+S, глобальное сочетание и локальную ссылку Ovygram."),
+}
+__platform__ = "desktop"
+__desktop_sdk__ = 4
+__requirements__ = []
+
+
+class QuickActionsPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "action_title": "Open Saved Messages",
+            "header": "Named action",
+            "configure": "Configure global shortcut",
+            "copy_link": "Copy action link",
+            "not_ready": "Action is not registered yet.",
+            "link_copied": "Action link copied to clipboard:\n{link}",
+            "shortcut_unavailable": "Global shortcuts are unavailable in this environment.",
+            "no_account": "No active account is available.",
+            "opened": "Opened Saved Messages via {source}.",
+            "error": "Could not run action: {error}",
+            "title": "Quick Actions",
+        },
+        "ru": {
+            "action_title": "Открыть Избранное",
+            "header": "Именованное действие",
+            "configure": "Настроить глобальное сочетание",
+            "copy_link": "Скопировать ссылку действия",
+            "not_ready": "Действие ещё не зарегистрировано.",
+            "link_copied": "Ссылка действия скопирована в буфер обмена:\n{link}",
+            "shortcut_unavailable": "Глобальные сочетания недоступны в этой среде.",
+            "no_account": "Нет активного аккаунта.",
+            "opened": "Избранное открыто через {source}.",
+            "error": "Не удалось выполнить действие: {error}",
+            "title": "Быстрые действия",
+        },
+    }
+
+    def on_plugin_load(self):
+        self.action = None
+        if desktop.supports("actions.register"):
+            self.run_async(self.setup_action())
+        self.subscribe("language_changed", lambda _: self.run_async(self.setup_action()))
+
+    async def setup_action(self):
+        if not desktop.supports("actions.register"):
+            return
+        if self.action is not None:
+            self.action.remove()
+            self.action = None
+        try:
+            self.action = await actions.register(
+                "open-saved",
+                self.tr("action_title"),
+                self.open_saved,
+                shortcut="Ctrl+Alt+S",
+                tray=True,
+                global_shortcut=True,
+                link=True,
+            )
+            self.action.add_menu("main")
+        except Exception as error:
+            self.log(self.tr("error", error=error))
+
+    def create_settings(self):
+        return [
+            Header(self.tr("header")),
+            Button("configure_shortcut", self.tr("configure"), self.configure_shortcut),
+            Button("copy_link", self.tr("copy_link"), self.copy_link),
+        ]
+
+    async def configure_shortcut(self):
+        if self.action is None:
+            ui.show_dialog(self.tr("not_ready"), title=self.tr("title"))
+            return
+        if not await self.action.configure_shortcut():
+            ui.show_dialog(self.tr("shortcut_unavailable"), title=self.tr("title"))
+
+    def copy_link(self):
+        if self.action is None:
+            ui.show_dialog(self.tr("not_ready"), title=self.tr("title"))
+            return
+        ui.set_clipboard(self.action.link)
+        ui.show_dialog(self.tr("link_copied", link=self.action.link), title=self.tr("title"))
+
+    async def open_saved(self, invocation):
+        try:
+            accounts = await client.accounts()
+            account = next((item for item in accounts if item.id == invocation.account_id), None)
+            if account is None:
+                account = next((item for item in accounts if item.active), None)
+            if account is None:
+                ui.show_dialog(self.tr("no_account"), title=self.tr("title"))
+                return
+            saved = await client.get_chat(account, account.user_id)
+            await client.navigate(saved, "chat")
+            self.log(self.tr("opened", source=invocation.source))
+        except Exception as error:
+            self.log(self.tr("error", error=error))

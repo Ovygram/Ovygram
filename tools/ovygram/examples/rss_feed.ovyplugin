@@ -3,9 +3,9 @@
 Shows how to:
 - poll a web resource in the background with a periodic timer;
 - parse XML with the standard library, safely limiting the response size;
-- remember what was already sent, across restarts, in the data directory;
-- send messages to Saved Messages of the active account;
-- avoid flooding: the first check only remembers the current items.
+- remember what was already sent, across restarts, with atomic writes;
+- trigger an on-demand check from a settings Button;
+- send messages to Saved Messages of the active account without flooding.
 """
 
 import json
@@ -16,17 +16,24 @@ from base_plugin import BasePlugin
 from desktop import client
 from desktop_utils import run_in_background, set_timer
 from file_utils import get_plugin_data_dir
-from ui.settings import Input, Selector
+from ui.settings import Button, Header, Input, Selector
 
 __id__ = "rss_feed"
-__name__ = "RSS в Избранное"
-__version__ = "1.0.0"
+__name__ = "RSS to Saved Messages"
+__name_i18n__ = {"en": "RSS to Saved Messages", "ru": "RSS в Избранное"}
+__version__ = "1.1.0"
 __release__ = False
 __author__ = "Ovygram"
-__description__ = ("Проверяет RSS или Atom ленту и отправляет новые записи в Избранное "
-                   "активного аккаунта.")
+__description__ = ("Polls an RSS or Atom feed and sends new entries to the active account's "
+                   "Saved Messages.")
+__description_i18n__ = {
+    "en": ("Polls an RSS or Atom feed and sends new entries to the active account's "
+           "Saved Messages."),
+    "ru": ("Проверяет RSS или Atom ленту и отправляет новые записи в Избранное "
+           "активного аккаунта."),
+}
 __platform__ = "desktop"
-__desktop_sdk__ = 2
+__desktop_sdk__ = 4
 __requirements__ = []
 
 INTERVALS = [15, 30, 60, 180]  # Minutes.
@@ -38,11 +45,11 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 
 def fetch_items(url):
     """[(id, title, link)] from an RSS 2.0 or Atom feed; blocking."""
-    request = urllib.request.Request(url, headers={"User-Agent": "Ovygram-plugin-example/1.0"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Ovygram-plugin-example/1.1"})
     with urllib.request.urlopen(request, timeout=20) as response:
         data = response.read(MAX_FEED + 1)
     if len(data) > MAX_FEED:
-        raise ValueError("Лента больше 2 МиБ.")
+        raise ValueError("Feed exceeds 2 MiB.")
     root = ElementTree.fromstring(data)
     items = []
     for item in root.iter("item"):  # RSS 2.0
@@ -58,6 +65,31 @@ def fetch_items(url):
 
 
 class RssFeedPlugin(BasePlugin):
+    TRANSLATIONS = {
+        "en": {
+            "header": "Feed",
+            "url": "Feed URL",
+            "interval": "Check every",
+            "minutes": "{value} min",
+            "check_now": "Check now",
+            "check_failed": "Feed check failed: {error}",
+            "untitled": "Untitled",
+            "more": "…and {count} more",
+            "new_items": "📰 New in feed:\n\n{body}",
+        },
+        "ru": {
+            "header": "Лента",
+            "url": "Адрес ленты",
+            "interval": "Проверять каждые",
+            "minutes": "{value} мин",
+            "check_now": "Проверить сейчас",
+            "check_failed": "Лента не проверена: {error}",
+            "untitled": "Без заголовка",
+            "more": "…и ещё {count}",
+            "new_items": "📰 Новое в ленте:\n\n{body}",
+        },
+    }
+
     def on_plugin_load(self):
         self.state_path = get_plugin_data_dir() / "seen.json"
         self.checking = False
@@ -67,8 +99,11 @@ class RssFeedPlugin(BasePlugin):
 
     def create_settings(self):
         return [
-            Input("url", "Адрес ленты", "https://github.com/telegramdesktop/tdesktop/releases.atom"),
-            Selector("interval", "Проверять каждые", [f"{value} мин" for value in INTERVALS], 1),
+            Header(self.tr("header")),
+            Input("url", self.tr("url"), "https://github.com/telegramdesktop/tdesktop/releases.atom"),
+            Selector("interval", self.tr("interval"),
+                     [self.tr("minutes", value=value) for value in INTERVALS], 1),
+            Button("check_now", self.tr("check_now"), self.check_now),
         ]
 
     def check_now(self):
@@ -82,6 +117,11 @@ class RssFeedPlugin(BasePlugin):
         except (OSError, ValueError):
             return {}
 
+    def save_state(self, state):
+        temporary = self.state_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(state), encoding="utf-8")
+        temporary.replace(self.state_path)
+
     async def check(self):
         try:
             url = self.get_setting("url", "").strip()
@@ -94,9 +134,9 @@ class RssFeedPlugin(BasePlugin):
             if new:
                 await self.send(new[:MAX_PER_CHECK], len(new))
             state[url] = ([item[0] for item in items] + (seen or []))[:MAX_SEEN]
-            self.state_path.write_text(json.dumps(state), encoding="utf-8")
+            self.save_state(state)
         except Exception as error:  # A bad feed or no network: log and retry later.
-            self.log(f"Лента не проверена: {error}")
+            self.log(self.tr("check_failed", error=error))
         finally:
             self.checking = False
 
@@ -106,8 +146,9 @@ class RssFeedPlugin(BasePlugin):
         if account is None:
             return
         saved = await client.get_chat(account, account.user_id)
-        lines = [f"• {title or 'Без заголовка'}\n{link}" for _, title, link in items]
+        untitled = self.tr("untitled")
+        lines = [f"• {title or untitled}\n{link}" for _, title, link in items]
         if total > len(items):
-            lines.append(f"…и ещё {total - len(items)}")
-        await client.send_message(saved, "📰 Новое в ленте:\n\n" + "\n\n".join(lines),
+            lines.append(self.tr("more", count=total - len(items)))
+        await client.send_message(saved, self.tr("new_items", body="\n\n".join(lines)),
                                   no_webpage=True)
