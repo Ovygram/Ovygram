@@ -22,7 +22,7 @@ __description_i18n__ = {
     "ru": "Полоса над сообщениями открытого чата со счётчиком и кнопками.",
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 
@@ -88,7 +88,7 @@ class ChatBarPlugin(BasePlugin):
                 ui.Spacer(0, stretch=1),
                 self.counter,
                 ui.Button(self.tr("greet"), on_click=self.greet, width="fit"),
-                ui.Button(self.tr("hide"), on_click=self.hide, variant="secondary", width="fit"),
+                ui.Button(self.tr("hide"), on_click=self.hide, variant="tonal", width="fit"),
                 ui.Spacer(0, stretch=1),
                 align="center",
                 spacing=12,

@@ -38,10 +38,11 @@ class ExampleTests(unittest.TestCase):
         self.addCleanup(ovygram_i18n.set_language, "en", "")
         ovygram_i18n.set_language("en", "")
 
-    def test_every_example_has_valid_sdk4_localized_metadata_and_readme_entry(self):
+    def test_every_example_has_valid_sdk5_localized_metadata_and_readme_entry(self):
+        self.assertEqual(SDK_VERSION, 5)
         readme = (EXAMPLES / "README.md").read_text(encoding="utf-8")
         examples = sorted(EXAMPLES.glob("*.ovyplugin"))
-        self.assertGreaterEqual(len(examples), 29)
+        self.assertGreaterEqual(len(examples), 28)
         for path in examples:
             with self.subTest(example=path.name):
                 metadata = plugin_metadata(path.read_bytes(), path.name)
@@ -72,7 +73,6 @@ class ExampleTests(unittest.TestCase):
             "native_events.ovyplugin": {"ui.native.windows", "ui.keys.add"},
             "note_draft.ovyplugin": {"ui.menu.add"},
             "notification_filter.ovyplugin": {"ui.notification.add"},
-            "palette_lab.ovyplugin": {"ui.menu.add"},
             "panel_buttons.ovyplugin": {"ui.panel.add"},
             "quick_actions.ovyplugin": {"actions.register"},
             "reminders.ovyplugin": {"ui.menu.add"},

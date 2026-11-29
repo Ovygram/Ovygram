@@ -1,6 +1,6 @@
 # Example Plugins
 
-Every example is a working plugin for Ovygram Desktop SDK 4: import the file
+Every example is a working plugin for Ovygram Desktop SDK 5: import the file
 in **Settings → Plugins** and enable it. The docstring at the top of each file
 explains which SDK patterns it demonstrates. All examples include English and
 Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
@@ -21,7 +21,6 @@ Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
 | [`qr_code`](qr_code.ovyplugin) | QR code for a message's text, optionally sent as a photo | Binary PyPI wheel (`Pillow` + `qrcode`), background rendering, `desktop.media.send_photo` |
 | [`math_autocomplete`](math_autocomplete.ovyplugin) | Live result suggestion for `1+3=` in the compose field | Compose state, focused keybindings, safe arithmetic evaluation with `ast` |
 | [`note_draft`](note_draft.ovyplugin) | Local note draft window from the main menu or settings | `ui.Window`, `ui.settings.Link`, input validation, status tones, persistent dict settings |
-| [`palette_lab`](palette_lab.ovyplugin) | Interactive Ovygram button/label style editor with JSON export | `desktop.supports`, `ui.get_style_palette`, `Slider`, `Canvas`, per-control color/radius overrides, `Dialog(footer_action=...)` |
 
 ## SDK Capabilities
 
@@ -61,7 +60,7 @@ Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
   `__description_i18n__`, and `TRANSLATIONS` with `self.tr(...)` /
   `desktop.i18n` (with English as the fallback), and react to
   `language_changed` when labels are registered up front.
-- **Check optional APIs cleanly.** Declare `__desktop_sdk__ = 4` for SDK 4
+- **Check optional APIs cleanly.** Declare `__desktop_sdk__ = 5` for SDK 5
   features and use `desktop.supports("module.symbol")` before calling
   capability-gated operations.
 - **Everything cleans up on unload.** Hooks, subscriptions, menu items, panel

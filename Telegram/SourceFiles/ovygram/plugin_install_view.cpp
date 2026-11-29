@@ -46,10 +46,8 @@ const style::FlatLabel &TechnicalTextStyle() {
 
 void StyleSecondaryButton(not_null<Ui::RoundButton*> button, bool onCard) {
 	const auto apply = [=] {
-		auto border = st::windowFg->c;
-		border.setAlphaF(st::settingsPluginInstallOutlineAlpha / 100.);
 		button->setBrushOverride((onCard ? st::windowBg : st::windowBgOver)->b);
-		button->setPenOverride(QPen(border, st::lineWidth));
+		button->setPenOverride(std::nullopt);
 		button->setRippleOverride(st::lightButtonBgRipple->c);
 	};
 	apply();

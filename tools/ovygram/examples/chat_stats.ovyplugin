@@ -29,7 +29,7 @@ __description_i18n__ = {
            "активность по часам за последние сообщения."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 LIMITS = [500, 1000, 3000]

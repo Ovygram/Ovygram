@@ -24,7 +24,7 @@ __description_i18n__ = {
            "(в нём счётчик непрочитанных); Ctrl+Alt+N показывает слоты окна."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 

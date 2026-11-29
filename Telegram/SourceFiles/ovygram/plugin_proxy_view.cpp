@@ -52,10 +52,7 @@ protected:
 		const auto fill = over
 			? st::settingsPluginRowPressed->c
 			: st::settingsPluginProxySelector.textBg->c;
-		auto border = st::windowFg->c;
-		border.setAlphaF(st::settingsPluginInstallOutlineAlpha / 100.);
-		const auto inset = style::ConvertScale(1) / 2.;
-		const auto bounds = QRectF(rect()).adjusted(inset, inset, -inset, -inset);
+		const auto bounds = QRectF(rect());
 		auto path = QPainterPath();
 		path.addRoundedRect(bounds, radius, radius);
 		p.fillPath(path, fill);
@@ -63,9 +60,6 @@ protected:
 		p.setClipPath(path);
 		paintRipple(p, 0, 0);
 		p.restore();
-		p.setPen(QPen(border, style::ConvertScale(1)));
-		p.setBrush(Qt::NoBrush);
-		p.drawPath(path);
 
 		const auto sidePad = style::ConvertScale(12);
 		const auto chevronWidth = style::ConvertScale(10);
@@ -140,13 +134,6 @@ public:
 		_reset->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
 		_reset->setAccessibleName(Tr(u"Reset route: "_q, u"Сбросить маршрут: "_q) + name);
 		_reset->setToolTip(Tr(u"Restore defaults"_q, u"Восстановить настройки"_q));
-		const auto updateResetStyle = [this] {
-			auto border = st::windowFg->c;
-			border.setAlphaF(st::settingsPluginInstallOutlineAlpha / 100.);
-			_reset->setPenOverride(QPen(border, st::lineWidth));
-		};
-		updateResetStyle();
-		style::PaletteChanged() | rpl::on_next(updateResetStyle, _reset->lifetime());
 	}
 
 	not_null<ProxySelectorButton*> select() const { return _select; }

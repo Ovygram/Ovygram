@@ -31,7 +31,7 @@ __description_i18n__ = {
            "отправить его фото. Пример плагина со сторонними библиотеками."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 # qrcode is pure Python, Pillow is a binary wheel: the client installs both
 # when the plugin is enabled.
 __requirements__ = ["qrcode[pil]>=8.2,<9", "pillow>=11"]

@@ -30,7 +30,7 @@ __description_i18n__ = {
            "Backspace убирает его целиком, даже после принятия."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 # The expression right before "=" at the cursor: digits, operators, brackets.

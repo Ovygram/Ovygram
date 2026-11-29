@@ -19,67 +19,60 @@
 
 | Элемент | Назначение |
 | --- | --- |
-| `Column(*children, gap=None)` | Элементы друг под другом с необязательным интервалом |
-| `Card(*children, gap=None)` | Группа с фоном и отступами в текущей теме клиента |
+| `Column(*children, gap=None, enabled=None)` | Элементы друг под другом с необязательным интервалом |
+| `Card(*children, gap=None, background=None, padding=None, radius=None, bordered=False, enabled=None)` | Карточка с фоном и отступами в текущей теме клиента (`padding` 0..32, `radius` 0..24, `bordered=True` добавляет тонкую нейтральную рамку) |
 | `Divider()` | Тонкий разделитель |
+| `Dot(tone="positive", size=7, color=None)` | Круглый индикатор статуса (`size` 4..24; `tone`: `normal`, `muted`, `accent`, `positive`, `attention`, `warning`) |
 | `Progress(value=0.0)` | Шкала со значением от 0 до 1 |
-| `Row(*children, align="center", spacing=8)` | Элементы в строку; `align` — `top`, `center`, `bottom` |
-| `Text(text, align="left")` | Текст; `align` — `left`, `center`, `right` |
-| `Button(text, on_click=None)` | Кнопка, `on_click()` |
-| `Input(text="", placeholder="", on_change=None)` | Поле ввода, `on_change(text)` |
-| `Switch(text, value=False, on_toggle=None)` | Переключатель, `on_toggle(value)` |
+| `Row(*children, align="center", spacing=8, wrap=False, enabled=None)` | Элементы в строку; `align` — `top`, `center`, `bottom` |
+| `Text(text, align="left", *, tone="normal", bold=False, size="body", mono=False, selectable=False, color=None)` | Текст; `align` — `left`, `center`, `right`; `size` — `caption`, `body`, `subtitle`, `title` |
+| `Button(text, on_click=None, *, variant="primary", detail="", selected=False, colors=None, radius=None)` | Нативная кнопка без рамок, `on_click()` |
+| `Input(text="", placeholder="", on_change=None, *, search=False)` | Поле ввода, `on_change(text)` |
+| `Switch(text, value=False, on_toggle=None, *, style="checkbox")` | Чекбокс (`style="checkbox"`) или круглый нативный тумблер (`style="toggle"`), `on_toggle(value)` |
+| `Toggle(text="", value=False, on_toggle=None)` | Нативный круглый переключатель Telegram (с текстом — строка настроек с тумблером справа; без текста — компактный тумблер) |
 | `Slider(value=0, on_change=None, minimum=0, maximum=255, label="")` | Нативный ползунок, `on_change(value)` получает целое число |
 | `Image(path, height=0)` | Картинка из файла |
 | `Spacer(height)` | Отступ |
 | `Canvas(height, commands=(), on_click=None)` | Собственная отрисовка, `on_click(x, y)` |
+| `WebView(html="", height=320, on_message=None)` | Опциональный изолированный офлайн-HTML (только в `Section` и `Window`, до 2 МБ) |
 
 `Row(..., wrap=True)` переносит элементы на следующую строку при нехватке
 ширины. Это подходит для группы кнопок или меток.
 
-`Text` принимает `bold` и `tone` со значениями `normal`, `muted`, `accent`,
-`positive`, `attention`. `Button(variant="code")` использует моноширинный шрифт,
-`link` показывает строку со стрелкой, а `subtle` использует тот же нативный
-стиль, что и «Проверить обновления» в списке плагинов.
-У `Button(palette="ovygram")` варианты `primary`, `secondary`, `danger`,
-`trash` и `code` используют палитру из [дизайн-промпта](ui-design-prompt.txt)
-в тёмной теме. В светлой теме используются цвета Telegram.
+### Текст и кнопки (SDK 5)
 
-Для конкретных элементов передавай HEX-цвета `#RRGGBB`.
-`Button(..., colors={"text": "#86A7C5", "background": "#293C4A", "border": "#507B9C"})`
-принимает также `hover_text`, `hover_background` и `ripple` для цветов при
-наведении и нажатии. У кнопок с иконкой `text` окрашивает иконку. Для
-закруглённых кнопок с заданной заливкой SDK автоматически подбирает мягкую
-подсветку на основе цвета текста. `hover_background` задаёт её цвет явно.
-`Button(..., radius=8)` задаёт радиус в логических пикселях. Допустимы целые
-от `0` до `64`, где `0` даёт прямые углы. Радиус масштабируется вместе с интерфейсом.
-`Text(..., color="#86A7C5")` задаёт цвет надписи, а `Card(..., background="#1C2732")`
-задаёт фон карточки. Эти цвета работают в любой
-теме и действуют в пределах соответствующих элементов плагина.
-`update(button, colors=..., radius=...)` меняет цвет и радиус открытой кнопки.
-Словарь `colors` заменяется целиком. Передай `colors=None`, `color=None` или
-`radius=None`, чтобы вернуть базовый стиль выбранного свойства.
+`Text` поддерживает `bold`, `mono` (моноширинный шрифт), `selectable`
+(выделение и копирование мышью), `size` (`caption`, `body`, `subtitle`,
+`title`) и `tone` (`normal`, `muted`, `accent`, `positive`, `attention`).
 
-Выравнивание надписи внутри `Button` задаёт вариант кнопки. Например,
-`primary` и `secondary` центрируют подпись, а `link` выравнивает её
-к началу строки и оставляет место для стрелки. Для отдельной надписи есть
-`Text(align="center")`.
+Все варианты `Button` оформлены в нативном стиле Telegram **без рамок** и
+автоматически адаптируются к любой тёмной и светлой теме клиента:
 
-Оформление кнопок Ovygram и SDK задаёт
-[`plugin_management.style`](../Telegram/SourceFiles/ovygram/plugin_management.style).
-Переопределения нативных элементов наследуют цвета активной темы. В этом же
-файле указаны HEX-цвета тёмных карточек `palette="ovygram"`. Асинхронный
-`await ui.get_style_palette()` возвращает каталог кнопок и надписей текущей
-темы с цветами и радиусами. `selected_choice` из каталога соответствует
-`Button(variant="choice", selected=True)`.
+| `variant` | Назначение и внешний вид |
+| --- | --- |
+| `"primary"` | Основное акцентное действие (сплошная акцентная заливка, белый текст) |
+| `"tonal"` | Мягкая нейтральная кнопка (лёгкая тонированная заливка, обычный текст) |
+| `"tonal_accent"` | Мягкая акцентная кнопка (полупрозрачная акцентная заливка и акцентный текст) |
+| `"text"` | Прозрачная акцентная текстовая кнопка (подсветка при наведении) |
+| `"text_muted"` | Прозрачная приглушённая текстовая кнопка для второстепенных действий |
+| `"text_danger"` | Прозрачная красная текстовая кнопка для опасных действий |
+| `"danger"` | Мягкая красная тонированная кнопка для удаления или сброса |
+| `"action_row"` | Кликабельная строка на всю ширину: подпись слева, акцентное действие `detail="..."` справа |
+| `"link"` | Кликабельная строка на всю ширину со стрелкой `›` справа |
+| `"choice"` | Кнопка выбора / вкладка (`selected=True/False`, опциональный `detail="..."`) |
+| `"chip"` | Компактная капсульная плашка-тег |
+| `"code"` | Моноширинная кнопка для копирования команд, адресов и токенов |
+| `"settings_row"` | Строка для встраивания напрямую в экран настроек Telegram |
 
-Плагин [Палитра Ovygram](../tools/ovygram/examples/palette_lab.ovyplugin)
-открывается из главного меню. Переключай вкладки SDK, плагинов и прокси,
-нажми на образец, затем меняй RGB, HEX или радиус. Радиус можно применить
-ко всем образцам сразу. **Экспорт JSON** копирует черновик с изменёнными
-значениями и указанием темы в буфер обмена.
+При необходимости для отдельных элементов можно задать точечные HEX-цвета `#RRGGBB`:
+`Button(..., colors={"text": "#86A7C5", "background": "#293C4A", "hover_text": ..., "hover_background": ..., "ripple": ...})`,
+`Button(..., radius=8)` (целое `0..64` в логических пикселях, `0` — прямые углы),
+`Text(..., color="#86A7C5")`, `Dot(..., color="#4DC76B")` и `Card(..., background="#1C2732")`.
+Через `update(node, colors=None)` / `color=None` / `radius=None` возвращается базовый стиль темы.
 
 У любого элемента внутри `Row` есть `width` (пиксели или `"fit"` — по
-содержимому) и `stretch` (доля свободного места, по умолчанию 1).
+содержимому, включая вложенные `Row`, `Column`, `Card`, `Choice`, `Toggle` и `Dot`)
+и `stretch` (доля свободного места, по умолчанию 1).
 
 ```python
 ui.Row(
@@ -88,6 +81,22 @@ ui.Row(
     ui.Spacer(0, stretch=1),
 )
 ```
+
+### Офлайн `WebView` (SDK 5)
+
+`ui.WebView(html="", height=320, on_message=None)` предназначен для сложных
+дашбордов, графиков или визуальных редакторов и разрешён **только внутри
+`Section` и `Window`** (в `Dialog`, `ChatBar`, `Insert` и `Overlay` бросает
+`ValueError`).
+
+- Страница работает со строгим офлайн-CSP (`default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;`) — сетевые запросы и внешняя навигация заблокированы.
+- В `:root` автоматически передаются и обновляются при смене темы CSS-переменные:
+  `--tg-bg`, `--tg-surface`, `--tg-elevated`, `--tg-text`, `--tg-muted`,
+  `--tg-accent`, `--tg-green`, `--tg-red`, `--tg-divider`.
+- Обмен данными JS ↔ Python:
+  - из JS в Python: `window.ovygram.postMessage(payload)` → `on_message(payload)`;
+  - из Python в JS: `surface.post_message(webview, payload)` → `window.ovygram.onMessage(fn)`.
+- Заменить HTML на лету можно через `surface.update(webview, html=...)`.
 
 ### Отрисовка
 
@@ -121,19 +130,22 @@ ui.Row(
 У всех есть `on_close` и методы:
 
 - `show()` — показать, возвращает саму поверхность;
-- `update(node, **props)` — изменить `text` у `Text`, `Button`, `Input`,
-  `value` у `Switch`, `Slider` и `Progress`, `tone` у `Text`, `commands` у `Canvas`;
+- `update(node, **props)` — изменить `text` у `Text`, `Button`, `Input`, `Switch`/`Toggle`,
+  `value` у `Switch`/`Toggle`, `Slider` и `Progress`, `tone`/`color` у `Text` и `Dot`,
+  `detail`/`selected` у `Button`, `background`/`bordered` у `Card`, `enabled`/`visible`,
+  `commands` у `Canvas`, `html` у `WebView`;
 - `draw(canvas, commands)` — перерисовать холст;
+- `post_message(webview, payload)` — отправить JSON-сообщение в `WebView`;
 - `close()` — закрыть. После закрытия `update()` бросает `ObjectDestroyed`.
 
 Изменения, сделанные через `update()`, не возвращаются в `on_change` и
 `on_toggle`, поэтому обработчик может менять своё же поле без зацикливания.
-У вложенных `Column`, `Card` и `Button` в `Column`, `Card` или `Row`
-параметр `visible` задаёт начальную видимость. Динамически меняйте её через
-`update(node, visible=...)`. Скрытые элементы не занимают место.
-Кнопка `Button(variant="choice")` представляет строку выбора. Справа
-показывается `detail`, а `selected=True` выделяет строку. Эти два свойства можно
-менять через `update()`. Поле `Input(search=True)` использует стиль поиска.
+У вложенных `Column`, `Card`, `Row` и `Button` параметр `visible` задаёт
+начальную видимость, а `enabled` включает или отключает блок. Динамически
+меняйте их через `update(node, visible=..., enabled=...)`. Скрытые элементы не
+занимают место. Кнопка `Button(variant="choice")` представляет строку выбора
+(`detail`, `selected=True`), а `Button(variant="action_row", detail="...")` —
+строку действия. Поле `Input(search=True)` использует стиль поиска.
 
 ```python
 class CounterPlugin(BasePlugin):

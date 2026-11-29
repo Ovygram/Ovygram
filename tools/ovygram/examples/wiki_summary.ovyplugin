@@ -30,7 +30,7 @@ __description_i18n__ = {
     "ru": "Пункт «Что это?» в меню сообщения показывает краткую справку из Википедии.",
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 LANGUAGES = ["auto", "en", "ru", "uk", "de"]
@@ -128,7 +128,7 @@ class WikiSummaryPlugin(BasePlugin):
         rows = [ui.Text(page["extract"])]
         if link:
             copy_button = ui.Button(self.tr("copy_link"), on_click=copy_link,
-                                    variant="secondary", width="fit")
+                                    variant="tonal", width="fit")
             rows.extend([
                 ui.Text(link, tone="muted"),
                 ui.Row(copy_button, ui.Spacer(0, stretch=1)),

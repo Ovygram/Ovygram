@@ -28,7 +28,7 @@ __description_i18n__ = {
            "сочетание Ctrl+Alt+S, глобальное сочетание и локальную ссылку Ovygram."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 

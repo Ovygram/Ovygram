@@ -21,7 +21,7 @@ __description_i18n__ = {
     "ru": "Фильтр штатной выдачи сообщений для активного окна и чата (не менее двух ссылок).",
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 
@@ -56,7 +56,7 @@ class SearchLinksPlugin(BasePlugin):
         content = ui.Row(
             ui.Button(self.tr("chip"), lambda: self.close_filter(key),
                       variant="chip", width="fit"),
-            ui.Button(self.tr("more"), rule.more, variant="subtle", width="fit"),
+            ui.Button(self.tr("more"), rule.more, variant="text", width="fit"),
             ui.Spacer(0, stretch=1),
         )
         bar = ui.Insert(panel.handle, content, on_close=lambda: self.closed(key, rule))

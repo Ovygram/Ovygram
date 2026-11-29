@@ -26,7 +26,7 @@ __description_i18n__ = {
            "и подсвечивает верхнюю панель чата."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 
@@ -95,7 +95,7 @@ class WidgetInspectorPlugin(BasePlugin):
                 window.update(copy, text=self.tr("copied"))
                 set_timer(2, lambda: None if window.closed else window.update(copy, text=self.tr("copy")))
 
-            copy = ui.Button(self.tr("copy"), on_click=copied, variant="secondary", width="fit")
+            copy = ui.Button(self.tr("copy"), on_click=copied, variant="tonal", width="fit")
             window = ui.Window(
                 ui.Column(ui.Row(ui.Spacer(0, stretch=1), copy), ui.Text(text), gap=8),
                 title=self.tr("title"), width=640, height=720,

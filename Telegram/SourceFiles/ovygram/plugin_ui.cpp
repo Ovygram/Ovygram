@@ -381,7 +381,7 @@ void PluginUi::show(const QJsonObject &command) {
 		}, inner->lifetime());
 		const auto layout = scroll->setOwnedWidget(
 			object_ptr<Ui::VerticalLayout>(scroll));
-		auto content = build(*object, layout.data(), tree);
+		auto content = build(*object, layout.data(), tree, true);
 		if (const auto cap = command.value(u"max_content_width"_q).toInt(); cap > 0) {
 			content = PluginUiTree::CenterContent(layout, std::move(content), style::ConvertScale(8), cap);
 		}
@@ -494,7 +494,7 @@ void PluginUi::show(const QJsonObject &command) {
 		// creates and destroys as the user navigates.
 		auto layout = base::make_unique_q<Ui::VerticalLayout>(
 			static_cast<QWidget*>(nullptr));
-		auto content = build(*object, layout.get(), tree);
+		auto content = build(*object, layout.get(), tree, true);
 		if (const auto cap = command.value(u"max_content_width"_q).toInt(); cap > 0) {
 			content = PluginUiTree::CenterContent(layout.get(), std::move(content), 0, cap);
 		}
@@ -611,7 +611,8 @@ void PluginUi::relayoutChatsNow() {
 object_ptr<Ui::RpWidget> PluginUi::build(
 		Object &object,
 		QWidget *parent,
-		const QJsonObject &node) {
+		const QJsonObject &node,
+		bool allowWebView) {
 	const auto objectId = object.objectId;
 	// A dialog belongs to the window and may outlive the dispatcher.
 	const auto guard = QPointer<PluginUi>(this);
@@ -624,7 +625,7 @@ object_ptr<Ui::RpWidget> PluginUi::build(
 					i != end(_objects) && !i->second->silent) {
 				send(*i->second, id, kind, std::move(value));
 			}
-		});
+		}, 0, allowWebView);
 }
 
 void PluginUi::update(const QJsonObject &command) {

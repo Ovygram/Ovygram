@@ -27,7 +27,7 @@ __description_i18n__ = {
            "Ctrl+Alt+U, который делает текст в поле заглавным."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 

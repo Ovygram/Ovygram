@@ -24,7 +24,7 @@ __description_i18n__ = {
     "ru": "Счётчик запусков и пример всех типов декларативных настроек.",
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 
