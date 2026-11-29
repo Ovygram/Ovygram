@@ -762,7 +762,7 @@ public:
 	: SettingsButton(parent, std::move(text), Style())
 	, _onToggle(std::move(onToggle)) {
 		setAllowTextLines();
-		toggleOn(_toggles.events_starting_with(initial));
+		toggleOn(_toggles.events_starting_with_copy(initial));
 		toggledChanges() | rpl::on_next([this](bool checked) {
 			if (!_settingProgrammatically && _onToggle) {
 				_onToggle(checked);
