@@ -82,7 +82,7 @@ class UiWidgetsPlugin(BasePlugin):
                     gap=4,
                 ),
                 ui.Row(
-                    ui.Button(self.tr("clear"), on_click=self.clear, variant="secondary"),
+                    ui.Button(self.tr("clear"), on_click=self.clear, variant="tonal"),
                     ui.Button(self.tr("open_dialog"), on_click=self.show_dialog),
                 ),
                 gap=8,

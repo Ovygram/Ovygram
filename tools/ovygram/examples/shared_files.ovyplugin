@@ -123,7 +123,7 @@ class SharedFilesPlugin(BasePlugin):
         toggle_btn = ui.Button(
             self.tr("restore") if self.hidden_rule is not None else self.tr("hide_all"),
             on_click=toggle_hidden,
-            variant="secondary",
+            variant="tonal",
             width="fit",
         )
         rows = []
@@ -140,7 +140,7 @@ class SharedFilesPlugin(BasePlugin):
                 ),
                 ui.Button(self.tr("open"),
                           on_click=partial(self.jump_to, chat, message.id),
-                          variant="subtle", width="fit"),
+                          variant="text", width="fit"),
                 align="center",
             ))
         self.section = ui.Section(

@@ -62,15 +62,38 @@ def _button_radius(radius):
     return radius
 
 
-async def get_style_palette():
-    """Read the current Ovygram button and label styles without changing the theme."""
-    return await context().manager.runtime.request("appearance.palette")
+_BUTTON_VARIANTS = (
+    "primary",
+    "tonal",
+    "tonal_accent",
+    "text",
+    "text_muted",
+    "text_danger",
+    "danger",
+    "action_row",
+    "link",
+    "choice",
+    "chip",
+    "code",
+    "settings_row",
+)
+_TEXT_TONES = ("normal", "muted", "accent", "positive", "attention")
+_DOT_TONES = ("normal", "muted", "accent", "positive", "attention", "warning")
+_TEXT_SIZES = ("caption", "body", "subtitle", "title")
+_MAX_WEBVIEW_HTML_BYTES = 2 * 1024 * 1024
 
 
 def _slider_value(value, minimum, maximum):
     if type(value) is not int or not minimum <= value <= maximum:
         raise ValueError("Значение ползунка должно быть целым и находиться в его диапазоне.")
     return value
+
+
+def _webview_html(html):
+    text_value = str(html)
+    if len(text_value.encode("utf-8")) > _MAX_WEBVIEW_HTML_BYTES:
+        raise ValueError("HTML для WebView не должен превышать 2 МБ.")
+    return text_value
 
 
 class Node:
@@ -97,12 +120,14 @@ class Node:
 class Column(Node):
     type = "column"
 
-    def __init__(self, *children, width=None, stretch=None, gap=None, visible=None):
+    def __init__(self, *children, width=None, stretch=None, gap=None, visible=None, enabled=None):
         if gap is not None and (type(gap) is not int or not 0 <= gap <= 48):
             raise ValueError("gap должен быть целым от 0 до 48.")
         super().__init__(width, stretch, **({"gap": gap} if gap is not None else {}))
         if visible is not None:
             self.props["visible"] = bool(visible)
+        if enabled is not None:
+            self.props["enabled"] = bool(enabled)
         self.children = tuple(_node(child) for child in children)
 
 
@@ -110,10 +135,21 @@ class Card(Column):
     """A padded group using the client's current palette."""
     type = "card"
 
-    def __init__(self, *children, width=None, stretch=None, gap=None, visible=None, background=None):
-        super().__init__(*children, width=width, stretch=stretch, gap=gap, visible=visible)
+    def __init__(self, *children, width=None, stretch=None, gap=None, visible=None, enabled=None,
+                 background=None, padding=None, radius=None, bordered=False):
+        super().__init__(*children, width=width, stretch=stretch, gap=gap, visible=visible, enabled=enabled)
         if background is not None:
             self.props["background"] = _hex_color(background)
+        if padding is not None:
+            if type(padding) is not int or not 0 <= padding <= 32:
+                raise ValueError("padding карточки должен быть целым от 0 до 32.")
+            self.props["padding"] = padding
+        if radius is not None:
+            if type(radius) is not int or not 0 <= radius <= 24:
+                raise ValueError("radius карточки должен быть целым от 0 до 24.")
+            self.props["radius"] = radius
+        if bordered:
+            self.props["bordered"] = True
 
 
 class Progress(Node):
@@ -131,17 +167,34 @@ class Divider(Node):
     type = "divider"
 
 
+class Dot(Node):
+    """A small circular status indicator using theme tones."""
+    type = "dot"
+
+    def __init__(self, tone="positive", size=7, color=None, width=None, stretch=None):
+        if type(size) is not int or not 4 <= size <= 24:
+            raise ValueError("Размер индикатора должен быть целым от 4 до 24.")
+        super().__init__(width, stretch, tone=_choice(tone, _DOT_TONES, "tone"), size=size)
+        if color is not None:
+            self.props["color"] = _hex_color(color)
+
+
 class Row(Node):
     """Children side by side. align is the vertical alignment of children:
     "top", "center" or "bottom"; spacing is the gap between them in pixels."""
 
     type = "row"
 
-    def __init__(self, *children, align="center", spacing=8, width=None, stretch=None, wrap=False):
+    def __init__(self, *children, align="center", spacing=8, width=None, stretch=None, wrap=False,
+                 visible=None, enabled=None):
         if type(spacing) is not int or not 0 <= spacing <= 200:
             raise ValueError("spacing должен быть целым от 0 до 200.")
         super().__init__(width, stretch, align=_choice(align, ("top", "center", "bottom"), "align"),
                          spacing=spacing, **({"wrap": True} if wrap else {}))
+        if visible is not None:
+            self.props["visible"] = bool(visible)
+        if enabled is not None:
+            self.props["enabled"] = bool(enabled)
         self.children = tuple(_node(child) for child in children)
 
 
@@ -150,11 +203,19 @@ class Text(Node):
 
     type = "text"
 
-    def __init__(self, text, align="left", width=None, stretch=None, *, tone="normal", bold=False, color=None):
+    def __init__(self, text, align="left", width=None, stretch=None, *, tone="normal", bold=False,
+                 color=None, size="body", mono=False, selectable=False):
         super().__init__(width, stretch, text=str(text),
                          align=_choice(align, ("left", "center", "right"), "align"),
-                         tone=_choice(tone, ("normal", "muted", "accent", "positive", "attention"), "tone"),
+                         tone=_choice(tone, _TEXT_TONES, "tone"),
                          bold=bool(bold))
+        chosen_size = _choice(size, _TEXT_SIZES, "size")
+        if chosen_size != "body":
+            self.props["size"] = chosen_size
+        if mono:
+            self.props["mono"] = True
+        if selectable:
+            self.props["selectable"] = True
         if color is not None:
             self.props["color"] = _hex_color(color)
 
@@ -163,21 +224,15 @@ class Button(Node):
     type = "button"
 
     def __init__(self, text, on_click=None, width=None, stretch=None, *, enabled=True, tooltip="", variant="primary",
-                 visible=None, detail="", selected=False, palette="theme", colors=None, radius=None):
+                 visible=None, detail="", selected=False, colors=None, radius=None):
         super().__init__(width, stretch, text=str(text), enabled=bool(enabled), tooltip=str(tooltip),
-                         variant=_choice(variant, ("primary", "secondary", "danger", "trash", "chip", "code",
-                                                   "link", "choice", "install", "subtle", "install_secondary", "proxy_selector",
-                                                   "proxy_reset", "dialog", "dialog_danger", "native_primary", "cancel",
-                                                   "settings_row",
-                                                   "save_settings", "settings_link", "file_details", "card_title",
-                                                   "card_action", "card_danger", "menu_action", "menu_danger",
-                                                   "popup_item", "close", "back", "search_clear"), "variant"))
+                         variant=_choice(variant, _BUTTON_VARIANTS, "variant"))
         if visible is not None:
             self.props["visible"] = bool(visible)
         if variant == "choice":
             self.props.update(detail=str(detail), selected=bool(selected))
-        if _choice(palette, ("theme", "ovygram"), "palette") == "ovygram":
-            self.props["palette"] = palette
+        elif variant == "action_row" and detail:
+            self.props["detail"] = str(detail)
         if colors is not None:
             self.props["colors"] = _button_colors(colors)
         if radius is not None:
@@ -200,10 +255,20 @@ class Input(Node):
 class Switch(Node):
     type = "switch"
 
-    def __init__(self, text, value=False, on_toggle=None, width=None, stretch=None):
+    def __init__(self, text, value=False, on_toggle=None, width=None, stretch=None, *, style="checkbox"):
+        chosen_style = _choice(style, ("checkbox", "toggle"), "style")
         super().__init__(width, stretch, text=str(text), value=bool(value))
+        if chosen_style != "checkbox":
+            self.props["style"] = chosen_style
         if on_toggle is not None:
             self.handlers["toggle"] = on_toggle
+
+
+class Toggle(Switch):
+    """A native Telegram toggle switch (label on the left, round toggle on the right)."""
+
+    def __init__(self, text="", value=False, on_toggle=None, width=None, stretch=None):
+        super().__init__(text, value=value, on_toggle=on_toggle, width=width, stretch=stretch, style="toggle")
 
 
 class Slider(Node):
@@ -243,6 +308,26 @@ class Canvas(Node):
         super().__init__(width, stretch, height=int(height), commands=list(commands))
         if on_click is not None:
             self.handlers["click"] = on_click
+
+
+class WebView(Node):
+    """Optional offline HTML surface for Section and Window.
+
+    Runs with a strict offline CSP (no network access) and receives current
+    Telegram theme CSS variables (--tg-bg, --tg-surface, --tg-elevated,
+    --tg-text, --tg-muted, --tg-accent, --tg-green, --tg-red, --tg-divider).
+    Pages communicate with Python via window.ovygram.postMessage(payload) and
+    window.ovygram.onMessage(callback).
+    """
+
+    type = "webview"
+
+    def __init__(self, html="", height=320, on_message=None, width=None, stretch=None):
+        if type(height) is not int or not 60 <= height <= 4096:
+            raise ValueError("Высота WebView должна быть целой от 60 до 4096.")
+        super().__init__(width, stretch, html=_webview_html(html), height=height)
+        if on_message is not None:
+            self.handlers["message"] = on_message
 
 
 def fill_rect(x, y, width, height, color, radius=0):
@@ -288,6 +373,8 @@ class Surface:
         for node in self.content.walk():
             if node.id in self.nodes:
                 raise ValueError("Один и тот же элемент добавлен в дерево дважды.")
+            if isinstance(node, WebView) and self.kind not in ("section", "window"):
+                raise ValueError("WebView поддерживается только в Section и Window.")
             self.nodes[node.id] = node
 
     def show(self):
@@ -315,12 +402,25 @@ class Surface:
                 props["colors"] = _button_colors(props["colors"])
             if "radius" in props:
                 _button_radius(props["radius"])
-        if isinstance(node, Text) and props.get("color") is not None:
-            props["color"] = _hex_color(props["color"])
-        if isinstance(node, Card) and props.get("background") is not None:
-            props["background"] = _hex_color(props["background"])
+        if isinstance(node, Text):
+            if props.get("color") is not None:
+                props["color"] = _hex_color(props["color"])
+            if "tone" in props:
+                props["tone"] = _choice(props["tone"], _TEXT_TONES, "tone")
+        if isinstance(node, Dot):
+            if props.get("color") is not None:
+                props["color"] = _hex_color(props["color"])
+            if "tone" in props:
+                props["tone"] = _choice(props["tone"], _DOT_TONES, "tone")
+        if isinstance(node, Card):
+            if props.get("background") is not None:
+                props["background"] = _hex_color(props["background"])
+            if "bordered" in props:
+                props["bordered"] = bool(props["bordered"])
         if isinstance(node, Slider) and "value" in props:
             _slider_value(props["value"], node.props["minimum"], node.props["maximum"])
+        if isinstance(node, WebView) and "html" in props:
+            props["html"] = _webview_html(props["html"])
         node.props.update(props)
         self.owner.manager.runtime.submit_ui(
             self.owner, "ui.update", object_id=self.id, node_id=node.id, props=props)
@@ -329,6 +429,18 @@ class Surface:
         if not isinstance(canvas, Canvas):
             raise TypeError("draw принимает Canvas.")
         self.update(canvas, commands=list(commands))
+
+    def post_message(self, webview, payload):
+        """Send a JSON-serializable payload to an embedded WebView page."""
+        import json
+        self._check(webview)
+        if not isinstance(webview, WebView):
+            raise TypeError("post_message принимает WebView.")
+        encoded = json.dumps(payload, ensure_ascii=False)
+        if len(encoded.encode("utf-8")) > _MAX_WEBVIEW_HTML_BYTES:
+            raise ValueError("Сообщение для WebView слишком большое.")
+        self.owner.manager.runtime.submit_ui(
+            self.owner, "ui.update", object_id=self.id, node_id=webview.id, props={"message": payload})
 
     def close(self):
         if self.closed:

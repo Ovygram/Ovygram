@@ -173,18 +173,18 @@ QJsonArray SamplePluginList() {
 	subscriptions.insert(u"installation_id"_q, u"8e88c753"_q);
 	return {
 		QJsonObject{
-			{ u"name"_q, u"Ovygram Palette"_q },
+			{ u"name"_q, u"Reminders"_q },
 			{ u"name_i18n"_q, QJsonObject{
-				{ u"en"_q, u"Ovygram Palette"_q },
-				{ u"ru"_q, u"Палитра Ovygram"_q },
+				{ u"en"_q, u"Reminders"_q },
+				{ u"ru"_q, u"Напоминания"_q },
 			} },
 			{ u"installation_id"_q, u"c65e509c"_q },
-			{ u"plugin_id"_q, u"palette_lab"_q },
-			{ u"version"_q, u"1.1.0"_q },
-			{ u"description"_q, u"Adds commands for working with colors."_q },
+			{ u"plugin_id"_q, u"reminders"_q },
+			{ u"version"_q, u"1.0.0"_q },
+			{ u"description"_q, u"Saves chat reminders and notifies on schedule."_q },
 			{ u"description_i18n"_q, QJsonObject{
-				{ u"en"_q, u"Adds commands for working with colors."_q },
-				{ u"ru"_q, u"Добавляет команды для работы с цветом."_q },
+				{ u"en"_q, u"Saves chat reminders and notifies on schedule."_q },
+				{ u"ru"_q, u"Сохраняет напоминания в чатах и уведомляет по расписанию."_q },
 			} },
 			{ u"enabled"_q, true },
 			{ u"loaded"_q, true },
@@ -813,14 +813,6 @@ void Preview::handlePlugin(const QJsonObject &command) {
 		}
 	} else if (method == u"preview.error"_q) {
 		throw std::runtime_error(command.value(u"message"_q).toString().toStdString());
-	} else if (method == u"appearance.palette"_q) {
-		write({
-			{ u"kind"_q, u"reply"_q },
-			{ u"request"_q, QJsonObject{
-				{ u"id"_q, command.value(u"id"_q) },
-				{ u"result"_q, Ovygram::PluginStylePalette() },
-			} },
-		});
 	} else if (method == u"ui.clipboard"_q) {
 		QGuiApplication::clipboard()->setText(command.value(u"text"_q).toString());
 	} else if (method == u"ui.show"_q) {
@@ -864,7 +856,8 @@ void Preview::showPluginSurface(const QJsonObject &command) {
 				{ u"object_id"_q, id }, { u"node_id"_q, node }, { u"value"_q, value } });
 		}
 	};
-	auto content = surface->tree.build(nullptr, command.value(u"tree"_q).toObject(), emitEvent);
+	const auto allowWebView = (kind == u"window"_q || kind == u"section"_q);
+	auto content = surface->tree.build(nullptr, command.value(u"tree"_q).toObject(), emitEvent, 0, allowWebView);
 	const auto footer = command.value(u"footer_action"_q).toObject();
 	auto action = object_ptr<Ui::RpWidget>(nullptr);
 	if (kind == u"dialog"_q && !footer.isEmpty()) {

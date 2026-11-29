@@ -17,8 +17,6 @@ class RpWidget;
 
 namespace Ovygram {
 
-[[nodiscard]] QJsonObject PluginStylePalette();
-
 class PluginUiTree final {
 public:
 	using Event = Fn<void(QString nodeId, QString type, QJsonValue value)>;
@@ -27,7 +25,8 @@ public:
 		QWidget *parent,
 		const QJsonObject &node,
 		const Event &event,
-		int depth = 0);
+		int depth = 0,
+		bool allowWebView = false);
 	void update(const QString &nodeId, const QJsonObject &props, bool relayoutParent = true);
 	static void AddDialogButtons(
 		not_null<Ui::GenericBox*> box,

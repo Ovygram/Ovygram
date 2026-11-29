@@ -180,7 +180,7 @@ class RemindersPlugin(BasePlugin):
                     meta,
                     ui.Button(self.tr("open_msg"),
                               on_click=partial(self.run_open, item, lambda: dialog),
-                              variant="subtle", width="fit"),
+                              variant="text", width="fit"),
                     align="center",
                 ))
             else:

@@ -61,7 +61,7 @@ def run(path, selected_menu, selected_setting, dependencies, language="en"):
                         for label, rule_id in list(main_menu.items()):
                             if rule_id == command["rule_id"]:
                                 del main_menu[label]
-                    elif method in {"ui.show", "ui.update", "ui.close", "appearance.palette", "ui.clipboard"}:
+                    elif method in {"ui.show", "ui.update", "ui.close", "ui.clipboard"}:
                         send(command)
                     elif method == "python_ui":
                         manager.forward("execute_ui", None, call_id=command["call_id"])

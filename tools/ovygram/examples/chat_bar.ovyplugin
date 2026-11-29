@@ -88,7 +88,7 @@ class ChatBarPlugin(BasePlugin):
                 ui.Spacer(0, stretch=1),
                 self.counter,
                 ui.Button(self.tr("greet"), on_click=self.greet, width="fit"),
-                ui.Button(self.tr("hide"), on_click=self.hide, variant="secondary", width="fit"),
+                ui.Button(self.tr("hide"), on_click=self.hide, variant="tonal", width="fit"),
                 ui.Spacer(0, stretch=1),
                 align="center",
                 spacing=12,

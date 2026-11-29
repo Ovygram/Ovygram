@@ -143,7 +143,7 @@ class CurrencyRatesPlugin(BasePlugin):
                 ui.Card(self.status, ui.Divider(), self.table, gap=8),
                 ui.Row(
                     ui.Button(self.tr("refresh"), on_click=lambda: self.run_async(self.refresh()),
-                              variant="secondary", width="fit"),
+                              variant="tonal_accent", width="fit"),
                     ui.Spacer(0, stretch=1),
                 ),
                 gap=10,

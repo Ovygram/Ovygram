@@ -128,7 +128,7 @@ class WikiSummaryPlugin(BasePlugin):
         rows = [ui.Text(page["extract"])]
         if link:
             copy_button = ui.Button(self.tr("copy_link"), on_click=copy_link,
-                                    variant="secondary", width="fit")
+                                    variant="tonal", width="fit")
             rows.extend([
                 ui.Text(link, tone="muted"),
                 ui.Row(copy_button, ui.Spacer(0, stretch=1)),
