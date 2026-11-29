@@ -22,7 +22,7 @@ __description_i18n__ = {
     "ru": "Полоса над сообщениями открытого чата со счётчиком и кнопками.",
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 

@@ -34,7 +34,7 @@ __description_i18n__ = {
            "Данные open.er-api.com, обновление раз в час и кэш на диске."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 BASES = ["USD", "EUR", "RUB", "GBP", "CNY"]

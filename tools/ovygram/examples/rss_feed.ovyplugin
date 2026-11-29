@@ -33,7 +33,7 @@ __description_i18n__ = {
            "активного аккаунта."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 INTERVALS = [15, 30, 60, 180]  # Minutes.

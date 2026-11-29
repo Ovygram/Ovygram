@@ -23,7 +23,7 @@ __description_i18n__ = {
     "ru": "Отдельное окно, нативные виджеты, интерактивный холст и диалог.",
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 
