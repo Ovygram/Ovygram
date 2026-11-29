@@ -5,12 +5,31 @@
 C++ интеграции и проверка в Telegram-сеансе выполняются следующим шагом после
 отдельного указания пользователя запустить сборку.
 
+## SDK 5
+
+В метаданных плагина с возможностями SDK 5 укажи `__desktop_sdk__ = 5`.
+Клиент принимает пакеты с версиями SDK от 1 до 5. Выпуск SDK 5 обновляет
+`desktop.ui` под чистый нативный стиль Telegram без рамок:
+
+- 13 чистых вариантов `Button` (`primary`, `tonal`, `tonal_accent`, `text`,
+  `text_muted`, `text_danger`, `danger`, `action_row`, `link`, `choice`,
+  `chip`, `code`, `settings_row`), удалены `palette="ovygram"`,
+  `ui.get_style_palette()` и устаревшие/внутренние варианты (`secondary`,
+  `subtle`, `proxy_selector` и т.д.);
+- нативные элементы `ui.Toggle` / `ui.Switch(..., style="toggle")`, `ui.Dot`,
+  типографика `ui.Text(size=..., mono=..., selectable=...)`, настройки
+  `ui.Card(padding=..., radius=..., bordered=..., enabled=...)`, `enabled` на
+  `Column`/`Row` и корректный `width="fit"` для вложенных контейнеров;
+- опциональный изолированный офлайн `ui.WebView` для `Section` и `Window` с
+  CSP без сети, CSS-переменными текущей темы Telegram и мостом `post_message`.
+
+Подробнее см. [Интерфейс плагинов (`desktop.ui`)](ui.md).
+
 ## SDK 4
 
-В метаданных плагина с функциями этого выпуска укажи `__desktop_sdk__ = 4`.
-Клиент принимает пакеты с версиями SDK от 1 до 4. В Python можно проверить
-наличие операции, например `desktop.supports("ui.Placement")` или
-`desktop.supports("media.pick_file")`. Этот запрос проверяет установленный API.
+В метаданных плагина с функциями SDK 4 укажи `__desktop_sdk__ = 4`.
+В Python можно проверить наличие операции, например `desktop.supports("ui.Toggle")`
+или `desktop.supports("media.pick_file")`. Этот запрос проверяет установленный API.
 Доступность функции операционной системы и наличие открытого окна проверяются при вызове.
 
 `await client.navigate(chat, destination, item_id=0, window=None)` открывает
