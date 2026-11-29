@@ -16,6 +16,23 @@ Record the test results and any skips. Native host validation requires the
 Windows runtime from the build. Keep credentials and Telegram profile data
 out of commits, logs, and issue reports. Use GitHub's noreply address for commits.
 
+## Preflight for native Plugin SDK changes
+
+1. Check the exact branch and commit the runner will check out. Verify the
+   pinned submodule revisions and inspect `git diff --check` for the change.
+2. Run the Python SDK tests above. Keep public constructors, `.pyi` stubs,
+   serialized properties, and the C++ build and update paths in sync. Smoke-test
+   existing examples and callbacks in the isolated SDK host.
+3. Build the [offline UI preview](ui-preview.md) with
+   `tools/ovygram/ui-preview --build-only`. It compiles the shared C++ widget
+   tree and generates the styles. Open the changed scenario in both languages
+   and themes. Exercise the controls, their programmatic updates, and desktop
+   scaling at 125%. Review code behind platform and preview guards separately.
+4. Before dispatch, confirm that the Windows runner has compatible Release
+   `foundation`, `qt`, and `extras` caches. Select `mode=plugins` and verify the
+   run's commit. Check the integration compile and native plugin host smoke
+   steps before treating the run's Windows artifacts as ready.
+
 ## Windows build and verification
 
 Use the [Windows build guide](building-ovygram.md) for the toolchain and the
@@ -26,7 +43,7 @@ Dispatch [the Windows workflow](../.github/workflows/ovygram-windows.yml) on
 the branch that contains the reviewed changes. Use `plugins` for the client
 and confirm `free_allowance_verified` after checking available free resources.
 Use the standard Windows runner, the existing dependency caches, and the
-240-minute script and 255-minute job limits. Stop and report disk or quota
+345-minute script and 360-minute job limits. Stop and report disk or quota
 limits. Record the run ID and commit, and check for an active run before
 dispatching another one.
 

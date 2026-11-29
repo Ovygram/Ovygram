@@ -22,6 +22,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "Telegram/PluginSDK"))
 import ovygram_hosts
+import ovygram_i18n
 from ovygram_runtime import InProcessManager, Manager
 from ovygram_sandbox import SYSCALLS, landlock_abi, seccomp_filter
 
@@ -299,7 +300,10 @@ class PluginHostTests(unittest.TestCase):
         self.assertEqual((len(error), plugins[spoofer]["error_from_plugin"]), (500, True))
 
     def stopped(self, mode, pattern):
+        self.addCleanup(ovygram_i18n.set_language, ovygram_i18n.get_language(),
+                        ovygram_i18n.get_base_language())
         manager = self.manager()
+        manager.set_language("ru")
         identity = self.install(manager, BEHAVIOUR)
         manager.enable(identity)
         manager.set_setting(identity, "mode", mode)
