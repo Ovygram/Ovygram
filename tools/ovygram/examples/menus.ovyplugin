@@ -25,7 +25,7 @@ __description_i18n__ = {
            "данные профиля, копирование ID чата и текста, цитата в поле ввода."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 

@@ -31,7 +31,7 @@ __description_i18n__ = {
            "по данным Open-Meteo. Пример плагина с библиотекой requests."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = ["requests>=2.31,<3"]
 
 GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"

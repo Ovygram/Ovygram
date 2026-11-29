@@ -30,7 +30,7 @@ __description_i18n__ = {
            "каждого аккаунта из главного меню."),
 }
 __platform__ = "desktop"
-__desktop_sdk__ = 4
+__desktop_sdk__ = 5
 __requirements__ = []
 
 PERIODS = [1, 6, 24]  # Hours between replies in one chat.
