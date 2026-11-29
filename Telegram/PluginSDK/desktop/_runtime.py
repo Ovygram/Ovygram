@@ -426,9 +426,12 @@ class Runtime:
             return
         try:
             value = event.get("value")
-            result = (self.call(owner, callback) if value is None
-                      else self.call(owner, callback, *value) if isinstance(value, list)
-                      else self.call(owner, callback, value))
+            if kind == "message":
+                result = self.call(owner, callback, value)
+            else:
+                result = (self.call(owner, callback) if value is None
+                          else self.call(owner, callback, *value) if isinstance(value, list)
+                          else self.call(owner, callback, value))
             if inspect.iscoroutine(result):
                 self.schedule(owner, result)
         except BaseException as error:

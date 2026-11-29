@@ -114,6 +114,21 @@ settingsPluginBody: FlatLabel(defaultFlatLabel) {
 		font: font(14px);
 	}
 }
+settingsPluginTextCaption: FlatLabel(settingsPluginBody) {
+	style: TextStyle(defaultTextStyle) {
+		font: font(12px);
+	}
+}
+settingsPluginTextSubtitle: FlatLabel(settingsPluginBody) {
+	style: TextStyle(defaultTextStyle) {
+		font: font(15px);
+	}
+}
+settingsPluginTextTitle: FlatLabel(settingsPluginBody) {
+	style: TextStyle(defaultTextStyle) {
+		font: font(17px);
+	}
+}
 settingsPluginCardMeta: FlatLabel(settingsPluginBody) {
 	textFg: windowSubTextFg;
 }
@@ -254,28 +269,14 @@ settingsPluginCardFill: windowBgOver;
 settingsPluginCardActionOverlay: windowFg;
 settingsPluginCardActionHoverAlpha: 12;
 settingsPluginCardActionPressedAlpha: 22;
-settingsPluginInstallOutlineAlpha: 16;
 settingsPluginProxyResetWidth: 38px;
-settingsPluginSdkBorderAlpha: 115;
-settingsPluginSdkDangerAlpha: 35;
+settingsPluginSdkDangerAlpha: 36;
 settingsPluginSdkRippleAlpha: 55;
 settingsPluginSdkHoverBlend: 0.08;
 settingsPluginSdkHoverDuration: 120;
 settingsPluginSdkArrowGap: 8px;
 settingsPluginSdkLinkArrowSize: 14px;
 settingsPluginSdkLinkArrowInset: 12px;
-
-// Fixed reference colors for palette="ovygram" in dark themes.
-// Hex literals are stored as strings because style colors follow the theme.
-settingsPluginRefPrimaryText: "#F0F7FC";
-settingsPluginRefPrimaryFill: "#3375AA";
-settingsPluginRefSecondaryText: "#6493BD";
-settingsPluginRefSecondaryFill: "#18242F";
-settingsPluginRefSecondaryBorder: "#507B9C";
-settingsPluginRefDangerText: "#DE7D7A";
-settingsPluginRefDangerFill: "#3A2D33";
-settingsPluginRefCodeText: "#86A7C5";
-settingsPluginRefCodeFill: "#293C4A";
 
 settingsPluginInstallDetailsIcon: icon {{ "menu/file", menuIconFg }};
 settingsPluginInstallDetails: SettingsButton(settingsPluginLinkRow) {

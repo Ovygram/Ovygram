@@ -21,7 +21,16 @@
 #include "styles/style_plugin_management.h"
 #include "styles/style_widgets.h"
 
+#if !defined(OVYGRAM_UI_PREVIEW)
+#include "webview/webview_data_stream_memory.h"
+#include "webview/webview_embed.h"
+#include "webview/webview_interface.h"
+#endif
+
+#include <rpl/event_stream.h>
+
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
@@ -33,6 +42,7 @@
 #include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -43,20 +53,46 @@ constexpr auto kMaximumDepth = 32;
 constexpr auto kMaximumNodes = 2000;
 constexpr auto kMaximumCanvasHeight = 4096;
 constexpr auto kMaximumCanvasOps = 2000;
+constexpr auto kMaximumWebViewBytes = 2 * 1024 * 1024;
 constexpr auto kRowSkip = 8;
 constexpr auto kColumnSkip = 6;
 
-// st::boxLabel with another alignment. Keyed by UI scale because FlatLabel
-// keeps a reference to its style.
-[[nodiscard]] const style::FlatLabel &LabelStyle(style::align align, bool bold) {
-	static auto styles = std::map<std::tuple<int, int, bool>, style::FlatLabel>();
+[[nodiscard]] int NaturalWidth(not_null<Ui::RpWidget*> widget);
+
+[[nodiscard]] int TextSizeIndex(const QString &size) {
+	if (size.isEmpty() || size == u"body"_q) return 0;
+	if (size == u"caption"_q) return 1;
+	if (size == u"subtitle"_q) return 2;
+	if (size == u"title"_q) return 3;
+	throw std::runtime_error("Text size must be caption, body, subtitle or title.");
+}
+
+// Derived FlatLabel style keyed by UI scale, alignment, size, bold and mono
+// because FlatLabel keeps a reference to its style.
+[[nodiscard]] const style::FlatLabel &LabelStyle(
+		style::align align,
+		const QString &size,
+		bool bold,
+		bool mono) {
+	static auto styles = std::map<std::tuple<int, int, int, bool, bool>, style::FlatLabel>();
+	const auto sizeIndex = TextSizeIndex(size);
+	const auto &base = (sizeIndex == 1) ? st::settingsPluginTextCaption
+		: (sizeIndex == 2) ? st::settingsPluginTextSubtitle
+		: (sizeIndex == 3) ? st::settingsPluginTextTitle
+		: st::boxLabel;
 	const auto [entry, inserted] = styles.emplace(
-		std::tuple(style::Scale(), int(align), bold),
-		st::boxLabel);
+		std::tuple(style::Scale(), int(align), sizeIndex, bold, mono),
+		base);
 	if (inserted) {
 		entry->second.align = align;
 		entry->second.minWidth = 1;
 		if (bold) entry->second.style.font = entry->second.style.font->bold();
+		if (mono) entry->second.style.font = entry->second.style.font->monospace();
+		if (mono || sizeIndex != 0) {
+			entry->second.style.lineHeight = std::max(
+				entry->second.style.lineHeight,
+				entry->second.style.font->height + style::ConvertScale(4));
+		}
 	}
 	return entry->second;
 }
@@ -71,6 +107,16 @@ constexpr auto kColumnSkip = 6;
 		throw std::runtime_error("A plugin color must use #RRGGBB.");
 	}
 	return QColor(text);
+}
+
+[[nodiscard]] QColor WithAlpha(QColor color, int alpha) {
+	color.setAlpha(std::clamp(alpha, 0, 255));
+	return color;
+}
+
+[[nodiscard]] QColor WarningToneColor() {
+	const auto dark = st::windowBg->c.lightnessF() < 0.5;
+	return QColor::fromHslF(38. / 360., 0.72, dark ? 0.62 : 0.45);
 }
 
 class PaletteLabel final : public Ui::FlatLabel {
@@ -106,14 +152,59 @@ private:
 	std::optional<QColor> _color;
 };
 
+class StatusDot final : public Ui::RpWidget {
+public:
+	StatusDot(QWidget *parent, int size)
+	: RpWidget(parent)
+	, _size(style::ConvertScale(std::clamp(size, 4, 24))) {
+		resize(_size, _size);
+		setNaturalWidth(_size);
+		style::PaletteChanged() | rpl::on_next([this] { update(); }, lifetime());
+	}
+
+	void setTone(QString tone) {
+		_tone = std::move(tone);
+		update();
+	}
+
+	void setColor(std::optional<QColor> color) {
+		_color = std::move(color);
+		update();
+	}
+
+protected:
+	int resizeGetHeight(int) override {
+		return _size;
+	}
+
+	void paintEvent(QPaintEvent *) override {
+		auto p = QPainter(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::NoPen);
+		p.setBrush(resolvedColor());
+		const auto x = (width() - _size) / 2.;
+		const auto y = (height() - _size) / 2.;
+		p.drawEllipse(QRectF(x, y, _size, _size));
+	}
+
+private:
+	[[nodiscard]] QColor resolvedColor() const {
+		if (_color) return *_color;
+		if (_tone == u"positive"_q) return PluginTrustColor(u"verified"_q);
+		if (_tone == u"accent"_q) return st::settingsPluginLabelAccent->c;
+		if (_tone == u"attention"_q) return st::settingsPluginLabelAttention->c;
+		if (_tone == u"warning"_q) return WarningToneColor();
+		if (_tone == u"muted"_q) return st::settingsPluginLabelMuted->c;
+		return st::windowFg->c;
+	}
+
+	const int _size;
+	QString _tone = u"positive"_q;
+	std::optional<QColor> _color;
+};
+
 [[nodiscard]] const style::RoundButton &ButtonStyle(const QString &variant) {
-	if (variant == u"primary"_q || variant == u"native_primary"_q) return st::settingsPluginPrimary;
-	if (variant == u"install"_q) return st::settingsPluginInstallButton;
-	if (variant == u"subtle"_q || variant == u"install_secondary"_q) return st::settingsPluginInstallSecondary;
-	if (variant == u"proxy_selector"_q) return st::settingsPluginProxySelector;
-	if (variant == u"proxy_reset"_q) return st::settingsPluginProxyReset;
-	if (variant == u"dialog"_q) return st::settingsPluginDialog;
-	if (variant == u"dialog_danger"_q) return st::settingsPluginDialogDanger;
+	if (variant == u"primary"_q) return st::settingsPluginPrimary;
 	if (variant == u"chip"_q) {
 		static auto styles = std::map<int, style::RoundButton>();
 		const auto [entry, inserted] = styles.emplace(style::Scale(), st::settingsPluginLight);
@@ -122,26 +213,24 @@ private:
 			style.height = st::settingsPluginChipHeight;
 			style.width = st::settingsPluginChipWidth;
 			style.textTop = std::max((style.height - style.style.font->height) / 2, 0);
-			style.textBg = st::windowBgOver;
-			style.textFg = st::windowBoldFg;
+			style.textBg = st::transparent;
+			style.textFg = st::windowFg;
 		}
 		return entry->second;
 	}
-	if (variant != u"code"_q) return st::settingsPluginLight;
-	static auto styles = std::map<int, style::RoundButton>();
-	const auto [entry, inserted] = styles.emplace(style::Scale(), st::settingsPluginLight);
-	if (inserted) {
-		auto &style = entry->second;
-		style.style.font = style.style.font->monospace();
-		style.height = st::settingsPluginCodeHeight;
-		style.textTop = std::max((style.height - style.style.font->height) / 2, 0);
-		style.textBg = st::windowBg;
+	if (variant == u"code"_q) {
+		static auto styles = std::map<int, style::RoundButton>();
+		const auto [entry, inserted] = styles.emplace(style::Scale(), st::settingsPluginLight);
+		if (inserted) {
+			auto &style = entry->second;
+			style.style.font = style.style.font->monospace();
+			style.height = st::settingsPluginCodeHeight;
+			style.textTop = std::max((style.height - style.style.font->height) / 2, 0);
+			style.textBg = st::transparent;
+		}
+		return entry->second;
 	}
-	return entry->second;
-}
-
-[[nodiscard]] bool DarkButtonPalette() {
-	return st::windowBg->c.lightness() < 128;
+	return st::settingsPluginLight;
 }
 
 struct ButtonOverrides {
@@ -152,27 +241,6 @@ struct ButtonOverrides {
 	std::optional<QColor> hoverBackground;
 	std::optional<QColor> ripple;
 };
-
-[[nodiscard]] ButtonOverrides ReferenceColors(const QString &variant) {
-	if (variant == u"primary"_q) return {
-		.text = QColor(st::settingsPluginRefPrimaryText),
-		.background = QColor(st::settingsPluginRefPrimaryFill),
-	};
-	if (variant == u"secondary"_q) return {
-		.text = QColor(st::settingsPluginRefSecondaryText),
-		.background = QColor(st::settingsPluginRefSecondaryFill),
-		.border = QColor(st::settingsPluginRefSecondaryBorder),
-	};
-	if (variant == u"danger"_q || variant == u"trash"_q) return {
-		.text = QColor(st::settingsPluginRefDangerText),
-		.background = QColor(st::settingsPluginRefDangerFill),
-	};
-	if (variant == u"code"_q) return {
-		.text = QColor(st::settingsPluginRefCodeText),
-		.background = QColor(st::settingsPluginRefCodeFill),
-	};
-	return {};
-}
 
 [[nodiscard]] ButtonOverrides ReadButtonOverrides(const QJsonValue &value) {
 	if (value.isNull() || value.isUndefined()) {
@@ -213,27 +281,83 @@ public:
 	virtual void setRadius(std::optional<int> radius) = 0;
 };
 
-[[nodiscard]] ButtonOverrides RoundColors(const QString &variant, bool useOvygramPalette) {
-	auto colors = useOvygramPalette && DarkButtonPalette() ? ReferenceColors(variant) : ButtonOverrides();
-	if (colors.text) {
-		colors.ripple = colors.text;
-		colors.ripple->setAlpha(st::settingsPluginSdkRippleAlpha);
-	} else if (variant == u"danger"_q) {
-		colors.text = st::settingsPluginLabelAttention->c;
-		colors.background = colors.text;
-		colors.background->setAlpha(st::settingsPluginSdkDangerAlpha);
-	} else if (variant == u"secondary"_q) {
-		colors.background = st::windowBg->c;
-		colors.border = st::lightButtonFg->c;
-		colors.border->setAlpha(st::settingsPluginSdkBorderAlpha);
-		colors.ripple = colors.border;
-	} else if (variant == u"install_secondary"_q) {
-		colors.background = st::settingsPluginInstallSecondary.textBg->c;
-		colors.border = st::windowFg->c;
-		colors.border->setAlphaF(st::settingsPluginInstallOutlineAlpha / 100.);
-		colors.ripple = st::settingsPluginInstallSecondary.ripple.color->c;
+// All native Telegram button roles are borderless by default and derive their
+// surface tints directly from the active Telegram theme palette.
+[[nodiscard]] ButtonOverrides RoundColors(const QString &variant) {
+	if (variant == u"primary"_q) {
+		return {};
 	}
-	return colors;
+	if (variant == u"tonal"_q || variant == u"chip"_q) {
+		const auto fg = st::windowFg->c;
+		return {
+			.text = fg,
+			.background = WithAlpha(fg, 16),
+			.hoverText = st::windowFgOver->c,
+			.hoverBackground = WithAlpha(fg, 28),
+			.ripple = WithAlpha(fg, 38),
+		};
+	}
+	if (variant == u"tonal_accent"_q) {
+		const auto accent = st::lightButtonFg->c;
+		return {
+			.text = accent,
+			.background = WithAlpha(accent, 36),
+			.hoverText = st::lightButtonFgOver->c,
+			.hoverBackground = WithAlpha(accent, 56),
+			.ripple = WithAlpha(accent, 64),
+		};
+	}
+	if (variant == u"text"_q) {
+		const auto accent = st::lightButtonFg->c;
+		return {
+			.text = accent,
+			.background = WithAlpha(accent, 0),
+			.hoverText = st::lightButtonFgOver->c,
+			.hoverBackground = WithAlpha(accent, 31),
+			.ripple = WithAlpha(accent, 51),
+		};
+	}
+	if (variant == u"text_muted"_q) {
+		const auto fg = st::windowFg->c;
+		return {
+			.text = st::windowSubTextFg->c,
+			.background = WithAlpha(fg, 0),
+			.hoverText = fg,
+			.hoverBackground = WithAlpha(fg, 13),
+			.ripple = WithAlpha(fg, 26),
+		};
+	}
+	if (variant == u"text_danger"_q) {
+		const auto red = st::attentionButtonFg->c;
+		return {
+			.text = red,
+			.background = WithAlpha(red, 0),
+			.hoverText = st::attentionButtonFgOver->c,
+			.hoverBackground = WithAlpha(red, 31),
+			.ripple = WithAlpha(red, 51),
+		};
+	}
+	if (variant == u"danger"_q) {
+		const auto red = st::attentionButtonFg->c;
+		return {
+			.text = red,
+			.background = WithAlpha(red, st::settingsPluginSdkDangerAlpha),
+			.hoverText = st::attentionButtonFgOver->c,
+			.hoverBackground = WithAlpha(red, 56),
+			.ripple = WithAlpha(red, 64),
+		};
+	}
+	if (variant == u"code"_q) {
+		const auto fg = st::windowFg->c;
+		return {
+			.text = st::lightButtonFg->c,
+			.background = WithAlpha(fg, 16),
+			.hoverText = st::lightButtonFgOver->c,
+			.hoverBackground = WithAlpha(fg, 28),
+			.ripple = WithAlpha(fg, 38),
+		};
+	}
+	throw std::runtime_error("Unknown button variant.");
 }
 
 [[nodiscard]] QPainterPath ButtonShape(QRectF bounds, int radius) {
@@ -251,15 +375,14 @@ public:
 	PaletteRoundButton(
 		QWidget *parent,
 		rpl::producer<QString> text,
-		QString variant,
-		bool useOvygramPalette)
+		QString variant)
 	: RoundButton(parent, std::move(text), ButtonStyle(variant))
-	, _variant(std::move(variant))
-	, _useOvygramPalette(useOvygramPalette) {
+	, _variant(std::move(variant)) {
 		setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
 		if (_variant == u"chip"_q) {
 			setFullRadius(true);
 		}
+		applyColors();
 		style::PaletteChanged() | rpl::on_next([this] { applyColors(); }, lifetime());
 	}
 
@@ -309,7 +432,7 @@ protected:
 				_hoverAnimation.value(over ? 0. : 1.), over ? 1. : 0.,
 				st::settingsPluginSdkHoverDuration);
 		}
-		if (_colors.hoverText) applyText();
+		if (_hoverText) applyText();
 	}
 
 private:
@@ -319,7 +442,10 @@ private:
 	}
 
 	[[nodiscard]] bool customShape() const {
-		return _radius.has_value() || _hoverFill.has_value() || _border.has_value();
+		return _radius.has_value()
+			|| _fill.has_value()
+			|| _hoverFill.has_value()
+			|| _border.has_value();
 	}
 
 	[[nodiscard]] int cornerRadius(QRect bounds) const {
@@ -329,16 +455,17 @@ private:
 	}
 
 	void applyText() {
-		setTextFgOverride(Highlighted(state()) && _colors.hoverText ? _colors.hoverText : _text);
+		setTextFgOverride(Highlighted(state()) && _hoverText ? _hoverText : _text);
 	}
 
 	void applyColors() {
-		const auto role = RoundColors(_variant, _useOvygramPalette);
+		const auto role = RoundColors(_variant);
 		_text = _colors.text ? _colors.text : role.text;
+		_hoverText = _colors.hoverText ? _colors.hoverText : role.hoverText;
 		_fill = _colors.background ? _colors.background : role.background;
 		_border = _colors.border ? _colors.border : role.border;
 		if (_border && !_fill) _fill = st().textBg->c;
-		_hoverFill = _colors.hoverBackground;
+		_hoverFill = _colors.hoverBackground ? _colors.hoverBackground : role.hoverBackground;
 		if (!_hoverFill && _fill) {
 			_hoverFill = FilledButtonHoverColor(*_fill, _text.value_or(st().textFg->c));
 		}
@@ -348,20 +475,20 @@ private:
 			ripple = _colors.ripple ? _colors.ripple : _colors.text ? _colors.text : _colors.border;
 			ripple->setAlpha(st::settingsPluginSdkRippleAlpha);
 		}
-		_borderWidth = (_colors.border || (_useOvygramPalette && DarkButtonPalette())) ? 2. : 1.;
-		if (_variant == u"install_secondary"_q && !_colors.border) _borderWidth = st::lineWidth;
+		_borderWidth = _colors.border ? style::ConvertScale(1) : 1.;
 		applyText();
 		setBrushOverride(customShape()
 			? std::make_optional(QBrush(Qt::transparent))
-			: _fill ? std::make_optional(QBrush(*_fill)) : std::nullopt);
+			: std::nullopt);
 		setPenOverride(std::nullopt);
 		setRippleOverride(ripple);
+		update();
 	}
 
 	const QString _variant;
-	const bool _useOvygramPalette;
 	ButtonOverrides _colors;
 	std::optional<QColor> _text;
+	std::optional<QColor> _hoverText;
 	std::optional<QColor> _fill;
 	std::optional<QColor> _hoverFill;
 	std::optional<QColor> _border;
@@ -370,248 +497,32 @@ private:
 	qreal _borderWidth = 1.;
 };
 
-[[nodiscard]] const style::IconButton *IconStyle(const QString &variant) {
-	if (variant == u"back"_q) return &st::settingsPluginBack;
-	if (variant == u"close"_q || variant == u"trash"_q) return &st::settingsPluginClose;
-	return nullptr;
-}
-
-class PaletteIconButton final : public Ui::IconButton, public ColorableButton {
-public:
-	PaletteIconButton(QWidget *parent, const QString &variant, bool useOvygramPalette)
-	: IconButton(parent, *IconStyle(variant))
-	, _trash(variant == u"trash"_q)
-	, _useOvygramPalette(useOvygramPalette) {
-		if (_trash) {
-			setIconOverride(&st::menuIconDeleteAttention, &st::menuIconDeleteAttention);
-		}
-		style::PaletteChanged() | rpl::on_next([this] { applyColors(); }, lifetime());
-	}
-
-	void setColors(ButtonOverrides colors) override {
-		_colors = std::move(colors);
-		applyColors();
-	}
-
-	void setRadius(std::optional<int> radius) override {
-		if (_radius == radius) return;
-		_radius = radius;
-		finishAnimating();
-		update();
-	}
-
-protected:
-	void paintEvent(QPaintEvent *e) override {
-		const auto over = (isOver() || isDown()) && !isDisabled();
-		const auto reference = referenceColors();
-		auto background = over && _colors.hoverBackground ? _colors.hoverBackground : _colors.background;
-		if (!background) background = reference.background;
-		if (over && !_colors.hoverBackground && background) {
-			const auto text = (_colors.hoverText
-				? *_colors.hoverText
-				: _colors.text
-				? *_colors.text
-				: reference.text.value_or(st::boxTitleCloseFg->c));
-			background = FilledButtonHoverColor(*background, text);
-		}
-		if (background || _colors.border) {
-			auto p = QPainter(this);
-			const auto quality = PainterHighQualityEnabler(p);
-			p.setPen(_colors.border ? QPen(*_colors.border) : QPen(Qt::NoPen));
-			p.setBrush(background ? QBrush(*background) : QBrush(Qt::NoBrush));
-			p.drawPath(ButtonShape(faceRect().adjusted(.5, .5, -.5, -.5),
-				_radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius));
-		}
-		IconButton::paintEvent(e);
-	}
-
-	QImage prepareRippleMask() const override {
-		if (!_radius && !_trash && !_colors.background && !_colors.border) {
-			return IconButton::prepareRippleMask();
-		}
-		const auto size = QSize(st().rippleAreaSize, st().rippleAreaSize);
-		const auto radius = _radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius;
-		return Ui::RippleAnimation::MaskByDrawer(size, false, [&](QPainter &p) {
-			p.drawPath(ButtonShape(faceRect().translated(-st().rippleAreaPosition), radius));
-		});
-	}
-
-	void onStateChanged(State was, StateChangeSource source) override {
-		IconButton::onStateChanged(was, source);
-		if (_colors.hoverText) applyIcon();
-	}
-
-private:
-	[[nodiscard]] QRectF faceRect() const {
-		const auto h = _trash ? std::min(height(), st::settingsPluginPrimary.height) : height();
-		return QRectF(0, (height() - h) / 2., width(), h);
-	}
-
-	[[nodiscard]] ButtonOverrides referenceColors() const {
-		if (!_trash) {
-			return {};
-		}
-		if (_useOvygramPalette && DarkButtonPalette()) {
-			return ReferenceColors(u"trash"_q);
-		}
-		auto fill = st::settingsPluginLabelAttention->c;
-		fill.setAlpha(st::settingsPluginSdkDangerAlpha);
-		return {
-			.text = st::settingsPluginLabelAttention->c,
-			.background = fill,
-		};
-	}
-
-	void applyIcon() {
-		auto text = ((isOver() || isDown()) && !isDisabled()) && _colors.hoverText
-			? _colors.hoverText : _colors.text;
-		if (!text) text = referenceColors().text;
-		setIconColorOverride(text);
-	}
-
-	void applyColors() {
-		applyIcon();
-		if (_colors.ripple) {
-			auto color = *_colors.ripple;
-			color.setAlpha(st::settingsPluginSdkRippleAlpha);
-			_ripple.update(color);
-		}
-		setRippleColorOverride(_colors.ripple ? &_ripple.color() : nullptr);
-		update();
-	}
-
-	const bool _trash;
-	const bool _useOvygramPalette;
-	ButtonOverrides _colors;
-	std::optional<int> _radius;
-	style::owned_color _ripple{ QColor() };
-};
-
-struct SearchClearAppearance {
-	style::CrossButton style = st::settingsPluginSearchClear;
-	style::owned_color text{ QColor() };
-	style::owned_color hoverText{ QColor() };
-	style::owned_color ripple{ QColor() };
-};
-
-class PaletteSearchClear final
-	: private SearchClearAppearance
-	, public Ui::CrossButton
-	, public ColorableButton {
-public:
-	explicit PaletteSearchClear(QWidget *parent)
-	: CrossButton(parent, SearchClearAppearance::style) {
-		show(anim::type::instant);
-		style::PaletteChanged() | rpl::on_next([this] { setColors(_colors); }, lifetime());
-	}
-
-	void setColors(ButtonOverrides colors) override {
-		_colors = std::move(colors);
-		const auto &original = st::settingsPluginSearchClear;
-		auto &appearance = SearchClearAppearance::style;
-		text.update(_colors.text.value_or(original.crossFg->c));
-		hoverText.update(_colors.hoverText.value_or(_colors.text.value_or(original.crossFgOver->c)));
-		appearance.crossFg = _colors.text ? text.color() : original.crossFg;
-		appearance.crossFgOver = (_colors.text || _colors.hoverText) ? hoverText.color() : original.crossFgOver;
-		if (_colors.ripple) {
-			auto color = *_colors.ripple;
-			color.setAlpha(st::settingsPluginSdkRippleAlpha);
-			ripple.update(color);
-		}
-		appearance.ripple.color = _colors.ripple ? ripple.color() : original.ripple.color;
-		update();
-	}
-
-	void setRadius(std::optional<int> radius) override {
-		if (_radius == radius) return;
-		_radius = radius;
-		Ui::RippleButton::finishAnimating();
-		update();
-	}
-
-protected:
-	void paintEvent(QPaintEvent *e) override {
-		const auto fill = (isOver() || isDown()) && _colors.hoverBackground
-			? _colors.hoverBackground : _colors.background;
-		if (fill || _colors.border) {
-			auto p = QPainter(this);
-			const auto quality = PainterHighQualityEnabler(p);
-			p.setBrush(fill ? QBrush(*fill) : QBrush(Qt::NoBrush));
-			p.setPen(_colors.border ? QPen(*_colors.border) : QPen(Qt::NoPen));
-			p.drawPath(ButtonShape(QRectF(rect()).adjusted(.5, .5, -.5, -.5),
-				_radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius));
-		}
-		CrossButton::paintEvent(e);
-	}
-
-	QImage prepareRippleMask() const override {
-		if (!_radius) return CrossButton::prepareRippleMask();
-		const auto size = SearchClearAppearance::style.cross.size;
-		return Ui::RippleAnimation::RoundRectMask(QSize(size, size), ScaledRadius(*_radius));
-	}
-
-private:
-	ButtonOverrides _colors;
-	std::optional<int> _radius;
-};
-
-[[nodiscard]] const style::SettingsButton *RowStyle(const QString &variant) {
-	if (variant == u"card_title"_q) return &st::settingsPluginCardTitle;
-	if (variant == u"card_action"_q) return &st::settingsPluginCardAction;
-	if (variant == u"card_danger"_q) return &st::settingsPluginCardRemove;
-	if (variant == u"save_settings"_q) return &st::settingsPluginSave;
-	if (variant == u"settings_link"_q) return &st::settingsPluginLinkRow;
-	if (variant == u"file_details"_q) return &st::settingsPluginInstallDetails;
-	if (variant == u"menu_action"_q) return &st::settingsPluginMenuRow;
-	if (variant == u"menu_danger"_q) return &st::settingsPluginMenuRemove;
-	if (variant == u"popup_item"_q) return &st::settingsPluginPopupRow;
-	if (variant == u"settings_row"_q || variant == u"link"_q) return &st::settingsPluginPlainRow;
-	return nullptr;
-}
-
-[[nodiscard]] const style::icon *MenuRowIcon(const QString &variant) {
-	if (variant == u"menu_action"_q) return &st::settingsPluginRollbackIcon;
-	if (variant == u"menu_danger"_q) return &st::settingsPluginRemoveIcon;
-	return nullptr;
-}
-
-[[nodiscard]] bool HasRowArrow(const QString &variant) {
-	return variant == u"card_title"_q || variant == u"settings_link"_q || variant == u"file_details"_q;
-}
-
 class PaletteSettingsButton : public Ui::SettingsButton, public ColorableButton {
 public:
-	PaletteSettingsButton(QWidget *parent, rpl::producer<QString> text,
-		const style::SettingsButton &style, QString variant = {}, bool fit = false)
+	PaletteSettingsButton(
+		QWidget *parent,
+		rpl::producer<QString> text,
+		const style::SettingsButton &style,
+		QString variant = {})
 	: SettingsButton(parent, std::move(text), style)
-	, _variant(std::move(variant))
-	, _menuIcon(MenuRowIcon(_variant))
-	, _menuIconLeft(fit && _menuIcon ? style.padding.right() : style.iconLeft) {
-		if (!_variant.isEmpty()) {
-			auto padding = st().padding;
-			if (fit && _menuIcon) {
-				// Preserve the space between the icon and its text.
-				padding.setLeft(padding.left() + _menuIconLeft - st().iconLeft);
-			}
-			const auto arrowArea = (_variant == u"link"_q)
-				? st::settingsPluginSdkLinkArrowInset + st::settingsPluginSdkLinkArrowSize
-				: HasRowArrow(_variant) ? st::settingsPluginTextMargin.right() + st::settingsPluginLinkArrow.width()
-				: 0;
-			if (arrowArea) {
-				padding.setRight(std::max(padding.right(), arrowArea + st::settingsPluginSdkArrowGap));
-			}
-			if (padding != st().padding) setPaddingOverride(padding);
-			_horizontalPadding = padding.left() + padding.right();
-			refreshNaturalWidth();
+	, _variant(std::move(variant)) {
+		auto padding = st().padding;
+		if (_variant == u"link"_q) {
+			const auto arrowArea = st::settingsPluginSdkLinkArrowInset
+				+ st::settingsPluginSdkLinkArrowSize;
+			padding.setRight(std::max(padding.right(), arrowArea + st::settingsPluginSdkArrowGap));
 		}
+		if (padding != st().padding) setPaddingOverride(padding);
+		_horizontalPadding = padding.left() + padding.right();
+		refreshNaturalWidth();
 		style::PaletteChanged() | rpl::on_next([this] {
 			applyText();
 			update();
 		}, lifetime());
 	}
 
-	void refreshNaturalWidth() {
-		if (!_variant.isEmpty()) setNaturalWidth(fullTextWidth() + _horizontalPadding);
+	virtual void refreshNaturalWidth() {
+		setNaturalWidth(fullTextWidth() + _horizontalPadding);
 	}
 
 	void setColors(ButtonOverrides colors) override {
@@ -630,63 +541,30 @@ public:
 protected:
 	void paintEvent(QPaintEvent *e) override {
 		const auto over = (isOver() || isDown()) && !isDisabled();
-		const auto centerText = _variant == u"card_action"_q || _variant == u"card_danger"_q;
-		const auto cardAction = centerText || _variant == u"card_title"_q;
-		const auto settingsLink = _variant == u"settings_link"_q;
-		const auto fileDetails = _variant == u"file_details"_q;
-		if (!_colors.background && !_colors.hoverBackground && !_colors.border && !_colors.ripple
-			&& !_radius && !cardAction && !settingsLink && !fileDetails && !_menuIcon) {
+		const auto isLink = (_variant == u"link"_q);
+		if (!_colors.background && !_colors.hoverBackground && !_colors.border
+			&& !_colors.ripple && !_radius && !isLink) {
 			SettingsButton::paintEvent(e);
 			return;
 		}
 		auto p = Painter(this);
-		auto fill = (over ? _colors.hoverBackground : std::nullopt).value_or(
-			_colors.background.value_or((over ? st().textBgOver : st().textBg)->c));
-		auto bounds = QRectF(rect());
-		auto radius = _radius ? ScaledRadius(*_radius) : 0;
-		if (settingsLink || fileDetails) {
-			if (!_colors.background && !(over && _colors.hoverBackground)) {
-				fill = settingsLink ? (over ? st::settingsPluginRowPressed : st::settingsPluginRowHover)->c
-					: over ? st::settingsPluginRowPressed->c : st::transparent->c;
-			}
-			if (!_radius) radius = st::settingsPluginCardRadius;
-			if (fileDetails) bounds.adjust(0, -radius, 0, 0);
-		} else if (cardAction && over && !_colors.background && !_colors.hoverBackground) {
-			fill = st::settingsPluginCardActionOverlay->c;
-			fill.setAlpha(isDown() ? st::settingsPluginCardActionPressedAlpha : st::settingsPluginCardActionHoverAlpha);
-			const auto inset = style::ConvertScale(4);
-			bounds.adjust(0, inset, 0, -inset);
-			if (!_radius) radius = st::settingsPluginLegacyCardActionRadius;
-		}
-		paintSurface(p, bounds, radius, fill);
-		if (centerText) {
-			const auto spare = width() - st().padding.left() - st().padding.right() - fullTextWidth();
-			const auto offset = std::max(spare, 0) / 2;
-			p.save();
-			p.translate(style::RightToLeft() ? -offset : offset, 0);
-			paintText(p, over, width());
-			p.restore();
-		} else {
-			paintText(p, over, width());
-		}
-		const auto icon = settingsLink ? &st::settingsPluginSettingsIcon
-			: fileDetails ? &st::settingsPluginInstallDetailsIcon : _menuIcon;
-		if (icon) {
-			icon->paint(p, _menuIconLeft, (height() - icon->height()) / 2, width());
-		}
-		if (HasRowArrow(_variant)) {
-			const auto &arrow = st::settingsPluginLinkArrow;
-			const auto left = width() - st::settingsPluginTextMargin.right() - arrow.width();
-			if (left >= 0) {
-				arrow.paint(p, left, (height() - arrow.height()) / 2, width());
-			}
-		}
+		const auto defaultFill = isLink
+			? (over ? WithAlpha(st::windowFg->c, 13) : QColor(0, 0, 0, 0))
+			: (over ? st().textBgOver : st().textBg)->c;
+		const auto fill = (over ? _colors.hoverBackground : std::nullopt)
+			.value_or(_colors.background.value_or(defaultFill));
+		const auto radius = _radius ? ScaledRadius(*_radius)
+			: isLink ? st::settingsPluginRowRadius : 0;
+		paintSurface(p, QRectF(rect()), radius, fill);
+		paintText(p, over, width());
 	}
 
 	void paintSurface(Painter &p, QRectF bounds, int radius, QColor fill) {
 		const auto quality = PainterHighQualityEnabler(p);
 		const auto path = ButtonShape(bounds, radius);
-		p.fillPath(path, fill);
+		if (fill.alpha() > 0) {
+			p.fillPath(path, fill);
+		}
 		p.save();
 		if (radius) p.setClipPath(path);
 		auto ripple = _colors.ripple;
@@ -710,20 +588,102 @@ protected:
 		setColorOverride(over && _colors.hoverText ? _colors.hoverText : _colors.text);
 	}
 
+	void setHorizontalPadding(int padding) {
+		_horizontalPadding = padding;
+		refreshNaturalWidth();
+	}
+
 	ButtonOverrides _colors;
 	std::optional<int> _radius;
 
 private:
 	const QString _variant;
-	const style::icon *const _menuIcon;
-	const int _menuIconLeft;
 	int _horizontalPadding = 0;
+};
+
+// Full-width clickable action row: left label (windowFg) + optional right
+// accent action label (detail), transparent background with subtle 5% hover.
+class ActionRowButton final : public PaletteSettingsButton {
+public:
+	ActionRowButton(QWidget *parent, rpl::producer<QString> text)
+	: PaletteSettingsButton(parent, std::move(text), Style(), u"action_row"_q) {
+	}
+
+	void setDetail(QString detail) {
+		_detail = std::move(detail);
+		auto padding = st().padding;
+		if (!_detail.isEmpty()) {
+			padding.setRight(padding.right() + detailFont()->width(_detail) + style::ConvertScale(12));
+		}
+		setPaddingOverride(padding);
+		setHorizontalPadding(padding.left() + padding.right());
+		accessibilityNameChanged();
+		update();
+	}
+
+	QString accessibilityName() override {
+		return Ui::SettingsButton::accessibilityName()
+			+ (_detail.isEmpty() ? QString() : u", "_q + _detail);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		auto p = Painter(this);
+		const auto over = (isOver() || isDown()) && !isDisabled();
+		const auto defaultFill = over
+			? WithAlpha(st::windowFg->c, 13)
+			: QColor(0, 0, 0, 0);
+		const auto background = (over ? _colors.hoverBackground : std::nullopt)
+			.value_or(_colors.background.value_or(defaultFill));
+		const auto radius = _radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius;
+		paintSurface(p, QRectF(rect()), radius, background);
+		paintText(p, over, width());
+		if (!_detail.isEmpty()) {
+			const auto font = detailFont();
+			p.setFont(font);
+			p.setPen((over ? _colors.hoverText : std::nullopt).value_or(
+				_colors.text.value_or(
+					(over ? st::lightButtonFgOver : st::lightButtonFg)->c)));
+			p.drawTextRight(
+				st().padding.right(),
+				(height() - font->height) / 2,
+				width(),
+				_detail);
+		}
+	}
+
+	QImage prepareRippleMask() const override {
+		const auto radius = _radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius;
+		return Ui::RippleAnimation::RoundRectMask(size(), radius);
+	}
+
+private:
+	static const style::SettingsButton &Style() {
+		static auto styles = std::map<int, style::SettingsButton>();
+		const auto [entry, inserted] = styles.emplace(style::Scale(), st::settingsPluginPlainRow);
+		if (inserted) {
+			entry->second.padding = style::margins(
+				style::ConvertScale(12),
+				style::ConvertScale(10),
+				style::ConvertScale(12),
+				style::ConvertScale(10));
+			entry->second.textBg = st::transparent;
+			entry->second.textBgOver = st::transparent;
+		}
+		return entry->second;
+	}
+
+	static const style::font &detailFont() {
+		return st::semiboldTextStyle.font;
+	}
+
+	QString _detail;
 };
 
 class ChoiceButton final : public PaletteSettingsButton {
 public:
 	ChoiceButton(QWidget *parent, rpl::producer<QString> text)
-	: PaletteSettingsButton(parent, std::move(text), Style()) {
+	: PaletteSettingsButton(parent, std::move(text), Style(), u"choice"_q) {
 	}
 
 	void setDetail(QString detail) {
@@ -733,6 +693,7 @@ public:
 			? 0
 			: st().style.font->width(_detail) + padding.left()));
 		setPaddingOverride(padding);
+		setHorizontalPadding(padding.left() + padding.right());
 		accessibilityNameChanged();
 		update();
 	}
@@ -751,20 +712,13 @@ protected:
 	void paintEvent(QPaintEvent *) override {
 		auto p = Painter(this);
 		const auto over = (isOver() || isDown()) && !isDisabled();
-		const auto fill = _selected ? st::settingsPluginChoiceSelected
-			: over ? st::settingsPluginRowPressed : st::settingsPluginRowHover;
+		const auto fill = _selected
+			? st::settingsPluginChoiceSelected->c
+			: WithAlpha(st::windowFg->c, over ? 24 : 14);
 		const auto background = (over ? _colors.hoverBackground : std::nullopt)
-			.value_or(_colors.background.value_or(fill->c));
+			.value_or(_colors.background.value_or(fill));
 		const auto radius = _radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius;
-		if (_radius || _colors.hoverBackground || _colors.ripple) {
-			paintSurface(p, rect(), radius, background);
-		} else {
-			const auto quality = PainterHighQualityEnabler(p);
-			p.setPen(_colors.border ? QPen(*_colors.border) : QPen(Qt::NoPen));
-			p.setBrush(background);
-			p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), radius, radius);
-			paintRipple(p, 0, 0);
-		}
+		paintSurface(p, QRectF(rect()), radius, background);
 		paintText(p, _selected, width());
 		if (!_detail.isEmpty()) {
 			const auto font = st().style.font;
@@ -774,6 +728,11 @@ protected:
 			p.drawTextRight(st().padding.right(), (height() - font->height) / 2,
 				width(), _detail);
 		}
+	}
+
+	QImage prepareRippleMask() const override {
+		const auto radius = _radius ? ScaledRadius(*_radius) : st::settingsPluginRowRadius;
+		return Ui::RippleAnimation::RoundRectMask(size(), radius);
 	}
 
 private:
@@ -790,6 +749,77 @@ private:
 
 	QString _detail;
 	bool _selected = false;
+};
+
+// Native Telegram Settings row with a round toggle on the trailing edge.
+class PluginToggleRow final : public Ui::SettingsButton {
+public:
+	PluginToggleRow(
+		QWidget *parent,
+		rpl::producer<QString> text,
+		bool initial,
+		Fn<void(bool)> onToggle)
+	: SettingsButton(parent, std::move(text), Style())
+	, _onToggle(std::move(onToggle)) {
+		setAllowTextLines();
+		toggleOn(_toggles.events_starting_with(initial));
+		toggledChanges() | rpl::on_next([this](bool checked) {
+			if (!_settingProgrammatically && _onToggle) {
+				_onToggle(checked);
+			}
+		}, lifetime());
+		refreshNaturalWidth();
+	}
+
+	void setPluginValue(bool checked) {
+		if (toggled() == checked) return;
+		_settingProgrammatically = true;
+		const auto guard = gsl::finally([this] { _settingProgrammatically = false; });
+		_toggles.fire_copy(checked);
+	}
+
+	void refreshNaturalWidth() {
+		const auto &s = st();
+		const auto toggleWidth = s.toggleSkip + s.toggle.width + s.toggle.diameter + 2 * s.toggle.border;
+		setNaturalWidth(fullTextWidth() + s.padding.left() + s.padding.right() + toggleWidth);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override {
+		const auto over = (isOver() || isDown()) && !isDisabled();
+		if (over) {
+			auto p = QPainter(this);
+			const auto quality = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(WithAlpha(st::windowFg->c, 13));
+			p.drawRoundedRect(rect(), st::settingsPluginRowRadius, st::settingsPluginRowRadius);
+		}
+		SettingsButton::paintEvent(e);
+	}
+
+	QImage prepareRippleMask() const override {
+		return Ui::RippleAnimation::RoundRectMask(size(), st::settingsPluginRowRadius);
+	}
+
+private:
+	static const style::SettingsButton &Style() {
+		static auto styles = std::map<int, style::SettingsButton>();
+		const auto [entry, inserted] = styles.emplace(style::Scale(), st::settingsPluginSettingRow);
+		if (inserted) {
+			entry->second.padding = style::margins(
+				style::ConvertScale(12),
+				style::ConvertScale(10),
+				style::ConvertScale(12),
+				style::ConvertScale(10));
+			entry->second.textBg = st::transparent;
+			entry->second.textBgOver = st::transparent;
+		}
+		return entry->second;
+	}
+
+	rpl::event_stream<bool> _toggles;
+	Fn<void(bool)> _onToggle;
+	bool _settingProgrammatically = false;
 };
 
 class SearchField final : public Ui::InputField {
@@ -830,22 +860,44 @@ private:
 
 class ContentFrame final : public Ui::RpWidget {
 public:
-	ContentFrame(QWidget *parent, object_ptr<Ui::RpWidget> child, int padding, int cap, bool card)
+	ContentFrame(
+		QWidget *parent,
+		object_ptr<Ui::RpWidget> child,
+		int padding,
+		int cap,
+		bool card,
+		int radius = -1,
+		bool bordered = false)
 	: RpWidget(parent)
 	, _child(child.release())
 	, _padding(padding)
 	, _cap(cap)
-	, _card(card) {
+	, _card(card)
+	, _radius(radius >= 0 ? radius : style::ConvertScale(12))
+	, _bordered(bordered) {
 		_child->setParent(this);
 		_child->show();
 		_child->heightValue() | rpl::skip(1) | rpl::on_next([=, this] {
 			if (!_resizing) resizeToWidth(width());
 		}, lifetime());
+		style::PaletteChanged() | rpl::on_next([this] { update(); }, lifetime());
 	}
 
 	void setBackground(std::optional<QColor> background) {
 		_background = std::move(background);
 		update();
+	}
+
+	void setBordered(bool bordered) {
+		if (_bordered != bordered) {
+			_bordered = bordered;
+			update();
+		}
+	}
+
+	[[nodiscard]] int computeNaturalWidth() const {
+		const auto content = NaturalWidth(_child) + _padding * 2;
+		return _cap ? std::min(content, _cap) : content;
 	}
 
 protected:
@@ -858,21 +910,31 @@ protected:
 		_child->move((width - _child->width()) / 2, _padding);
 		return _child->height() + _padding * 2;
 	}
+
 	void paintEvent(QPaintEvent *) override {
 		if (!_card) return;
 		auto p = QPainter(this);
 		p.setRenderHint(QPainter::Antialiasing);
-		p.setPen(Qt::NoPen);
 		auto background = st::windowBgOver->c;
 		background.setAlpha(125);
 		p.setBrush(_background.value_or(background));
-		p.drawRoundedRect(rect(), style::ConvertScale(12), style::ConvertScale(12));
+		if (_bordered) {
+			p.setPen(QPen(WithAlpha(st::windowFg->c, 20), style::ConvertScale(1)));
+			const auto inset = style::ConvertScale(1) / 2.;
+			p.drawRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), _radius, _radius);
+		} else {
+			p.setPen(Qt::NoPen);
+			p.drawRoundedRect(rect(), _radius, _radius);
+		}
 	}
+
 private:
 	const not_null<Ui::RpWidget*> _child;
 	const int _padding;
 	const int _cap;
 	const bool _card;
+	const int _radius;
+	bool _bordered = false;
 	std::optional<QColor> _background;
 	bool _resizing = false;
 };
@@ -967,11 +1029,11 @@ public:
 	}
 
 protected:
-	int resizeGetHeight(int newWidth) override {
+	int resizeGetHeight(int) override {
 		return _height;
 	}
 
-	void paintEvent(QPaintEvent *e) override {
+	void paintEvent(QPaintEvent *) override {
 		auto p = QPainter(this);
 		p.setRenderHint(QPainter::Antialiasing);
 		PaintOps(p, _ops, rect());
@@ -987,7 +1049,6 @@ private:
 	int _height = 0;
 	const Fn<void(int, int)> _clicked;
 	std::vector<PaintOp> _ops;
-
 };
 
 class Picture final : public Ui::RpWidget {
@@ -1003,11 +1064,11 @@ public:
 	}
 
 protected:
-	int resizeGetHeight(int newWidth) override {
+	int resizeGetHeight(int) override {
 		return _height;
 	}
 
-	void paintEvent(QPaintEvent *e) override {
+	void paintEvent(QPaintEvent *) override {
 		auto p = QPainter(this);
 		p.setRenderHint(QPainter::SmoothPixmapTransform);
 		const auto scaled = _image.size().scaled(
@@ -1019,7 +1080,243 @@ protected:
 private:
 	const QImage _image;
 	const int _height = 0;
+};
 
+class PluginWebView final : public Ui::RpWidget {
+public:
+	PluginWebView(QWidget *parent, QString html, int height, Fn<void(QJsonValue)> onMessage)
+	: RpWidget(parent)
+	, _height(std::clamp(height, style::ConvertScale(60), kMaximumCanvasHeight))
+	, _onMessage(std::move(onMessage)) {
+		resize(width(), _height);
+#if !defined(OVYGRAM_UI_PREVIEW)
+		_webview = std::make_unique<Webview::Window>(
+			this,
+			Webview::WindowConfig{
+				.opaqueBg = st::windowBg->c,
+				.safe = true,
+			});
+		const auto raw = _webview.get();
+		if (!raw->widget()) {
+			_webview = nullptr;
+			showFallback(Tr(
+				u"WebView is unavailable on this system."_q,
+				u"WebView недоступен в этой системе."_q));
+			return;
+		}
+		raw->widget()->show();
+		sizeValue() | rpl::on_next([raw](QSize size) {
+			if (const auto w = raw->widget()) {
+				w->setGeometry(QRect(QPoint(), size));
+			}
+		}, lifetime());
+		raw->setNavigationPolicyHandler([](const QString &uri, bool newWindow) {
+			if (newWindow) return false;
+			return uri == u"about:blank"_q || uri.contains(u"ovygram-plugin/"_q);
+		});
+		raw->setMessageHandler([this](const QJsonDocument &message) {
+			crl::on_main(this, [this, message] {
+				if (!_onMessage || !message.isObject()) return;
+				const auto obj = message.object();
+				if (obj.contains(u"payload"_q)) {
+					_onMessage(obj.value(u"payload"_q));
+				}
+			});
+		});
+		raw->setDataRequestHandler([this](Webview::DataRequest request) {
+			const auto pos = request.id.find('#');
+			if (pos != request.id.npos) {
+				request.id = request.id.substr(0, pos);
+			}
+			if (request.id != _currentRequestId || _documentBytes.isEmpty()) {
+				return Webview::DataResult::Failed;
+			}
+			request.done({
+				.stream = std::make_unique<Webview::DataStreamFromMemory>(
+					QByteArray(_documentBytes),
+					std::string("text/html; charset=utf-8")),
+			});
+			return Webview::DataResult::Done;
+		});
+		raw->init(BridgeScript());
+		style::PaletteChanged() | rpl::on_next([this] {
+			applyThemeVariables();
+		}, lifetime());
+		setHtml(std::move(html));
+#else
+		Q_UNUSED(html);
+		showFallback(Tr(
+			u"Offline WebView (preview placeholder)"_q,
+			u"Офлайн WebView (заглушка превью)"_q));
+#endif
+	}
+
+	void setHtml(QString html) {
+		const auto bytes = html.toUtf8();
+		if (bytes.size() > kMaximumWebViewBytes) {
+			throw std::runtime_error("WebView HTML exceeds the 2 MB limit.");
+		}
+#if !defined(OVYGRAM_UI_PREVIEW)
+		if (!_webview) return;
+		++_version;
+		_currentRequestId = "ovygram-plugin/" + std::to_string(_version) + "/index.html";
+		_documentBytes = BuildDocument(html);
+		_webview->navigateToData(QString::fromUtf8(
+			_currentRequestId.data(),
+			int(_currentRequestId.size())));
+#endif
+	}
+
+	void postMessage(const QJsonValue &payload) {
+#if !defined(OVYGRAM_UI_PREVIEW)
+		if (!_webview) return;
+		const auto envelope = QJsonObject{ { u"payload"_q, payload } };
+		const auto json = QJsonDocument(envelope).toJson(QJsonDocument::Compact);
+		if (json.size() > kMaximumWebViewBytes) {
+			throw std::runtime_error("WebView message exceeds the 2 MB limit.");
+		}
+		_webview->eval(
+			QByteArrayLiteral("if(window.ovygram&&window.ovygram._dispatch){window.ovygram._dispatch((")
+			+ json
+			+ QByteArrayLiteral(").payload);}"));
+#else
+		Q_UNUSED(payload);
+#endif
+	}
+
+protected:
+	int resizeGetHeight(int) override {
+		return _height;
+	}
+
+	void paintEvent(QPaintEvent *) override {
+		if (!_fallback) return;
+		auto p = QPainter(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::NoPen);
+		p.setBrush(WithAlpha(st::windowFg->c, 12));
+		p.drawRoundedRect(rect(), style::ConvertScale(10), style::ConvertScale(10));
+	}
+
+private:
+	void showFallback(const QString &text) {
+		_fallback = Ui::CreateChild<Ui::FlatLabel>(this, text, st::settingsPluginCardMeta);
+		_fallback->show();
+		sizeValue() | rpl::on_next([this](QSize size) {
+			const auto pad = style::ConvertScale(16);
+			_fallback->resizeToWidth(std::max(size.width() - pad * 2, 1));
+			_fallback->move(
+				(size.width() - _fallback->width()) / 2,
+				(size.height() - _fallback->height()) / 2);
+		}, lifetime());
+	}
+
+#if !defined(OVYGRAM_UI_PREVIEW)
+	[[nodiscard]] static QByteArray BridgeScript() {
+		return QByteArrayLiteral(
+			"(function(){"
+			"if(window.ovygram)return;"
+			"window.ovygram={"
+			"_listeners:[],"
+			"postMessage:function(payload){"
+			"if(window.external&&typeof window.external.invoke==='function'){"
+			"window.external.invoke(JSON.stringify({payload:payload===undefined?null:payload}));"
+			"}"
+			"},"
+			"onMessage:function(fn){"
+			"if(typeof fn==='function'){this._listeners.push(fn);}"
+			"},"
+			"_dispatch:function(payload){"
+			"for(var i=0;i<this._listeners.length;i++){"
+			"try{this._listeners[i](payload);}catch(e){}"
+			"}"
+			"}"
+			"};"
+			"})();");
+	}
+
+	[[nodiscard]] static QString ThemeCssDeclarations() {
+		const auto hex = [](const QColor &c) {
+			return c.name(QColor::HexRgb);
+		};
+		const auto rgba = [](const QColor &c, double alpha) {
+			return u"rgba(%1,%2,%3,%4)"_q
+				.arg(c.red()).arg(c.green()).arg(c.blue())
+				.arg(QString::number(alpha, 'f', 2));
+		};
+		return u"--tg-bg:%1;"
+			"--tg-surface:%2;"
+			"--tg-elevated:%3;"
+			"--tg-text:%4;"
+			"--tg-muted:%5;"
+			"--tg-accent:%6;"
+			"--tg-green:%7;"
+			"--tg-red:%8;"
+			"--tg-divider:%9;"_q
+			.arg(hex(st::windowBg->c))
+			.arg(hex(st::windowBgOver->c))
+			.arg(hex(st::windowBgRipple->c))
+			.arg(hex(st::windowFg->c))
+			.arg(hex(st::windowSubTextFg->c))
+			.arg(hex(st::lightButtonFg->c))
+			.arg(hex(PluginTrustColor(u"verified"_q)))
+			.arg(hex(st::attentionButtonFg->c))
+			.arg(rgba(st::windowFg->c, 0.08));
+	}
+
+	[[nodiscard]] static QByteArray BuildDocument(const QString &html) {
+		const auto headInject = u"<meta charset=\"utf-8\">"
+			"<meta http-equiv=\"Content-Security-Policy\" "
+			"content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;\">"
+			"<style id=\"ovygram-theme\">"
+			":root{"_q + ThemeCssDeclarations() + u"}"
+			"html,body{margin:0;padding:0;background:var(--tg-bg);color:var(--tg-text);"
+			"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:14px;}"
+			"</style>"_q;
+		const auto trimmed = html.trimmed();
+		static const auto headPattern = QRegularExpression(
+			u"<head[^>]*>"_q,
+			QRegularExpression::CaseInsensitiveOption);
+		const auto match = headPattern.match(trimmed);
+		if (match.hasMatch()) {
+			auto doc = trimmed;
+			doc.insert(match.capturedEnd(), headInject);
+			return doc.toUtf8();
+		}
+		if (trimmed.startsWith(u"<!doctype"_q, Qt::CaseInsensitive)
+			|| trimmed.startsWith(u"<html"_q, Qt::CaseInsensitive)) {
+			return (headInject + trimmed).toUtf8();
+		}
+		return (u"<!doctype html><html><head>"_q
+			+ headInject
+			+ u"</head><body>"_q
+			+ html
+			+ u"</body></html>"_q).toUtf8();
+	}
+
+	void applyThemeVariables() {
+		if (!_webview) return;
+		const auto css = ThemeCssDeclarations();
+		const auto js = u"(function(){"
+			"var r=document.documentElement;if(!r)return;"
+			"var pairs=%1.split(';');"
+			"for(var i=0;i<pairs.length;i++){"
+			"var kv=pairs[i].split(':');"
+			"if(kv.length===2)r.style.setProperty(kv[0],kv[1]);"
+			"}"
+			"})();"_q.arg(QString::fromUtf8(
+				QJsonDocument(QJsonArray{ css }).toJson(QJsonDocument::Compact)).mid(1).chopped(1));
+		_webview->eval(js.toUtf8());
+	}
+
+	std::unique_ptr<Webview::Window> _webview;
+	std::string _currentRequestId;
+	QByteArray _documentBytes;
+	int _version = 0;
+#endif
+	const int _height;
+	Fn<void(QJsonValue)> _onMessage;
+	Ui::FlatLabel *_fallback = nullptr;
 };
 
 // Lays children out horizontally. Each child has a fixed width, its natural
@@ -1053,6 +1350,25 @@ public:
 		}, lifetime());
 	}
 
+	[[nodiscard]] int computeNaturalWidth() const {
+		auto total = 0;
+		auto visibleCount = 0;
+		for (const auto &child : _children) {
+			if (!child.widget || child.widget->isHidden()) {
+				continue;
+			}
+			const auto w = (child.size.fixed >= 0)
+				? child.size.fixed
+				: NaturalWidth(child.widget.data());
+			total += w;
+			++visibleCount;
+		}
+		if (visibleCount > 1) {
+			total += _spacing * (visibleCount - 1);
+		}
+		return total;
+	}
+
 protected:
 	int resizeGetHeight(int newWidth) override {
 		std::erase_if(_children, [](const Child &child) {
@@ -1077,7 +1393,7 @@ protected:
 			for (const auto &child : children) {
 				const auto width = child.size.fixed >= 0
 					? child.size.fixed
-					: natural(child.widget.data());
+					: NaturalWidth(child.widget.data());
 				desired.push_back(width);
 				total += width;
 			}
@@ -1097,7 +1413,7 @@ protected:
 			if (size.fixed >= 0) {
 				widths[i] = size.fixed;
 			} else if (size.fit || size.stretch <= 0) {
-				widths[i] = natural(widget.data());
+				widths[i] = NaturalWidth(widget.data());
 			} else {
 				weights += size.stretch;
 				continue;
@@ -1178,145 +1494,56 @@ private:
 		return top + placeLine(children, lineStart, count, width, top, _spacing);
 	}
 
-
-	[[nodiscard]] static int natural(not_null<Ui::RpWidget*> widget) {
-		const auto margins = widget->getMargins();
-		if (const auto label = dynamic_cast<Ui::FlatLabel*>(widget.get())) {
-			return label->textMaxWidth() + margins.left() + margins.right();
-		} else if (const auto button = dynamic_cast<Ui::RoundButton*>(widget.get())) {
-			button->setFullWidth(0);
-			return button->width();
-		}
-		const auto result = widget->naturalWidth();
-		return (result > 0)
-			? result + margins.left() + margins.right()
-			: std::max(widget->sizeHint().width(), 0);
-	}
-
 	const Qt::Alignment _align;
 	const int _spacing = 0;
 	const bool _wrap = false;
 	std::vector<Child> _children;
 	bool _resizing = false;
-
 };
 
-} // namespace
-
-QJsonObject PluginStylePalette() {
-	auto buttons = QJsonObject();
-	const auto hex = [](const QColor &color) {
-		return color.name(QColor::HexRgb).toUpper();
-	};
-	const auto settingsColor = [&](const style::color &color) {
-		return hex(color->c);
-	};
-	const auto dp = [](int scaled) {
-		return qRound(scaled * 100. / style::Scale());
-	};
-	const auto add = [&](QString id, const ButtonOverrides &colors, int radius) {
-		auto fields = QJsonObject();
-		const auto insert = [&](QString key, const std::optional<QColor> &color) {
-			fields.insert(key, color && color->alpha() ? QJsonValue(hex(*color))
-				: QJsonValue(QJsonValue::Null));
-		};
-		insert(u"text"_q, colors.text);
-		insert(u"background"_q, colors.background);
-		insert(u"border"_q, colors.border);
-		insert(u"hover_text"_q, colors.hoverText);
-		insert(u"hover_background"_q, colors.hoverBackground);
-		insert(u"ripple"_q, colors.ripple);
-		buttons.insert(id, QJsonObject{ { u"colors"_q, fields }, { u"radius"_q, radius } });
-	};
-
-	const auto variants = {
-		u"primary"_q, u"secondary"_q, u"danger"_q, u"code"_q, u"chip"_q,
-		u"install"_q, u"subtle"_q, u"install_secondary"_q, u"proxy_selector"_q, u"proxy_reset"_q,
-		u"dialog"_q, u"dialog_danger"_q, u"native_primary"_q, u"cancel"_q,
-		u"link"_q, u"settings_row"_q, u"save_settings"_q, u"settings_link"_q,
-		u"file_details"_q, u"card_title"_q, u"card_action"_q, u"card_danger"_q,
-		u"menu_action"_q, u"menu_danger"_q, u"popup_item"_q,
-		u"choice"_q, u"selected_choice"_q, u"trash"_q, u"close"_q, u"back"_q, u"search_clear"_q,
-	};
-	for (const auto &variant : variants) {
-		if (variant == u"search_clear"_q) {
-			const auto &s = st::settingsPluginSearchClear;
-			add(variant, {
-				.text = s.crossFg->c,
-				.hoverText = s.crossFgOver->c,
-				.ripple = s.ripple.color->c,
-			}, dp(s.cross.size / 2));
-		} else if (const auto s = IconStyle(variant)) {
-			const auto trash = variant == u"trash"_q;
-			auto colors = trash && DarkButtonPalette() ? ReferenceColors(variant) : ButtonOverrides();
-			if (!colors.text) colors.text = trash ? st::settingsPluginLabelAttention->c : st::boxTitleCloseFg->c;
-			if (trash && !colors.background) {
-				auto fill = st::settingsPluginLabelAttention->c;
-				fill.setAlpha(st::settingsPluginSdkDangerAlpha);
-				colors.background = fill;
-			}
-			colors.hoverText = trash ? colors.text : std::optional(st::boxTitleCloseFgOver->c);
-			if (colors.background) {
-				colors.hoverBackground = FilledButtonHoverColor(*colors.background, *colors.text);
-			}
-			colors.ripple = s->ripple.color->c;
-			add(variant, colors, dp(trash ? st::settingsPluginRowRadius : s->rippleAreaSize / 2));
-		} else if (variant == u"choice"_q || variant == u"selected_choice"_q) {
-			const auto selected = variant == u"selected_choice"_q;
-			const auto &s = st::settingsPluginChoice;
-			const auto text = (selected ? s.textFgOver : s.textFg)->c;
-			add(variant, {
-				.text = text,
-				.background = (selected ? st::settingsPluginChoiceSelected : st::settingsPluginRowHover)->c,
-				.hoverText = text,
-				.hoverBackground = (selected ? st::settingsPluginChoiceSelected : st::settingsPluginRowPressed)->c,
-				.ripple = s.ripple.color->c,
-			}, dp(st::settingsPluginRowRadius));
-		} else if (const auto s = RowStyle(variant)) {
-			const auto link = variant == u"settings_link"_q;
-			const auto details = variant == u"file_details"_q;
-			const auto card = variant.startsWith(u"card_"_q);
-			add(variant, {
-				.text = s->textFg->c,
-				.background = (link ? st::settingsPluginRowHover : s->textBg)->c,
-				.hoverText = s->textFgOver->c,
-				.hoverBackground = (link || details ? st::settingsPluginRowPressed
-					: card ? st::settingsPluginCardActionOverlay : s->textBgOver)->c,
-				.ripple = s->ripple.color->c,
-			}, link || details ? dp(st::settingsPluginCardRadius)
-				: card ? dp(st::settingsPluginLegacyCardActionRadius) : 0);
-		} else {
-			const auto &style = ButtonStyle(variant);
-			auto colors = RoundColors(variant, true);
-			colors.hoverText = colors.text.value_or(style.textFgOver->c);
-			colors.hoverBackground = colors.background
-				? FilledButtonHoverColor(*colors.background, colors.text.value_or(style.textFg->c))
-				: style.textBgOver->c;
-			colors.text = colors.text.value_or(style.textFg->c);
-			colors.background = colors.background.value_or(style.textBg->c);
-			colors.ripple = colors.ripple.value_or(style.ripple.color->c);
-			add(variant, colors, dp(variant == u"chip"_q ? style.height / 2 : style.radius));
+[[nodiscard]] int NaturalWidth(not_null<Ui::RpWidget*> widget) {
+	const auto margins = widget->getMargins();
+	if (const auto label = dynamic_cast<Ui::FlatLabel*>(widget.get())) {
+		return label->textMaxWidth() + margins.left() + margins.right();
+	} else if (const auto button = dynamic_cast<Ui::RoundButton*>(widget.get())) {
+		button->setFullWidth(0);
+		return button->width();
+	} else if (const auto row = dynamic_cast<Row*>(widget.get())) {
+		return row->computeNaturalWidth() + margins.left() + margins.right();
+	} else if (const auto frame = dynamic_cast<ContentFrame*>(widget.get())) {
+		return frame->computeNaturalWidth() + margins.left() + margins.right();
+	} else if (const auto wrap = dynamic_cast<Ui::SlideWrap<>*>(widget.get())) {
+		if (!wrap->toggled()) {
+			return 0;
 		}
+		if (const auto inner = wrap->entity()) {
+			return NaturalWidth(inner) + margins.left() + margins.right();
+		}
+		return 0;
+	} else if (const auto layout = dynamic_cast<Ui::VerticalLayout*>(widget.get())) {
+		auto widest = 0;
+		for (auto i = 0, count = layout->count(); i != count; ++i) {
+			const auto child = layout->widgetAt(i);
+			if (!child->isHidden()) {
+				widest = std::max(widest, NaturalWidth(child));
+			}
+		}
+		return widest + margins.left() + margins.right();
 	}
-	return {
-		{ u"theme"_q, DarkButtonPalette() ? u"dark"_q : u"light"_q },
-		{ u"background"_q, settingsColor(st::windowBg) },
-		{ u"buttons"_q, buttons },
-		{ u"labels"_q, QJsonObject{
-			{ u"normal"_q, settingsColor(st::boxLabel.textFg) },
-			{ u"muted"_q, settingsColor(st::settingsPluginLabelMuted) },
-			{ u"accent"_q, settingsColor(st::settingsPluginLabelAccent) },
-			{ u"positive"_q, hex(PluginTrustColor(u"verified"_q)) },
-			{ u"attention"_q, settingsColor(st::settingsPluginLabelAttention) },
-		} },
-	};
+	const auto result = widget->naturalWidth();
+	return (result > 0)
+		? result + margins.left() + margins.right()
+		: std::max(widget->sizeHint().width(), 0);
 }
+
+} // namespace
 
 object_ptr<Ui::RpWidget> PluginUiTree::build(
 		QWidget *parent,
 		const QJsonObject &node,
 		const Event &event,
-		int depth) {
+		int depth,
+		bool allowWebView) {
 	if (depth > kMaximumDepth || ++_count > kMaximumNodes) {
 		throw std::runtime_error("UI tree is too deep or too large.");
 	}
@@ -1335,13 +1562,27 @@ object_ptr<Ui::RpWidget> PluginUiTree::build(
 		const auto margins = QMargins(0, gap / 2, 0, (gap + 1) / 2);
 		for (const auto &value : node.value(u"children"_q).toArray()) {
 			const auto child = value.toObject();
-			auto widget = build(column.data(), child, event, depth + 1);
+			auto widget = build(column.data(), child, event, depth + 1, allowWebView);
 			const auto wrap = column->add(
 				object_ptr<Ui::SlideWrap<>>(column.data(), std::move(widget), margins));
 			wrap->toggle(child.value(u"visible"_q).toBool(true), anim::type::instant);
 		}
 		if (type == u"card"_q) {
-			auto card = object_ptr<ContentFrame>(parent, std::move(column), style::ConvertScale(19), 0, true);
+			const auto padding = node.contains(u"padding"_q)
+				? style::ConvertScale(std::clamp(node.value(u"padding"_q).toInt(), 0, 32))
+				: style::ConvertScale(16);
+			const auto radius = node.contains(u"radius"_q)
+				? ScaledRadius(std::clamp(node.value(u"radius"_q).toInt(), 0, 24))
+				: -1;
+			const auto bordered = node.value(u"bordered"_q).toBool(false);
+			auto card = object_ptr<ContentFrame>(
+				parent,
+				std::move(column),
+				padding,
+				0,
+				true,
+				radius,
+				bordered);
 			card->setBackground(ReadColor(node.value(u"background"_q)));
 			result = std::move(card);
 		} else {
@@ -1359,6 +1600,11 @@ object_ptr<Ui::RpWidget> PluginUiTree::build(
 			QPainter(raw).fillRect(rect, st::shadowFg);
 		}, raw->lifetime());
 		result = std::move(line);
+	} else if (type == u"dot"_q) {
+		auto dot = object_ptr<StatusDot>(parent, node.value(u"size"_q).toInt(7));
+		dot->setTone(node.value(u"tone"_q).toString(u"positive"_q));
+		dot->setColor(ReadColor(node.value(u"color"_q)));
+		result = std::move(dot);
 	} else if (type == u"row"_q) {
 		const auto align = node.value(u"align"_q).toString(u"center"_q);
 		auto row = object_ptr<Row>(
@@ -1384,78 +1630,77 @@ object_ptr<Ui::RpWidget> PluginUiTree::build(
 			if (child.contains(u"stretch"_q)) {
 				size.stretch = std::clamp(child.value(u"stretch"_q).toInt(), 0, 100);
 			}
-			row->add(build(row.data(), child, event, depth + 1), size,
+			row->add(build(row.data(), child, event, depth + 1, allowWebView), size,
 				child.value(u"visible"_q).toBool(true));
 		}
 		result = std::move(row);
 	} else if (type == u"text"_q) {
 		const auto align = node.value(u"align"_q).toString(u"left"_q);
 		const auto bold = node.value(u"bold"_q).toBool();
+		const auto mono = node.value(u"mono"_q).toBool();
+		const auto size = node.value(u"size"_q).toString(u"body"_q);
 		auto label = object_ptr<PaletteLabel>(parent, text, LabelStyle(
 			(align == u"center"_q) ? style::al_top
 				: (align == u"right"_q) ? style::al_topright
 				: (align == u"left"_q) ? style::al_topleft
-				: throw std::runtime_error("Text align must be left, center or right."), bold));
+				: throw std::runtime_error("Text align must be left, center or right."),
+			size, bold, mono));
 		label->setTone(node.value(u"tone"_q).toString());
 		label->setColor(ReadColor(node.value(u"color"_q)));
+		if (node.value(u"selectable"_q).toBool()) {
+			label->setSelectable(true);
+		}
 		result = std::move(label);
 	} else if (type == u"button"_q) {
 		const auto variant = node.value(u"variant"_q).toString(u"primary"_q);
-		const auto useOvygramPalette = node.value(u"palette"_q).toString() == u"ovygram"_q;
-		if (variant == u"search_clear"_q) {
-			auto button = object_ptr<PaletteSearchClear>(parent);
-			button->setAccessibleName(text);
+		const auto value = std::make_shared<rpl::variable<QString>>(text);
+		_texts[id] = value;
+		if (variant == u"choice"_q) {
+			auto button = object_ptr<ChoiceButton>(parent, value->value());
+			button->setDetail(node.value(u"detail"_q).toString());
+			button->setSelected(node.value(u"selected"_q).toBool());
 			button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
 			result = std::move(button);
-		} else if (IconStyle(variant)) {
-			auto button = object_ptr<PaletteIconButton>(parent, variant, useOvygramPalette);
-			button->setAccessibleName(text);
+		} else if (variant == u"action_row"_q) {
+			auto button = object_ptr<ActionRowButton>(parent, value->value());
+			button->setDetail(node.value(u"detail"_q).toString());
+			button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
+			result = std::move(button);
+		} else if (variant == u"link"_q) {
+			auto button = object_ptr<PaletteSettingsButton>(
+				parent, value->value(), st::settingsPluginPlainRow, variant);
+			const auto raw = button.data();
+			const auto icon = Ui::CreateChild<Ui::RpWidget>(raw);
+			const auto size = st::settingsPluginSdkLinkArrowSize;
+			icon->resize(size, size);
+			icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+			icon->paintRequest() | rpl::on_next([=](QRect) {
+				auto p = QPainter(icon);
+				p.setRenderHint(QPainter::Antialiasing);
+				auto pen = QPen(st::settingsPluginLabelAccent->c, style::ConvertScale(2));
+				pen.setCapStyle(Qt::RoundCap);
+				p.setPen(pen);
+				const auto from = style::RightToLeft() ? .65 : .35;
+				const auto to = 1. - from;
+				p.drawLine(QPointF(size * from, size * .22), QPointF(size * to, size * .50));
+				p.drawLine(QPointF(size * to, size * .50), QPointF(size * from, size * .78));
+			}, icon->lifetime());
+			raw->sizeValue() | rpl::on_next([=](QSize outer) {
+				const auto inset = st::settingsPluginSdkLinkArrowInset;
+				icon->moveToRight(inset, (outer.height() - size) / 2);
+				icon->setVisible(outer.width() >= inset + size);
+			}, icon->lifetime());
+			button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
+			result = std::move(button);
+		} else if (variant == u"settings_row"_q) {
+			auto button = object_ptr<PaletteSettingsButton>(
+				parent, value->value(), st::settingsPluginPlainRow, variant);
 			button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
 			result = std::move(button);
 		} else {
-			const auto value = std::make_shared<rpl::variable<QString>>(text);
-			_texts[id] = value;
-			if (variant == u"choice"_q) {
-				auto button = object_ptr<ChoiceButton>(parent, value->value());
-				button->setDetail(node.value(u"detail"_q).toString());
-				button->setSelected(node.value(u"selected"_q).toBool());
-				button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
-				result = std::move(button);
-			} else if (variant == u"link"_q) {
-				auto button = object_ptr<PaletteSettingsButton>(parent, value->value(), *RowStyle(variant), variant);
-				const auto raw = button.data();
-				const auto icon = Ui::CreateChild<Ui::RpWidget>(raw);
-				const auto size = st::settingsPluginSdkLinkArrowSize;
-				icon->resize(size, size);
-				icon->setAttribute(Qt::WA_TransparentForMouseEvents);
-				icon->paintRequest() | rpl::on_next([=](QRect) {
-					auto p = QPainter(icon);
-					p.setRenderHint(QPainter::Antialiasing);
-					auto pen = QPen(st::settingsPluginLabelAccent->c, style::ConvertScale(2));
-					pen.setCapStyle(Qt::RoundCap);
-					p.setPen(pen);
-					const auto from = style::RightToLeft() ? .65 : .35;
-					const auto to = 1. - from;
-					p.drawLine(QPointF(size * from, size * .22), QPointF(size * to, size * .50));
-					p.drawLine(QPointF(size * to, size * .50), QPointF(size * from, size * .78));
-				}, icon->lifetime());
-				raw->sizeValue() | rpl::on_next([=](QSize outer) {
-					const auto inset = st::settingsPluginSdkLinkArrowInset;
-					icon->moveToRight(inset, (outer.height() - size) / 2);
-					icon->setVisible(outer.width() >= inset + size);
-				}, icon->lifetime());
-				button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
-				result = std::move(button);
-			} else if (const auto rowStyle = RowStyle(variant)) {
-				const auto fit = node.value(u"width"_q).toString() == u"fit"_q;
-				auto button = object_ptr<PaletteSettingsButton>(parent, value->value(), *rowStyle, variant, fit);
-				button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
-				result = std::move(button);
-			} else {
-				auto button = object_ptr<PaletteRoundButton>(parent, value->value(), variant, useOvygramPalette);
-				button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
-				result = std::move(button);
-			}
+			auto button = object_ptr<PaletteRoundButton>(parent, value->value(), variant);
+			button->setClickedCallback([=] { sender(u"click"_q, QJsonValue()); });
+			result = std::move(button);
 		}
 		auto &button = dynamic_cast<ColorableButton&>(*result.data());
 		button.setColors(ReadButtonOverrides(node.value(u"colors"_q)));
@@ -1487,14 +1732,40 @@ object_ptr<Ui::RpWidget> PluginUiTree::build(
 		}, raw->lifetime());
 		result = std::move(field);
 	} else if (type == u"switch"_q) {
-		auto box = object_ptr<Ui::Checkbox>(
-			parent,
-			text,
-			node.value(u"value"_q).toBool());
-		box->checkedChanges() | rpl::on_next([=](bool checked) {
-			sender(u"toggle"_q, checked);
-		}, box->lifetime());
-		result = std::move(box);
+		const auto style = node.value(u"style"_q).toString(u"checkbox"_q);
+		const auto checked = node.value(u"value"_q).toBool();
+		if (style == u"toggle"_q) {
+			if (text.isEmpty()) {
+				auto box = object_ptr<Ui::Checkbox>(
+					parent,
+					QString(),
+					st::defaultCheckbox,
+					std::make_unique<Ui::ToggleView>(
+						st::settingsPluginSwitch,
+						checked));
+				box->checkedChanges() | rpl::on_next([=](bool value) {
+					sender(u"toggle"_q, value);
+				}, box->lifetime());
+				result = std::move(box);
+			} else {
+				const auto value = std::make_shared<rpl::variable<QString>>(text);
+				_texts[id] = value;
+				auto row = object_ptr<PluginToggleRow>(
+					parent,
+					value->value(),
+					checked,
+					[=](bool state) { sender(u"toggle"_q, state); });
+				result = std::move(row);
+			}
+		} else if (style == u"checkbox"_q) {
+			auto box = object_ptr<Ui::Checkbox>(parent, text, checked);
+			box->checkedChanges() | rpl::on_next([=](bool value) {
+				sender(u"toggle"_q, value);
+			}, box->lifetime());
+			result = std::move(box);
+		} else {
+			throw std::runtime_error("Switch style must be checkbox or toggle.");
+		}
 	} else if (type == u"canvas"_q) {
 		auto canvas = object_ptr<Canvas>(
 			parent,
@@ -1502,6 +1773,16 @@ object_ptr<Ui::RpWidget> PluginUiTree::build(
 			[=](int x, int y) { sender(u"click"_q, QJsonArray{ x, y }); });
 		canvas->setCommands(node.value(u"commands"_q).toArray());
 		result = std::move(canvas);
+	} else if (type == u"webview"_q) {
+		if (!allowWebView) {
+			throw std::runtime_error("WebView is only supported in Section and Window.");
+		}
+		auto webview = object_ptr<PluginWebView>(
+			parent,
+			node.value(u"html"_q).toString(),
+			style::ConvertScale(std::clamp(node.value(u"height"_q).toInt(320), 60, kMaximumCanvasHeight)),
+			[=](QJsonValue payload) { sender(u"message"_q, std::move(payload)); });
+		result = std::move(webview);
 	} else if (type == u"image"_q) {
 		constexpr auto kMaximumImageBytes = 16 * 1024 * 1024;
 		const auto encoded = node.value(u"data"_q).toString();
@@ -1557,10 +1838,9 @@ void PluginUiTree::update(
 			*value->second = text;
 			if (const auto button = dynamic_cast<PaletteSettingsButton*>(widget)) {
 				button->refreshNaturalWidth();
+			} else if (const auto toggleRow = dynamic_cast<PluginToggleRow*>(widget)) {
+				toggleRow->refreshNaturalWidth();
 			}
-		} else if (dynamic_cast<PaletteIconButton*>(widget)
-				|| dynamic_cast<PaletteSearchClear*>(widget)) {
-			widget->setAccessibleName(text);
 		}
 	}
 	if (props.contains(u"enabled"_q)) widget->setEnabled(props.value(u"enabled"_q).toBool());
@@ -1569,9 +1849,16 @@ void PluginUiTree::update(
 		if (props.contains(u"detail"_q)) button->setDetail(props.value(u"detail"_q).toString());
 		if (props.contains(u"selected"_q)) button->setSelected(props.value(u"selected"_q).toBool());
 	}
+	if (const auto button = dynamic_cast<ActionRowButton*>(widget)) {
+		if (props.contains(u"detail"_q)) button->setDetail(props.value(u"detail"_q).toString());
+	}
 	if (const auto label = dynamic_cast<PaletteLabel*>(widget)) {
 		if (props.contains(u"tone"_q)) label->setTone(props.value(u"tone"_q).toString());
 		if (props.contains(u"color"_q)) label->setColor(ReadColor(props.value(u"color"_q)));
+	}
+	if (const auto dot = dynamic_cast<StatusDot*>(widget)) {
+		if (props.contains(u"tone"_q)) dot->setTone(props.value(u"tone"_q).toString());
+		if (props.contains(u"color"_q)) dot->setColor(ReadColor(props.value(u"color"_q)));
 	}
 	if (const auto button = dynamic_cast<ColorableButton*>(widget)) {
 		if (props.contains(u"colors"_q)) {
@@ -1581,9 +1868,12 @@ void PluginUiTree::update(
 			button->setRadius(ReadButtonRadius(props.value(u"radius"_q)));
 		}
 	}
-	if (props.contains(u"background"_q)) {
-		if (const auto card = dynamic_cast<ContentFrame*>(widget)) {
+	if (const auto card = dynamic_cast<ContentFrame*>(widget)) {
+		if (props.contains(u"background"_q)) {
 			card->setBackground(ReadColor(props.value(u"background"_q)));
+		}
+		if (props.contains(u"bordered"_q)) {
+			card->setBordered(props.value(u"bordered"_q).toBool());
 		}
 	}
 	if (props.contains(u"value"_q)) {
@@ -1598,10 +1888,21 @@ void PluginUiTree::update(
 				props.value(u"value"_q).toBool(),
 				Ui::Checkbox::NotifyAboutChange::DontNotify);
 		}
+		if (const auto toggleRow = dynamic_cast<PluginToggleRow*>(widget)) {
+			toggleRow->setPluginValue(props.value(u"value"_q).toBool());
+		}
 	}
 	if (props.contains(u"commands"_q)) {
 		if (const auto canvas = dynamic_cast<Canvas*>(widget)) {
 			canvas->setCommands(props.value(u"commands"_q).toArray());
+		}
+	}
+	if (const auto webview = dynamic_cast<PluginWebView*>(widget)) {
+		if (props.contains(u"html"_q)) {
+			webview->setHtml(props.value(u"html"_q).toString());
+		}
+		if (props.contains(u"message"_q)) {
+			webview->postMessage(props.value(u"message"_q));
 		}
 	}
 	// An overlay's parent is the Telegram widget it covers: not ours to lay
@@ -1618,7 +1919,9 @@ void PluginUiTree::update(
 	}
 	if (const auto rp = dynamic_cast<Ui::RpWidget*>(parent);
 			rp && !dynamic_cast<Ui::BoxLayerWidget*>(rp)
-			&& (props.contains(u"text"_q) || props.contains(u"visible"_q))) {
+			&& (props.contains(u"text"_q)
+				|| props.contains(u"detail"_q)
+				|| props.contains(u"visible"_q))) {
 		// resizeToWidth expects the content width and adds the margins itself.
 		rp->resizeToWidth(std::max(rp->widthNoMargins(), 0));
 	}

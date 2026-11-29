@@ -112,7 +112,7 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual(clicks, [])
 
     def test_local_colors_are_validated_and_can_be_reset(self):
-        button = ui.Button("x", palette="ovygram", colors={"text": "#a1b2c3"})
+        button = ui.Button("x", colors={"text": "#a1b2c3"})
         label = ui.Text("y", tone="accent", color="#a0b1c2")
         dialog = self.as_plugin(self.a, lambda: ui.show_dialog(ui.Row(button, label)))
         tree = self.commands_list()[-1]["tree"]["children"]
@@ -129,8 +129,38 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual(changes[0]["props"], {"colors": {}})
         self.assertEqual(changes[1]["props"], {"color": None})
 
+    def test_button_variants_are_clean_native_set(self):
+        expected_variants = (
+            "primary", "tonal", "tonal_accent",
+            "text", "text_muted", "text_danger", "danger",
+            "action_row", "link", "choice", "chip", "code", "settings_row",
+        )
+        for variant in expected_variants:
+            with self.subTest(variant=variant):
+                button = ui.Button("x", variant=variant, detail="Action")
+                self.assertEqual(button.props["variant"], variant)
+                if variant in ("choice", "action_row"):
+                    self.assertEqual(button.props["detail"], "Action")
+                else:
+                    self.assertNotIn("detail", button.props)
+        removed_variants = (
+            "secondary", "subtle", "install", "install_secondary",
+            "proxy_selector", "proxy_reset", "dialog", "dialog_danger",
+            "native_primary", "cancel", "save_settings", "settings_link",
+            "file_details", "card_title", "card_action", "card_danger",
+            "menu_action", "menu_danger", "popup_item", "trash", "close",
+            "back", "search_clear",
+        )
+        for variant in removed_variants:
+            with self.subTest(removed=variant):
+                with self.assertRaises(ValueError):
+                    ui.Button("x", variant=variant)
+        self.assertFalse(hasattr(ui, "get_style_palette"))
+        with self.assertRaises(TypeError):
+            ui.Button("x", palette="ovygram")
+
     def test_button_radii_and_state_colors_can_be_overridden_and_reset(self):
-        for variant in ("subtle", "settings_link", "choice", "trash", "search_clear"):
+        for variant in ("tonal", "tonal_accent", "text", "text_muted", "text_danger", "action_row", "choice"):
             with self.subTest(variant=variant):
                 button = ui.Button("x", variant=variant, radius=0, colors={"hover_background": "#1a2b3c"})
                 dialog = self.as_plugin(self.a, lambda: ui.show_dialog(button))
@@ -145,50 +175,101 @@ class DesktopUiTests(unittest.TestCase):
                 self.assertEqual([command["props"] for command in self.commands_list()],
                                  [{"radius": 18}, {"radius": None}])
 
-    def test_palette_sample_slider_recolors_and_exports(self):
-        identity = self.manager.install(str(ROOT / "tools/ovygram/examples/palette_lab.ovyplugin"))
-        self.manager.enable(identity)
-        plugin, owner = self.manager.loaded[identity][:2]
-        self.commands_list()
-        example = type(plugin).open.__globals__
-        palette = {
-            "theme": "dark", "background": "#171F28",
-            "buttons": {key: {"radius": 8, "colors": {"text": "#6493BD"}} for key in example["BUTTONS"]},
-            "labels": dict.fromkeys(example["LABELS"], "#6493BD"),
-        }
-        opened = self.runtime.schedule(owner, plugin.open())
-        request = self.commands.get(timeout=5)
-        self.assertEqual(request["method"], "appearance.palette")
-        self.runtime.complete({"id": request["id"], "result": palette})
-        opened.result(timeout=5)
-        editor = plugin.editor
-        self.commands_list()
+    def test_native_toggle_text_typography_card_dot_and_container_enabled(self):
+        toggled = []
+        toggle_row = ui.Toggle("Auto-start", value=True, on_toggle=toggled.append)
+        compact_toggle = ui.Toggle(value=False, width="fit")
+        switch_toggle = ui.Switch("Switch", value=True, style="toggle")
+        checkbox = ui.Switch("Check", value=False)
+        title = ui.Text("MCP Server", size="title", bold=True, selectable=True)
+        code = ui.Text("http://127.0.0.1:8765", size="caption", mono=True, tone="muted", selectable=True)
+        dot = ui.Dot(tone="warning", size=8)
+        card = ui.Card(
+            ui.Row(dot, title, compact_toggle, enabled=False),
+            code,
+            toggle_row,
+            switch_toggle,
+            checkbox,
+            padding=14,
+            radius=10,
+            bordered=True,
+            enabled=True,
+        )
+        dialog = self.as_plugin(self.a, lambda: ui.show_dialog(card))
+        tree = self.commands_list()[-1]["tree"]
+        self.assertEqual(tree["type"], "card")
+        self.assertEqual(tree["padding"], 14)
+        self.assertEqual(tree["radius"], 10)
+        self.assertTrue(tree["bordered"])
+        self.assertTrue(tree["enabled"])
+        row_json = tree["children"][0]
+        self.assertFalse(row_json["enabled"])
+        self.assertEqual(row_json["children"][0]["type"], "dot")
+        self.assertEqual(row_json["children"][0]["tone"], "warning")
+        self.assertEqual(row_json["children"][0]["size"], 8)
+        self.assertEqual(row_json["children"][1]["size"], "title")
+        self.assertTrue(row_json["children"][1]["selectable"])
+        self.assertEqual(row_json["children"][2]["type"], "switch")
+        self.assertEqual(row_json["children"][2]["style"], "toggle")
+        self.assertEqual(row_json["children"][2]["width"], "fit")
+        self.assertEqual(tree["children"][1]["size"], "caption")
+        self.assertTrue(tree["children"][1]["mono"])
+        self.assertEqual(tree["children"][2]["style"], "toggle")
+        self.assertEqual(tree["children"][3]["style"], "toggle")
+        self.assertNotIn("style", tree["children"][4])
 
-        self.event(installation_id=identity, object_id=editor.dialog.id,
-                   node_id=editor.sliders[0].id, type="slide", value=16)
-        self.assertEqual(editor.sliders[0].props["value"], 16)
-        self.assertEqual(editor.samples["subtle"].props["colors"]["text"], "#1093BD")
-        self.event(installation_id=identity, object_id=editor.dialog.id,
-                   node_id=editor.radius_slider.id, type="slide", value=13)
-        self.assertEqual(editor.samples["subtle"].props["radius"], 13)
-        self.assertNotIn("radius", editor.samples["install"].props)
-        self.runtime.call(owner, editor.apply_radius_to_all)
-        self.assertEqual(editor.samples["install"].props["radius"], 13)
-        self.runtime.call(owner, editor.select_role, "selected_choice")
-        self.runtime.call(owner, editor.enter_hex, "#209060")
-        self.assertEqual(editor.samples["selected_choice"].props["colors"]["text"], "#209060")
+        self.event(installation_id=self.a, object_id=dialog.id, node_id=toggle_row.id, type="toggle", value=False)
+        self.assertEqual(toggled, [False])
+        self.assertFalse(toggle_row.props["value"])
 
-        self.event(installation_id=identity, object_id=editor.dialog.id,
-                   node_id=editor.dialog.footer_action.id, type="click")
-        commands = self.commands_list()
-        export = json.loads(next(item["text"] for item in commands if item["method"] == "ui.clipboard"))
-        self.assertEqual(export["schema"], "ovygram.palette.v2")
-        self.assertEqual(export["theme"], "dark")
-        self.assertEqual(export["buttons"]["subtle"], {"colors": {"text": "#1093BD"}, "radius": 13})
-        self.assertEqual(export["buttons"]["selected_choice"]["colors"]["text"], "#209060")
-        self.assertEqual(export["buttons"]["install"], {"radius": 13})
-        self.assertEqual(export["labels"], {})
-        self.assertFalse(any(item["method"] == "ui.palette" for item in commands))
+        dialog.update(dot, tone="positive", color="#00ff88")
+        dialog.update(card, bordered=False, enabled=False)
+        updates = [cmd["props"] for cmd in self.commands_list()]
+        self.assertEqual(updates[0], {"tone": "positive", "color": "#00FF88"})
+        self.assertEqual(updates[1], {"bordered": False, "enabled": False})
+
+        with self.assertRaises(ValueError):
+            ui.Text("x", size="huge")
+        with self.assertRaises(ValueError):
+            ui.Switch("x", style="radio")
+        with self.assertRaises(ValueError):
+            ui.Card(padding=64)
+        with self.assertRaises(ValueError):
+            ui.Dot(size=2)
+
+    def test_webview_is_restricted_to_section_and_window_and_bridges_messages(self):
+        received = []
+        web = ui.WebView("<div>Hello</div>", height=360, on_message=received.append)
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.Dialog(web))
+        with self.assertRaises(ValueError):
+            ui.WebView("x" * (2 * 1024 * 1024 + 1))
+        with self.assertRaises(ValueError):
+            ui.WebView("<p>hi</p>", height=20)
+
+        window = self.as_plugin(self.a, lambda: ui.Window(web, title="Board").show())
+        shown = self.commands_list()[-1]
+        self.assertEqual(shown["kind"], "window")
+        self.assertEqual(shown["tree"]["type"], "webview")
+        self.assertEqual(shown["tree"]["height"], 360)
+
+        # Lists and dicts arrive as a single payload argument without unpacking.
+        self.event(installation_id=self.a, object_id=window.id, node_id=web.id,
+                   type="message", value={"action": "move", "ids": [1, 2]})
+        self.event(installation_id=self.a, object_id=window.id, node_id=web.id,
+                   type="message", value=[1, 2, 3])
+        self.assertEqual(received, [{"action": "move", "ids": [1, 2]}, [1, 2, 3]])
+
+        self.as_plugin(self.a, lambda: window.post_message(web, {"theme": "dark"}))
+        self.as_plugin(self.a, lambda: window.update(web, html="<p>Updated</p>"))
+        cmds = self.commands_list()
+        self.assertEqual(cmds[0]["method"], "ui.update")
+        self.assertEqual(cmds[0]["props"], {"message": {"theme": "dark"}})
+        self.assertEqual(cmds[1]["props"], {"html": "<p>Updated</p>"})
+
+        section = self.as_plugin(self.a, lambda: ui.Section(ui.WebView("<p>ok</p>"), title="Sec").show())
+        self.assertEqual(self.commands_list()[-1]["kind"], "section")
+        self.assertFalse(section.closed)
 
     def test_closed_surface_raises_object_destroyed(self):
         closed = []

@@ -21,41 +21,44 @@ class Node:
 
 class Column(Node):
     def __init__(self, *children: Node | str, width: Width = None, stretch: int | None = None,
-                 gap: int | None = None, visible: bool | None = None) -> None: ...
+                 gap: int | None = None, visible: bool | None = None, enabled: bool | None = None) -> None: ...
 
 class Card(Column):
     def __init__(self, *children: Node | str, width: Width = None, stretch: int | None = None,
-                 gap: int | None = None, visible: bool | None = None, background: str | None = None) -> None: ...
+                 gap: int | None = None, visible: bool | None = None, enabled: bool | None = None,
+                 background: str | None = None, padding: int | None = None,
+                 radius: int | None = None, bordered: bool = False) -> None: ...
 
 class Progress(Node):
     def __init__(self, value: float = 0.0) -> None: ...
 
 class Divider(Node): ...
 
+class Dot(Node):
+    def __init__(self, tone: Literal["normal", "muted", "accent", "positive", "attention", "warning"] = "positive",
+                 size: int = 7, color: str | None = None, width: Width = None, stretch: int | None = None) -> None: ...
+
 class Row(Node):
     def __init__(self, *children: Node | str, align: Literal["top", "center", "bottom"] = "center",
-                 spacing: int = 8, width: Width = None, stretch: int | None = None, wrap: bool = False) -> None: ...
+                 spacing: int = 8, width: Width = None, stretch: int | None = None, wrap: bool = False,
+                 visible: bool | None = None, enabled: bool | None = None) -> None: ...
 
 class Text(Node):
     def __init__(self, text: Any, align: Literal["left", "center", "right"] = "left",
                  width: Width = None, stretch: int | None = None, *,
                  tone: Literal["normal", "muted", "accent", "positive", "attention"] = "normal",
-                 bold: bool = False, color: str | None = None) -> None: ...
+                 bold: bool = False, color: str | None = None,
+                 size: Literal["caption", "body", "subtitle", "title"] = "body",
+                 mono: bool = False, selectable: bool = False) -> None: ...
 
 class Button(Node):
     def __init__(self, text: Any, on_click: Callable[[], Any] | None = None,
                  width: Width = None, stretch: int | None = None, *, enabled: bool = True,
-                 tooltip: str = "", variant: Literal["primary", "secondary", "danger", "trash", "chip", "code", "link",
-                     "choice", "install", "subtle", "install_secondary", "proxy_selector", "proxy_reset",
-                     "dialog", "dialog_danger", "native_primary", "cancel",
-                     "settings_row", "save_settings", "settings_link", "file_details", "card_title", "card_action",
-                     "card_danger", "menu_action", "menu_danger", "popup_item", "close", "back", "search_clear"]
-                     = "primary",
+                 tooltip: str = "",
+                 variant: Literal["primary", "tonal", "tonal_accent", "text", "text_muted", "text_danger",
+                     "danger", "action_row", "link", "choice", "chip", "code", "settings_row"] = "primary",
                  visible: bool | None = None, detail: str = "", selected: bool = False,
-                 palette: Literal["theme", "ovygram"] = "theme",
                  colors: dict[str, str] | None = None, radius: int | None = None) -> None: ...
-
-async def get_style_palette() -> dict[str, Any]: ...
 
 class Input(Node):
     def __init__(self, text: str = "", placeholder: str = "", on_change: Callable[[str], Any] | None = None,
@@ -63,6 +66,11 @@ class Input(Node):
 
 class Switch(Node):
     def __init__(self, text: Any, value: bool = False, on_toggle: Callable[[bool], Any] | None = None,
+                 width: Width = None, stretch: int | None = None, *,
+                 style: Literal["checkbox", "toggle"] = "checkbox") -> None: ...
+
+class Toggle(Switch):
+    def __init__(self, text: Any = "", value: bool = False, on_toggle: Callable[[bool], Any] | None = None,
                  width: Width = None, stretch: int | None = None) -> None: ...
 
 class Slider(Node):
@@ -79,6 +87,11 @@ class Spacer(Node):
 class Canvas(Node):
     def __init__(self, height: int, commands: Iterable[Command] = (),
                  on_click: Callable[[int, int], Any] | None = None,
+                 width: Width = None, stretch: int | None = None) -> None: ...
+
+class WebView(Node):
+    def __init__(self, html: str = "", height: int = 320,
+                 on_message: Callable[[Any], Any] | None = None,
                  width: Width = None, stretch: int | None = None) -> None: ...
 
 def fill_rect(x: float, y: float, width: float, height: float, color: str, radius: float = 0) -> Command: ...
@@ -98,6 +111,7 @@ class Surface:
     def show(self) -> Self: ...
     def update(self, node: Node, **props: Any) -> None: ...
     def draw(self, canvas: Canvas, commands: Iterable[Command]) -> None: ...
+    def post_message(self, webview: WebView, payload: Any) -> None: ...
     def close(self) -> None: ...
 
 class Dialog(Surface):

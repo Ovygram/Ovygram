@@ -78,7 +78,7 @@ class SectionPlugin(BasePlugin):
                 ui.Row(
                     ui.Button(self.tr("click"), on_click=self.on_click, width="fit"),
                     ui.Button(self.tr("close"), on_click=lambda: self.section.close(),
-                              variant="secondary", width="fit"),
+                              variant="tonal", width="fit"),
                     ui.Spacer(0, stretch=1),
                 ),
                 gap=8,
