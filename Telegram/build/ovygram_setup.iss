@@ -35,8 +35,8 @@ Type: files; Name: "{app}\tupdates\ovygram_download.part"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Icons]
-Name: "{group}\Ovygram"; Filename: "{app}\Ovygram.exe"; WorkingDir: "{app}"
-Name: "{userdesktop}\Ovygram"; Filename: "{app}\Ovygram.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Ovygram"; Filename: "{app}\Ovygram.exe"; WorkingDir: "{app}"; AppUserModelID: "Ovygram.Ovygram"
+Name: "{userdesktop}\Ovygram"; Filename: "{app}\Ovygram.exe"; WorkingDir: "{app}"; AppUserModelID: "Ovygram.Ovygram"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Ovygram.exe"; Description: "{cm:LaunchProgram,Ovygram}"; Flags: nowait postinstall skipifsilent
