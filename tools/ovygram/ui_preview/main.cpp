@@ -6,6 +6,7 @@
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install_view.h"
 #include "ovygram/plugin_list_view.h"
+#include "ovygram/plugin_main_menu.h"
 #include "ovygram/plugin_management_view.h"
 #include "ovygram/plugin_ui_tree.h"
 #include "ovygram/plugin_proxy_view.h"
@@ -26,6 +27,7 @@
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/separate_panel.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
 
 #include <QtCore/QCommandLineParser>
@@ -349,6 +351,14 @@ void Click(QWidget *root, const QString &name) {
 	QApplication::processEvents();
 }
 
+QString PluginSubscriptionsName() {
+	return Ovygram::Tr(u"VLESS · Subscriptions", u"VLESS · Подписки");
+}
+
+QString PluginMcpName() {
+	return Ovygram::Tr(u"Ovygram MCP Server", u"MCP-сервер Ovygram");
+}
+
 class Preview final : public Ui::RpWidget {
 public:
 	Preview(QString scenario, QString output, QString action, bool check)
@@ -381,6 +391,9 @@ public:
 			const QString &python, const QString &dependencies) {
 		if (!plugin.isEmpty()) {
 			startPlugin(plugin, menu, setting, python, dependencies);
+		} else if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
+			showPluginMainMenu();
+			finishSoon();
 		} else if (_scenario == u"proxies"_q) {
 			showProxies();
 			finishSoon();
@@ -417,6 +430,7 @@ protected:
 	void resizeEvent(QResizeEvent *) override { _layers.setGeometry(rect()); }
 
 private:
+	void showPluginMainMenu();
 	void showPluginList();
 	void buildPluginList();
 	void showListNotice(QString title, QString body);
@@ -639,6 +653,7 @@ private:
 	QJsonArray _fields;
 	QString _installChoice;
 	QString _removalChoice;
+	QString _pluginMainMenuAction;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	bool _telemetryEnabled = true;
 	QProcess _process;
@@ -648,6 +663,52 @@ private:
 	bool _finishQueued = false;
 	bool _exiting = false;
 };
+
+void Preview::showPluginMainMenu() {
+	const auto panel = Ui::CreateChild<Ui::RpWidget>(this);
+	panel->paintOn([=](QPainter &p) { p.fillRect(panel->rect(), st::mainMenuBg); });
+	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(panel, st::defaultSolidScroll);
+	const auto menu = scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(scroll)).data();
+	const auto addSampleRow = [&](QString text, const style::icon &icon) {
+		const auto button = menu->add(object_ptr<Ui::SettingsButton>(
+			menu, rpl::single(std::move(text)), st::pluginMainMenuGroup));
+		const auto image = Ui::CreateChild<Ui::RpWidget>(button);
+		image->setAttribute(Qt::WA_TransparentForMouseEvents);
+		image->resize(icon.size());
+		image->paintOn([icon = &icon](QPainter &p) { icon->paint(p, 0, 0, icon->width()); });
+		button->sizeValue() | rpl::on_next([=](QSize size) {
+			image->moveToLeft(st::pluginMainMenuGroup.iconLeft, (size.height() - image->height()) / 2);
+		}, image->lifetime());
+	};
+	addSampleRow(Ovygram::Tr(u"Saved Messages", u"Избранное"), st::menuIconSavedMessages);
+	addSampleRow(Ovygram::Tr(u"Settings", u"Настройки"), st::menuIconSettings);
+	addSampleRow(Ovygram::Tr(u"Night Mode", u"Ночной режим"), st::menuIconNightMode);
+
+	auto actions = std::vector<Ovygram::PluginMainMenuAction>{
+		{ PluginSubscriptionsName(), [=, this] { _pluginMainMenuAction = PluginSubscriptionsName(); } },
+		{ PluginMcpName(), [=, this] { _pluginMainMenuAction = PluginMcpName(); } },
+	};
+	if (_scenario == u"plugin-main-menu-long"_q) {
+		for (auto i = 1; i <= 12; ++i) {
+			actions.push_back({
+				Ovygram::Tr(u"Example plugin action %1", u"Пример пункта меню плагина %1").arg(i),
+				[] {},
+			});
+		}
+	}
+	Ovygram::AddPluginMainMenuGroup(menu, std::move(actions));
+	const auto width = style::ConvertScale(274);
+	const auto inset = style::ConvertScale(8);
+	rpl::combine(sizeValue(), menu->heightValue()) | rpl::on_next([=](QSize available, int content) {
+		const auto height = std::min(available.height(), content + 2 * inset);
+		panel->setGeometry((available.width() - width) / 2, 0, width, height);
+		scroll->setGeometry(0, inset, width, std::max(height - 2 * inset, 1));
+	}, panel->lifetime());
+	menu->resizeToWidth(width);
+	scroll->show();
+	panel->show();
+	_captureWindow = panel;
+}
 
 void Preview::showListNotice(QString title, QString body) {
 	_layers.showBox(Box([=](not_null<Ui::GenericBox*> box) {
@@ -944,7 +1005,37 @@ void Preview::finishSoon() {
 }
 
 void Preview::verify() {
-	if (_scenario == u"diagnostics"_q) {
+	if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
+		auto empty = Ui::VerticalLayout(this);
+		Ovygram::AddPluginMainMenuGroup(&empty, {});
+		Check(empty.count() == 0, "An empty plugin menu should be omitted.");
+
+		const auto title = Ovygram::Tr(u"Plugins", u"Плагины");
+		const auto first = PluginSubscriptionsName();
+		const auto second = PluginMcpName();
+		const auto header = dynamic_cast<Ui::SettingsButton*>(ByName(this, title));
+		Check(header && !ByName(this, first) && !ByName(this, second), "Menu should start collapsed.");
+		Click(this, title);
+		QTest::qWait(st::slideWrapDuration + 30);
+		const auto firstButton = ByName(this, first);
+		const auto secondButton = ByName(this, second);
+		Check(firstButton && secondButton && firstButton->y() < secondButton->y(),
+			"Plugin actions should appear in registration order.");
+		Check(_pluginMainMenuAction.isEmpty(), "Expanding the group should not run a plugin action.");
+		if (_scenario == u"plugin-main-menu-long"_q) {
+			Check(Scrolls(this), "A long plugin menu should scroll.");
+		}
+		Click(this, first);
+		Check(_pluginMainMenuAction == first, "The first plugin action should run.");
+		Click(this, second);
+		Check(_pluginMainMenuAction == second, "The second plugin action should run.");
+		header->setSynteticOver(true);
+		QTest::keyClick(header, Qt::Key_Space);
+		QTest::qWait(st::slideWrapDuration + 30);
+		Check(!ByName(this, first) && !ByName(this, second) && !Scrolls(this)
+			&& _pluginMainMenuAction == second,
+			"Keyboard collapse should hide the rows and restore the sidebar size.");
+	} else if (_scenario == u"diagnostics"_q) {
 		const auto toggle = Ovygram::Tr(u"Send usage statistics and diagnostics", u"Отправлять статистику и диагностику");
 		Click(this, toggle);
 		Check(!_telemetryEnabled, "Diagnostics toggle did not disable telemetry.");
@@ -1136,7 +1227,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -1159,7 +1250,7 @@ int main(int argc, char **argv) {
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
-			u"diagnostics"_q }.contains(scenario), "Unknown preview scenario.");
+			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),
 			"Use --plugin with --menu or --setting.");

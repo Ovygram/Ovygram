@@ -8,15 +8,12 @@
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "ovygram/plugin_install.h"
-#include "settings/settings_common.h"
-#include "ui/widgets/buttons.h"
+#include "ovygram/plugin_main_menu.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/wrap/vertical_layout.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_menu_icons.h"
-#include "styles/style_window.h"
 
 #include <QtCore/QJsonArray>
 
@@ -130,22 +127,20 @@ void FillMainMenu(
 		not_null<Ui::VerticalLayout*> menu,
 		not_null<Window::SessionController*> controller) {
 	const auto weak = base::make_weak(controller);
+	auto actions = std::vector<PluginMainMenuAction>();
 	for (const auto &[id, item] : ItemsFor(Location::Main, nullptr)) {
-		const auto ruleId = id;
-		Settings::AddButtonWithIcon(
-			menu,
-			rpl::single(item.text),
-			st::mainMenuButton,
-			{ &st::menuIconCustomize }
-		)->setClickedCallback([=] {
-			if (const auto strong = weak.get()) {
-				const auto session = &strong->session();
-				// Closes the side menu, as Telegram's own items do.
-				strong->window().hideSettingsAndLayer();
-				Clicked(ruleId, session, nullptr, nullptr);
-			}
+		actions.push_back({
+			.text = item.text,
+			.activate = [weak, ruleId = id] {
+				if (const auto strong = weak.get()) {
+					const auto session = &strong->session();
+					strong->window().hideSettingsAndLayer();
+					Clicked(ruleId, session, nullptr, nullptr);
+				}
+			},
 		});
 	}
+	AddPluginMainMenuGroup(menu, std::move(actions));
 }
 
 void FillPeerMenu(Location location, PeerData *peer, const Ui::Menu::MenuCallback &addAction) {

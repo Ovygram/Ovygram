@@ -96,6 +96,16 @@ settingsPluginShareIcon: icon {{ "menu/forward", menuIconFg }};
 settingsPluginRemoveIcon: icon {{ "menu/delete", attentionButtonFg }};
 settingsPluginSettingsIcon: icon {{ "menu/settings", menuIconFg }};
 settingsPluginLinkArrow: icon {{ "settings/premium/arrow", menuIconFg }};
+
+pluginMainMenuGroup: SettingsButton(defaultSettingsButton) {
+	style: semiboldTextStyle;
+	padding: margins(61px, 11px, 42px, 9px);
+	iconLeft: 21px;
+}
+pluginMainMenuItem: SettingsButton(defaultSettingsButton) {
+	padding: margins(61px, 8px, 20px, 8px);
+}
+pluginMainMenuArrowInset: 27px;
 settingsPluginLinkMargin: margins(16px, 0px, 16px, 6px);
 settingsPluginLinkTextSkip: 2px;
 settingsPluginLinkRow: SettingsButton(settingsPluginMenuRow) {
