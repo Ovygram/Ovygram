@@ -18,6 +18,9 @@ from ovygram_runtime import Manager
 ACCOUNT = {"id": "1", "user_id": 1, "name": "Тестовый аккаунт", "active": True, "test_mode": True}
 SAMPLE_REPLIES = {"accounts": [ACCOUNT], "current_chat": None, "compose.get_text": "",
                   "compose.get_state": None, "ui.get_widgets": []}
+MESSAGE_MENU_CONTEXT = {"account_id": "1", "window": "1", "topic_id": 7,
+                        "message": {"account_id": "1", "chat_id": "777", "id": "9",
+                                    "text": "Sample message", "date": 0, "outgoing": False}}
 
 
 def send(message):
@@ -35,7 +38,7 @@ def stage_dependencies(manager, requirements, folder):
     manager.dependencies.save()
 
 
-def run(path, selected_menu, selected_setting, dependencies, language="en"):
+def run(path, selected_menu, selected_setting, dependencies, language="en", scenario=""):
     with TemporaryDirectory(prefix="ovygram-ui-preview-") as temporary:
         manager = Manager(Path(temporary) / "profile", defer_start=True,
                           host=lambda owner: ProcessHost(owner, allow_network=False))
@@ -50,6 +53,7 @@ def run(path, selected_menu, selected_setting, dependencies, language="en"):
             manager.enable(identity)
             fields = manager.settings(identity)
             main_menu = {}
+            message_menu = {}
 
             def deliver():
                 while not commands.empty():
@@ -57,7 +61,11 @@ def run(path, selected_menu, selected_setting, dependencies, language="en"):
                     method = command.get("method")
                     if method == "ui.menu.add" and command.get("menu") == "main":
                         main_menu[command["text"]] = command["rule_id"]
+                    elif method == "ui.menu.add" and command.get("menu") == "message":
+                        if not command["kinds"] or "user" in command["kinds"]:
+                            message_menu[command["rule_id"]] = command
                     elif method == "ui.menu.remove":
+                        message_menu.pop(command["rule_id"], None)
                         for label, rule_id in list(main_menu.items()):
                             if rule_id == command["rule_id"]:
                                 del main_menu[label]
@@ -89,6 +97,9 @@ def run(path, selected_menu, selected_setting, dependencies, language="en"):
                 if action is None:
                     raise ValueError(f"Button or link '{selected_setting}' not found.")
                 manager.settings_action(identity, action)
+            elif scenario == "plugin-message-menu":
+                send({"method": "preview.message_menu", "rules": list(message_menu.values()),
+                      "context": MESSAGE_MENU_CONTEXT})
             else:
                 plugin = {**manager.describe(identity), "loaded": True}
                 send({"method": "preview.settings", "plugin": plugin, "fields": fields})

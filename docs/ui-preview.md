@@ -79,6 +79,8 @@ tools/ovygram/ui-preview --plugin tools/ovygram/examples/note_draft.ovyplugin \
 tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyplugin --screenshot /tmp/plugin-settings.png
 tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyzip --setting open_settings \
   --screenshot /tmp/plugin-window.png
+tools/ovygram/ui-preview --scenario plugin-message-menu --plugin /abs/path/plugin.ovyplugin \
+  --lang ru --screenshot /tmp/plugin-message-menu.png
 ```
 
 Без `--menu` и `--setting` открывается поверхность, которую плагин показывает
@@ -86,6 +88,9 @@ tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyzip --setting open_setting
 пункт главного меню по подписи, а `--setting` — действие `Button` или `Link`
 по ключу. Можно открыть `Section`, `Dialog` и `Window` и проверить их
 локальные обработчики. `Section` в предпросмотре показан в отдельной панели.
+`--scenario plugin-message-menu` с `--plugin` применяет правила плагина к
+меню вымышленного сообщения в личном чате. `--click` вызывает действие по
+подписи с этим сообщением в `MenuContext`.
 Для способов открытия, связанных с реальным чатом, добавьте вызов того же
 построителя из тестового пункта главного меню.
 

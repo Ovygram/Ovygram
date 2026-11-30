@@ -9,6 +9,8 @@ import re
 import uuid
 from dataclasses import dataclass
 
+from ovygram_i18n import tr
+
 from ._runtime import context
 
 
@@ -1093,9 +1095,10 @@ class MenuContext:
 
 _MENUS = ("main", "chat", "profile", "message")
 _CHAT_KINDS = ("user", "chat", "channel")
+MESSAGE_MENU_ACTIONS = ("reply", "copy_text", "copy_link", "forward", "edit", "pin")
 
 
-def add_menu_item(menu, text, callback, kinds=None):
+def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None):
     """Adds an item to a Telegram menu, after its own items.
 
     menu is "main" (the side menu), "chat" (the chat's "⋮" menu and its
@@ -1105,24 +1108,54 @@ def add_menu_item(menu, text, callback, kinds=None):
     kinds limits a "chat", "profile" or "message" item to these kinds: "user",
     "chat" (basic group), "channel" (also supergroups). The item shows from
     the next time the menu opens. Returns a rule with remove()."""
-    return _add_menu_entry(menu, text, callback, kinds, informational=False)
+    if not callable(callback):
+        raise TypeError("callback должен быть функцией.")
+    return _add_menu_entry(menu, text, callback, kinds, **_menu_anchor(menu, before, after))
 
 
-def add_menu_info(menu, text, *, kinds=None):
+def add_menu_info(menu, text, *, kinds=None, before=None, after=None):
     """Adds a read-only informational row to the message context menu."""
     if menu != "message":
-        from ovygram_i18n import tr
         raise ValueError(tr("Informational rows require a message menu.",
                             "Информационные строки доступны в меню сообщения."))
-    return _add_menu_entry(menu, text, None, kinds, informational=True)
+    return _add_menu_entry(menu, text, None, kinds, informational=True,
+                           **_menu_anchor(menu, before, after))
 
 
-def _add_menu_entry(menu, text, callback, kinds, *, informational):
+def modify_menu_item(menu, action, *, hide=False, text=None, before=None, after=None,
+                     on_click=None, kinds=None):
+    """Change a native message menu action. Applies on the next opening."""
+    if menu != "message" or action not in MESSAGE_MENU_ACTIONS:
+        raise ValueError(tr("Unknown native message menu action.",
+                            "Неизвестный штатный пункт меню сообщения."))
+    placement = _menu_anchor(menu, before, after)
+    has_changes = text is not None or on_click is not None or bool(placement)
+    if (type(hide) is not bool or placement.get("anchor") == action
+            or (on_click is not None and not callable(on_click))
+            or hide == has_changes):
+        raise ValueError(tr("Choose hiding or specify changes to the menu action.",
+                            "Выбери скрытие или укажи изменения пункта меню."))
+    return _add_menu_entry(menu, text, on_click, kinds, target=action, hide=hide,
+                           **placement)
+
+
+def _menu_anchor(menu, before, after):
+    if before is None and after is None:
+        return {}
+    anchor = before if after is None else after
+    if menu != "message" or (before is not None and after is not None) \
+            or anchor not in MESSAGE_MENU_ACTIONS:
+        raise ValueError(tr("Use one native message menu action as before or after.",
+                            "Укажи один штатный пункт меню сообщения в before или after."))
+    return {"anchor": anchor, "after": after is not None}
+
+
+def _add_menu_entry(menu, text, callback, kinds, **rule):
     _choice(menu, _MENUS, "menu")
-    if not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
+    if text is None and "target" in rule:
+        text = ""
+    elif not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
         raise ValueError("Текст пункта меню: от 1 до 64 единиц UTF-16.")
-    if not informational and not callable(callback):
-        raise TypeError("callback должен быть функцией.")
     if kinds is not None:
         if menu == "main":
             raise ValueError("kinds применим только к меню chat, profile и message.")
@@ -1130,9 +1163,9 @@ def _add_menu_entry(menu, text, callback, kinds, *, informational):
         if not kinds or any(kind not in _CHAT_KINDS for kind in kinds):
             raise ValueError("kinds: непустой список из user, chat, channel.")
 
-    if informational:
+    if callback is None:
         return WidgetRule(context(), "ui.menu.add", menu=menu, text=text.strip(),
-                          kinds=kinds or [], informational=True)
+                          kinds=kinds or [], **rule)
 
     def clicked(value):
         from .models import chat_from_native, message_from_native
@@ -1150,8 +1183,10 @@ def _add_menu_entry(menu, text, callback, kinds, *, informational):
                 for item in value.get("selected_messages", ())),
             selected_text=value.get("selected_text", "")))
 
+    if "target" in rule:
+        rule["replace"] = True
     return WidgetRule(context(), "ui.menu.add", clicked, menu=menu, text=text.strip(),
-                      kinds=kinds or [])
+                      kinds=kinds or [], **rule)
 
 
 @dataclass(frozen=True)

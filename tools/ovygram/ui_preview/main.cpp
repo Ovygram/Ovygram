@@ -437,7 +437,7 @@ protected:
 
 private:
 	void showPluginMainMenu();
-	void showPluginMessageMenu();
+	void showPluginMessageMenu(const QJsonObject &sample = {});
 	void showPluginList();
 	void buildPluginList();
 	void showListNotice(QString title, QString body);
@@ -662,7 +662,7 @@ private:
 	QString _removalChoice;
 	QString _pluginMainMenuAction;
 	base::unique_qptr<Ui::PopupMenu> _messageMenu;
-	bool _messageMenuActionRan = false;
+	QStringList _messageMenuActivations;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	bool _telemetryEnabled = true;
 	QProcess _process;
@@ -673,17 +673,61 @@ private:
 	bool _exiting = false;
 };
 
-void Preview::showPluginMessageMenu() {
+void Preview::showPluginMessageMenu(const QJsonObject &sample) {
 	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	_messageMenu->deleteOnHide(false);
-	_messageMenu->addAction(Ovygram::Tr(u"Reply", u"Ответить"), [] {}, &st::menuIconReply);
-	_messageMenu->addAction(Ovygram::Tr(u"Copy Text", u"Копировать текст"), [] {}, &st::menuIconCopy);
-	Ovygram::AddPluginPopupMenuRows(_messageMenu.get(), {
-		{ Ovygram::Tr(u"Personal note · Present", u"Личная заметка · Есть"), {} },
-		{ Ovygram::Tr(u"Copy Message ID", u"Скопировать ID сообщения"), [this] {
-			_messageMenuActionRan = true;
-		} },
-	});
+	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"reply"_q,
+		Ovygram::Tr(u"Reply", u"Ответить"), [this] {
+			_messageMenuActivations.push_back(u"native_reply"_q);
+		}, &st::menuIconReply);
+	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"copy_text"_q,
+		Ovygram::Tr(u"Copy Text", u"Копировать текст"), [this] {
+			_messageMenuActivations.push_back(u"native_copy"_q);
+		}, &st::menuIconCopy);
+	_messageMenu->addSeparator();
+	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"forward"_q,
+		Ovygram::Tr(u"Forward", u"Переслать"), [] {}, &st::menuIconForward);
+	if (!sample.isEmpty()) {
+		auto rows = std::vector<Ovygram::PluginPopupMenuRow>();
+		auto edits = std::vector<Ovygram::PluginPopupMenuEdit>();
+		const auto context = sample.value(u"context"_q);
+		for (const auto &value : sample.value(u"rules"_q).toArray()) {
+			const auto rule = value.toObject();
+			const auto target = rule.value(u"target"_q).toString();
+			const auto text = rule.value(u"text"_q).toString();
+			const auto anchor = Ovygram::PluginPopupMenuAnchor{
+				rule.value(u"anchor"_q).toString(), rule.value(u"after"_q).toBool() };
+			auto activate = Fn<void()>();
+			if (target.isEmpty() ? !rule.value(u"informational"_q).toBool()
+					: rule.value(u"replace"_q).toBool()) {
+				activate = [this, context, id = rule.value(u"rule_id"_q)] {
+					write({ { u"type"_q, u"menu_click"_q }, { u"rule_id"_q, id }, { u"value"_q, context } });
+				};
+			}
+			if (target.isEmpty()) {
+				rows.push_back({ text, std::move(activate), anchor });
+			} else {
+				edits.push_back({ target, text, std::move(activate), anchor, rule.value(u"hide"_q).toBool() });
+			}
+		}
+		Ovygram::ApplyPluginPopupMenuRules(_messageMenu.get(), std::move(rows), std::move(edits));
+	} else {
+		Ovygram::ApplyPluginPopupMenuRules(_messageMenu.get(), {
+			{ .text = Ovygram::Tr(u"Personal note · Present", u"Личная заметка · Есть"),
+				.anchor = { u"copy_text"_q, true } },
+			{ .text = Ovygram::Tr(u"Copy Message ID", u"Скопировать ID сообщения"),
+				.activate = [this] { _messageMenuActivations.push_back(u"copy_id"_q); },
+				.anchor = { u"copy_text"_q, true } },
+			{ .text = Ovygram::Tr(u"Find in Saved Messages", u"Поиск в Избранном"),
+				.activate = [] {}, .anchor = { u"pin"_q, true } },
+		}, {
+			{ .action = u"copy_text"_q, .text = Ovygram::Tr(u"Copy to Clipboard", u"Скопировать в буфер"),
+				.anchor = { u"reply"_q, false } },
+			{ .action = u"reply"_q, .text = Ovygram::Tr(u"Reply from Template", u"Ответить по шаблону"),
+				.activate = [this] { _messageMenuActivations.push_back(u"plugin_reply"_q); } },
+			{ .action = u"forward"_q, .hide = true },
+		});
+	}
 	_captureWindow = _messageMenu.get();
 	_messageMenu->popup(mapToGlobal(QPoint(width() / 3, height() / 4)));
 }
@@ -870,7 +914,7 @@ void Preview::startPlugin(
 	});
 	connect(&_process, &QProcess::finished, this, [this](int code) {
 		if (_exiting) return;
-		if (code || (!_details && _surfaces.empty())) {
+		if (code || (!_details && !_messageMenu && _surfaces.empty())) {
 			qCritical("The plugin host left the preview.");
 			exitLater(1);
 		}
@@ -878,10 +922,10 @@ void Preview::startPlugin(
 	_process.start(python, {
 		u"-B"_q, QString::fromUtf8(OVYGRAM_PREVIEW_PYTHON),
 		QFileInfo(plugin).absoluteFilePath(), menu, setting, dependencies,
-		Ovygram::I18n::Language()
+		Ovygram::I18n::Language(), _scenario
 	});
 	QTimer::singleShot(10000, this, [this] {
-		if (!_exiting && !_details && _surfaces.empty()) {
+		if (!_exiting && !_details && !_messageMenu && _surfaces.empty()) {
 			qCritical("No plugin window opened. Check the menu or settings key.");
 			exitLater(1);
 		}
@@ -896,6 +940,9 @@ void Preview::handlePlugin(const QJsonObject &command) {
 			showDetails(command.value(u"plugin"_q).toObject(), command.value(u"fields"_q).toArray());
 			finishSoon();
 		}
+	} else if (method == u"preview.message_menu"_q) {
+		showPluginMessageMenu(command);
+		finishSoon();
 	} else if (method == u"preview.error"_q) {
 		throw std::runtime_error(command.value(u"message"_q).toString().toStdString());
 	} else if (method == u"ui.clipboard"_q) {
@@ -1014,7 +1061,17 @@ void Preview::finishSoon() {
 	QTimer::singleShot(80, this, [this] {
 		try {
 			if (!_action.isEmpty()) {
-				Click(_captureWindow ? _captureWindow.data() : this, _action);
+				if (_messageMenu && _captureWindow == _messageMenu.get()) {
+					const auto &items = _messageMenu->actions();
+					const auto found = std::find_if(begin(items), end(items), [this](const auto &item) {
+						return item->isEnabled() && !item->isSeparator() && item->text() == _action;
+					});
+					Check(found != end(items), "Expected popup action is not enabled.");
+					_messageMenu->menu()->itemForAction(*found)->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+					_captureWindow.clear();
+				} else {
+					Click(_captureWindow ? _captureWindow.data() : this, _action);
+				}
 			}
 			if (_check && _process.state() != QProcess::Running) {
 				verify();
@@ -1062,20 +1119,31 @@ void Preview::verify() {
 	} else if (_scenario == u"plugin-message-menu"_q) {
 		const auto menu = _messageMenu.get();
 		const auto &actions = menu->actions();
-		Check(actions.size() == 5 && actions[2]->isSeparator(),
-			"Plugin rows should be grouped after the native actions.");
-		Check(!actions[3]->isEnabled() && actions[4]->isEnabled(),
-			"The information row should have no action.");
+		Check(actions.size() == 6 && actions[4]->isSeparator(),
+			"A hidden action should disappear and a missing anchor should append the new row.");
+		Check(actions[0]->text() == Ovygram::Tr(u"Copy to Clipboard", u"Скопировать в буфер")
+			&& actions[3]->text() == Ovygram::Tr(u"Reply from Template", u"Ответить по шаблону"),
+			"Native actions should be renamed and moved.");
+		Check(!actions[1]->isEnabled() && actions[2]->isEnabled(),
+			"Rows should retain registration order at the same anchor.");
+		for (auto i = 0; i != actions.size(); ++i) {
+			Check(menu->menu()->itemForAction(actions[i])->index() == i,
+				"Menu indices must agree with the rendered order.");
+		}
+		actions[0]->trigger();
+		actions[3]->trigger();
+		QApplication::processEvents();
+		Check(_messageMenuActivations == QStringList{ u"native_copy"_q, u"plugin_reply"_q },
+			"Moving should keep the native action and replacement should use the plugin callback.");
 		menu->menu()->clearSelection();
 		QTest::keyClick(menu, Qt::Key_Down);
 		QTest::keyClick(menu, Qt::Key_Down);
-		QTest::keyClick(menu, Qt::Key_Down);
 		const auto selected = menu->menu()->findSelectedAction();
-		Check(selected && selected->action() == actions[4],
+		Check(selected && selected->action() == actions[2],
 			"Keyboard navigation should skip the information row.");
 		QTest::keyClick(menu, Qt::Key_Return);
 		QApplication::processEvents();
-		Check(_messageMenuActionRan, "The selected plugin action should run.");
+		Check(_messageMenuActivations.back() == u"copy_id"_q, "The selected plugin action should run.");
 	} else if (_scenario == u"diagnostics"_q) {
 		const auto toggle = Ovygram::Tr(u"Send usage statistics and diagnostics", u"Отправлять статистику и диагностику");
 		Click(this, toggle);

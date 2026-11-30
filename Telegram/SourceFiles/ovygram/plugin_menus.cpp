@@ -44,6 +44,10 @@ struct Item {
 	QString text;
 	std::set<QString> kinds; // Chat kinds, empty for all.
 	bool informational = false;
+	QString target;
+	PluginPopupMenuAnchor anchor;
+	bool hide = false;
+	bool replace = false;
 };
 
 struct State {
@@ -126,6 +130,15 @@ void Clicked(
 	throw std::runtime_error("Menu must be main, chat, profile or message.");
 }
 
+[[nodiscard]] bool IsMessageAction(const QString &value) {
+	return value == u"reply"_q
+		|| value == u"copy_text"_q
+		|| value == u"copy_link"_q
+		|| value == u"forward"_q
+		|| value == u"edit"_q
+		|| value == u"pin"_q;
+}
+
 } // namespace
 
 void FillMainMenu(
@@ -204,27 +217,26 @@ void FillMessageMenu(
 		{ u"selected_text"_q, std::move(context.selectedText) },
 	};
 	auto rows = std::vector<PluginPopupMenuRow>();
+	auto edits = std::vector<PluginPopupMenuEdit>();
 	rows.reserve(items.size());
 	for (const auto &[id, entry] : items) {
-		if (entry.informational) {
-			rows.push_back({ .text = entry.text });
-			continue;
-		}
-		const auto ruleId = id;
-		rows.push_back({ entry.text, [=] {
-			if (const auto strong = session.get()) {
-				if (const auto found = strong->data().message(itemId)) {
-					Clicked(
-						ruleId,
-						strong,
-						found->history()->peer,
-						found,
-						target);
+		auto activate = Fn<void()>();
+		if (!entry.informational && (entry.target.isEmpty() || entry.replace)) {
+			activate = [=, ruleId = id] {
+				if (const auto strong = session.get()) {
+					if (const auto found = strong->data().message(itemId)) {
+						Clicked(ruleId, strong, found->history()->peer, found, target);
+					}
 				}
-			}
-		} });
+			};
+		}
+		if (entry.target.isEmpty()) {
+			rows.push_back({ entry.text, std::move(activate), entry.anchor });
+		} else {
+			edits.push_back({ entry.target, entry.text, std::move(activate), entry.anchor, entry.hide });
+		}
 	}
-	AddPluginPopupMenuRows(menu, std::move(rows));
+	ApplyPluginPopupMenuRules(menu, std::move(rows), std::move(edits));
 }
 
 namespace Menus {
@@ -261,13 +273,29 @@ void Handle(const QJsonObject &command) {
 			.location = ParseLocation(command.value(u"menu"_q).toString()),
 			.text = command.value(u"text"_q).toString().trimmed(),
 			.informational = command.value(u"informational"_q).toBool(),
+			.target = command.value(u"target"_q).toString(),
+			.anchor = { command.value(u"anchor"_q).toString(), command.value(u"after"_q).toBool() },
+			.hide = command.value(u"hide"_q).toBool(),
+			.replace = command.value(u"replace"_q).toBool(),
 		};
 		if (item.informational && item.location != Location::Message) {
 			throw std::runtime_error(Tr(
 				u"Informational rows require a message menu."_q,
 				u"Информационные строки доступны в меню сообщения."_q).toStdString());
 		}
-		if (item.text.isEmpty() || item.text.size() > kMaximumText) {
+		const auto anchored = !item.anchor.action.isEmpty();
+		const auto editing = !item.target.isEmpty();
+		const auto changes = anchored || !item.text.isEmpty() || item.replace;
+		if (((anchored || editing) && item.location != Location::Message)
+			|| (anchored && !IsMessageAction(item.anchor.action))
+			|| (editing && (!IsMessageAction(item.target) || item.informational
+				|| (item.target == item.anchor.action) || (item.hide == changes)))
+			|| (!editing && (item.hide || item.replace))) {
+			throw std::runtime_error(Tr(
+				u"Invalid native menu rule."_q,
+				u"Некорректное правило штатного меню."_q).toStdString());
+		}
+		if ((!editing && item.text.isEmpty()) || item.text.size() > kMaximumText) {
 			throw std::runtime_error("Menu item text must have 1 to 64 characters.");
 		}
 		for (const auto &kind : command.value(u"kinds"_q).toArray()) {

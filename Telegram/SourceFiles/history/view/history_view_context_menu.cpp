@@ -122,12 +122,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/plugin_menus.h"
+#include "ovygram/plugin_popup_menu.h"
 #endif // OVYGRAM_ENABLED
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
 
 namespace HistoryView {
+
+void AddMessageMenuAction(
+		not_null<Ui::PopupMenu*> menu,
+		const QString &id,
+		const QString &text,
+		Fn<void()> activate,
+		const style::icon *icon) {
+#ifdef OVYGRAM_ENABLED
+	Ovygram::AddNamedPopupMenuAction(menu, id, text, std::move(activate), icon);
+#else // OVYGRAM_ENABLED
+	menu->addAction(text, std::move(activate), icon);
+#endif // OVYGRAM_ENABLED
+}
+
 namespace {
 
 constexpr auto kRescheduleLimit = 20;
@@ -609,7 +624,7 @@ bool AddForwardMessageAction(
 		}
 	}
 	const auto itemId = item->fullId();
-	menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
+	AddMessageMenuAction(menu, u"forward"_q, tr::lng_context_forward_msg(tr::now), [=] {
 		if (const auto item = owner->message(itemId)) {
 			Window::ShowForwardMessagesBox(
 				request.navigation,
@@ -860,7 +875,7 @@ bool AddReplyToMessageAction(
 		: tr::lng_context_quote_and_reply)(
 			tr::now,
 			Ui::Text::FixAmpersandInAction);
-	menu->addAction(std::move(text), [=, itemId = item->fullId()] {
+	AddMessageMenuAction(menu, u"reply"_q, text, [=, itemId = item->fullId()] {
 		list->replyToMessageRequestNotify({
 			.messageId = itemId,
 			.quote = quote.highlight.quote,
@@ -966,7 +981,7 @@ bool AddEditMessageAction(
 	}
 	const auto owner = &item->history()->owner();
 	const auto itemId = item->fullId();
-	menu->addAction(tr::lng_context_edit_msg(tr::now), [=] {
+	AddMessageMenuAction(menu, u"edit"_q, tr::lng_context_edit_msg(tr::now), [=] {
 		const auto item = owner->message(itemId);
 		if (!item) {
 			return;
@@ -1051,9 +1066,16 @@ bool AddPinMessageAction(
 	}
 	const auto pinItemId = pinItem->fullId();
 	const auto isPinned = pinItem->isPinned();
-	menu->addAction(isPinned ? tr::lng_context_unpin_msg(tr::now) : tr::lng_context_pin_msg(tr::now), crl::guard(controller, [=] {
-		Window::ToggleMessagePinned(controller, pinItemId, !isPinned);
-	}), isPinned ? &st::menuIconUnpin : &st::menuIconPin);
+	AddMessageMenuAction(
+		menu,
+		u"pin"_q,
+		(isPinned
+			? tr::lng_context_unpin_msg(tr::now)
+			: tr::lng_context_pin_msg(tr::now)),
+		crl::guard(controller, [=] {
+			Window::ToggleMessagePinned(controller, pinItemId, !isPinned);
+		}),
+		isPinned ? &st::menuIconUnpin : &st::menuIconPin);
 	return true;
 }
 
@@ -1659,7 +1681,9 @@ void AddPostLinkAction(
 		return;
 	}
 	const auto itemId = item->fullId();
-	menu->addAction(
+	AddMessageMenuAction(
+		menu,
+		u"copy_link"_q,
 		(item->history()->peer->isMegagroup()
 			? tr::lng_context_copy_message_link
 			: tr::lng_context_copy_post_link)(tr::now),
@@ -1897,7 +1921,7 @@ void FillContextMenuItems(
 		if (!link && (view->hasVisibleText() || mediaHasTextForCopy)) {
 			if (!list->hasCopyRestriction(view->data())) {
 				const auto asGroup = (request.pointState != PointState::GroupPart);
-				result->addAction(tr::lng_context_copy_text(tr::now), [=] {
+				AddMessageMenuAction(result, u"copy_text"_q, tr::lng_context_copy_text(tr::now), [=] {
 					if (const auto item = owner->message(itemId)) {
 						if (!list->showCopyRestriction(item)) {
 							if (asGroup) {

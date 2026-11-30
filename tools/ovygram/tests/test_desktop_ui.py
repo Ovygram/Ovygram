@@ -643,6 +643,42 @@ class DesktopUiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.as_plugin(self.a, lambda: ui.add_menu_info("main", "Сведения"))
 
+    def test_message_menu_edits_and_anchor_commands(self):
+        clicks = []
+        self.as_plugin(self.a, lambda: ui.add_menu_info("message", "Note", after="copy_text"))
+        self.as_plugin(self.a, lambda: ui.add_menu_item("message", "Copy", print, before="reply"))
+        self.as_plugin(self.a, lambda: ui.modify_menu_item("message", "forward", hide=True))
+        edit = self.as_plugin(self.a, lambda: ui.modify_menu_item(
+            "message", "reply", text="Reply from template", before="copy_text",
+            on_click=clicks.append, kinds=["user"]))
+        info, item, hidden, replacement = self.commands_list()
+        self.assertEqual((info["anchor"], info["after"], info["informational"]), ("copy_text", True, True))
+        self.assertEqual((item["anchor"], item["after"]), ("reply", False))
+        self.assertEqual((hidden["target"], hidden["hide"], hidden["text"]), ("forward", True, ""))
+        self.assertNotIn(hidden["rule_id"], self.runtime.widget_rules)
+        self.assertEqual((replacement["target"], replacement["text"], replacement["anchor"],
+                          replacement["after"], replacement["replace"], replacement["kinds"]),
+                         ("reply", "Reply from template", "copy_text", False, True, ["user"]))
+        value = {"account_id": "42", "window": "33", "chat": self.native_chat()}
+        self.event(installation_id=self.a, type="menu_click", rule_id=edit.id, value=value)
+        self.assertEqual((clicks[0].menu, clicks[0].window, clicks[0].chat.id), ("message", "33", 777))
+        self.as_plugin(self.a, edit.remove)
+        self.assertEqual(self.commands_list()[-1]["method"], "ui.menu.remove")
+        self.event(installation_id=self.a, type="menu_click", rule_id=edit.id, value=value)
+        self.assertEqual(len(clicks), 1)
+
+    def test_invalid_message_menu_edits(self):
+        for menu, action, changes in (("profile", "reply", {"hide": True}),
+                                     ("message", "unknown", {"hide": True}),
+                                     ("message", "reply", {}),
+                                     ("message", "reply", {"hide": True, "text": "Reply"}),
+                                     ("message", "reply", {"before": "reply"}),
+                                     ("message", "reply", {"before": "forward", "after": "edit"})):
+            with self.assertRaises(ValueError):
+                self.as_plugin(self.a, lambda: ui.modify_menu_item(menu, action, **changes))
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.add_menu_item("main", "Copy", print, after="reply"))
+
     def test_profile_menu_carries_profile_account_and_unloads_its_handler(self):
         clicks = []
         self.as_plugin(self.a, lambda: ui.add_menu_item("profile", "Профиль", clicks.append, kinds=["user"]))
