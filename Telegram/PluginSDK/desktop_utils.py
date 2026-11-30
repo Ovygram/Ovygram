@@ -3,7 +3,7 @@ from concurrent.futures import Future
 import math
 import uuid
 
-from desktop._runtime import context
+from desktop._runtime import RpcError, context
 
 
 async def run_on_ui(callback):
@@ -35,9 +35,17 @@ def set_timer(delay, callback, *, repeat=False):
         raise ValueError("Интервал таймера должен быть положительным конечным числом.")
 
     async def timer():
+        interval = delay
         while True:
-            await asyncio.sleep(delay)
-            result = await run_on_ui(callback)
+            await asyncio.sleep(interval)
+            try:
+                result = await run_on_ui(callback)
+            except RpcError as error:
+                if error.name != "PLUGIN_UI_SUSPENDED":
+                    raise
+                interval = max(delay, 0.5) if repeat else 0.5
+                continue
             if not repeat:
                 return result
+            interval = delay
     return create_task(timer())

@@ -22,7 +22,7 @@ from desktop import tl
 from desktop import client, media
 from desktop._runtime import RpcError, context
 from desktop.models import Attachment, Chat, Message
-from desktop_utils import run_on_ui
+from desktop_utils import run_on_ui, set_timer
 from generate_tl import parse_schema, stubs
 from hook_utils import CANCEL, MODIFY, MODIFY_FINAL, HookCancelled, HookError, HookResult
 from ovygram_runtime import InProcessManager as Manager
@@ -310,6 +310,45 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.execute_ui(command["call_id"])
         self.runtime.complete({"id": command["id"], "result": None})
         self.assertEqual(future.result(timeout=2), (current_thread, current_thread))
+
+    def test_ui_timer_survives_plugin_installation(self):
+        for repeat in (False, True):
+            with self.subTest(repeat=repeat):
+                calls = []
+
+                def callback():
+                    calls.append("ran")
+                    return "done"
+
+                future = self.runtime.call(self.plugins[self.a],
+                                           lambda: set_timer(0.01, callback, repeat=repeat))
+                self.addCleanup(future.cancel)
+                blocked = self.commands.get(timeout=2)
+                self.assertEqual(blocked["method"], "python_ui")
+                self.runtime.complete({"id": blocked["id"],
+                    "error": {"name": "PLUGIN_UI_SUSPENDED"}})
+
+                allowed = self.commands.get(timeout=2)
+                self.assertEqual(allowed["method"], "python_ui")
+                self.assertFalse(calls)
+                self.assertNotIn(blocked["call_id"], self.runtime.ui_calls)
+                self.runtime.execute_ui(allowed["call_id"])
+                self.runtime.complete({"id": allowed["id"], "result": None})
+                if repeat:
+                    next_tick = self.commands.get(timeout=2)
+                    self.assertEqual(next_tick["method"], "python_ui")
+                    self.assertTrue(future.cancel())
+                else:
+                    self.assertEqual(future.result(timeout=2), "done")
+                self.assertEqual(calls, ["ran"])
+
+    def test_ui_timer_reports_non_installation_errors(self):
+        future = self.runtime.call(self.plugins[self.a], set_timer, 0.01, lambda: None)
+        self.addCleanup(future.cancel)
+        command = self.commands.get(timeout=2)
+        self.runtime.complete({"id": command["id"], "error": {"name": "SDK_ERROR"}})
+        with self.assertRaisesRegex(RpcError, "SDK_ERROR"):
+            future.result(timeout=2)
 
     def test_event_keeps_background_account_and_deduplicates_updates(self):
         received = []
