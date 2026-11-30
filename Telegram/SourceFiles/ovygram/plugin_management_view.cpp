@@ -598,7 +598,7 @@ void BuildPluginSettings(
 					input->moveToLeft(0, 0, width);
 					if (button) {
 						button->resizeToWidth(buttonWidth);
-						button->moveToRight(0, 0, width);
+						button->moveToRight(0, std::max(0, input->height() - button->height()), width);
 					}
 					line->resize(width, button ? std::max(input->height(), button->height()) : input->height());
 				}, line->lifetime());
