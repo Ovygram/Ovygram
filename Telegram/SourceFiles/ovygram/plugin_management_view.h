@@ -40,7 +40,7 @@ struct PluginSettingsEditor {
 	Fn<QJsonObject(QString, QString)> pollOptions;
 	QString focusField;
 };
-void AddPluginSettings(
+Fn<void()> AddPluginSettings(
 	not_null<Ui::VerticalLayout*> layout,
 	const QJsonArray &fields,
 	Fn<void(QJsonValue actionId, bool link)> activate,
@@ -51,6 +51,7 @@ void AddPluginManagement(
 	Fn<void()> updateFile,
 	Fn<void(QString)> operate,
 	Fn<void()> share,
+	Fn<void()> resetSettings,
 	Fn<void()> remove);
 void BuildPluginRemovalBox(
 	not_null<Ui::GenericBox*> box,

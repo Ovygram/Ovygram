@@ -504,6 +504,7 @@ public:
 			sample.insert(u"loaded"_q, enabled);
 			auto fields = enabled ? SampleSettings(_scenario == u"long"_q) : QJsonArray();
 			if (_scenario == u"settings-reset"_q) {
+				sample.insert(u"previous"_q, true);
 				fields.append(QJsonObject{
 					{ u"kind"_q, u"switch"_q }, { u"key"_q, u"indicator"_q },
 					{ u"text"_q, Ovygram::Tr(u"Show indicator", u"Показывать индикатор") },
@@ -539,7 +540,7 @@ private:
 		_plugin = std::move(plugin);
 		_fields = std::move(fields);
 		auto layer = object_ptr<SettingsLayer>(&_layers, Ovygram::I18n::PluginName(_plugin),
-			st::settingsPluginsLayerWidth);
+			st::settingsPluginDetailsWidth);
 		if (_list) {
 			layer->setBackCallback([this] {
 				QTimer::singleShot(0, this, [this] { showPluginList(); });
@@ -565,8 +566,9 @@ private:
 			});
 		};
 		Ovygram::AddPluginDetailsCard(layout, _plugin, false, update);
+		auto resetSettings = Fn<void()>();
 		if (_plugin.value(u"loaded"_q).toBool() && !_fields.isEmpty()) {
-			Ovygram::AddPluginSettings(layout, _fields,
+			resetSettings = Ovygram::AddPluginSettings(layout, _fields,
 				[this](QJsonValue action, bool) {
 					if (_process.state() == QProcess::Running) {
 						write({ { u"kind"_q, u"setting"_q }, { u"action_id"_q, action } });
@@ -620,7 +622,7 @@ private:
 		}
 		Ovygram::AddPluginManagement(layout, _plugin,
 			[this] { showInstaller(InstallInfo(u"install-update"_q)); },
-			[](QString) {}, [] {}, [this] { showRemoval(); });
+			[](QString) {}, [] {}, std::move(resetSettings), [this] { showRemoval(); });
 		_details->parentResized();
 	}
 

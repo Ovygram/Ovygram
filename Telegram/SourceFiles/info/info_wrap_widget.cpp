@@ -1060,13 +1060,13 @@ void WrapWidget::showNewContent(
 	}
 #ifdef OVYGRAM_ENABLED
 	if (newController && wrap() == Wrap::Layer) {
-		const auto widePlugins = [](const Section &section) {
-			return section.type() == Section::Type::Settings
-				&& ::Settings::IsPluginsSection(section.settingsType());
+		const auto pluginsWidth = [](const Section &section) {
+			return (section.type() == Section::Type::Settings)
+				? ::Settings::PluginsLayerWidth(section.settingsType())
+				: 0;
 		};
-		// A cached 420px slide must not be shown inside the 660px plugin
-		// layer. Transitions within the plugin section keep normal animation.
-		if (widePlugins(_controller->section()) != widePlugins(newController->section())) {
+		// The layer cannot animate between cached slides of different widths.
+		if (pluginsWidth(_controller->section()) != pluginsWidth(newController->section())) {
 			needAnimation = false;
 		}
 	}

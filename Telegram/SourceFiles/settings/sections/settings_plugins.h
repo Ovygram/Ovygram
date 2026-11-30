@@ -9,7 +9,7 @@ class SessionController;
 namespace Settings {
 
 [[nodiscard]] Type PluginsId();
-[[nodiscard]] bool IsPluginsSection(const Type &type);
+[[nodiscard]] int PluginsLayerWidth(const Type &type);
 void ShowPluginSettings(not_null<Window::SessionController*> controller,
 	const QString &installationId, const QString &field);
 

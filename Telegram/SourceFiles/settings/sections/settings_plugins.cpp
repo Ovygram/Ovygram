@@ -21,6 +21,7 @@
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_layers.h"
+#include "styles/style_plugin_management.h"
 #include "styles/style_settings.h"
 
 #include <QtCore/QCoreApplication>
@@ -203,7 +204,7 @@ private:
 	void refresh();
 	void operate(const QString &action, bool keepData = false);
 	void installUpdate();
-	void addSettings(const QJsonArray &fields);
+	Fn<void()> addSettings(const QJsonArray &fields);
 	void pollWhileInstalling(const QJsonObject &snapshot);
 
 	const QString _installationId;
@@ -306,13 +307,14 @@ void PluginDetails::refresh() {
 	}
 	pollWhileInstalling(snapshot);
 
+	auto resetSettings = Fn<void()>();
 	if (plugin.value(u"loaded"_q).toBool()) {
 		const auto fields = Request({
 			{ u"action"_q, u"settings"_q },
 			{ u"installation_id"_q, _installationId },
 		}, _notice);
 		if (fields.isArray() && !fields.toArray().isEmpty()) {
-			addSettings(fields.toArray());
+			resetSettings = addSettings(fields.toArray());
 		}
 	}
 
@@ -320,6 +322,7 @@ void PluginDetails::refresh() {
 		[this] { installUpdate(); },
 		[this](QString action) { operate(action); },
 		[this] { SharePlugin(controller(), _installationId, _notice); },
+		std::move(resetSettings),
 		[this] {
 			ConfirmRemove(controller(), crl::guard(this, [this](bool keepData) {
 				operate(u"remove"_q, keepData);
@@ -368,8 +371,8 @@ void PluginDetails::installUpdate() {
 		}));
 }
 
-void PluginDetails::addSettings(const QJsonArray &fields) {
-	Ovygram::AddPluginSettings(_content, fields,
+Fn<void()> PluginDetails::addSettings(const QJsonArray &fields) {
+	return Ovygram::AddPluginSettings(_content, fields,
 		[this](QJsonValue actionId, bool link) {
 			if (link) {
 				const auto installationId = _installationId;
@@ -664,9 +667,11 @@ void ShowPluginSettings(
 	}
 }
 
-bool IsPluginsSection(const Type &type) {
-	return type == Plugins::Id()
-		|| dynamic_cast<const DetailsFactory*>(type.get()) != nullptr;
+int PluginsLayerWidth(const Type &type) {
+	if (dynamic_cast<const DetailsFactory*>(type.get())) {
+		return st::settingsPluginDetailsWidth;
+	}
+	return (type == Plugins::Id()) ? st::settingsPluginsLayerWidth : 0;
 }
 
 } // namespace Settings

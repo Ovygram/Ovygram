@@ -415,6 +415,7 @@ void AddPluginManagement(
 		Fn<void()> updateFile,
 		Fn<void(QString)> operate,
 		Fn<void()> share,
+		Fn<void()> resetSettings,
 		Fn<void()> remove) {
 	AddDetailsSection(layout, Tr(u"Plugin management"_q, u"Управление плагином"_q));
 	AddMenuAction(layout, Tr(u"Update from file"_q, u"Обновить из файла"_q), st::settingsPluginFileIcon,
@@ -442,8 +443,12 @@ void AddPluginManagement(
 		color.setAlphaF(st::settingsPluginDividerAlpha);
 		QPainter(divider).fillRect(divider->rect(), color);
 	}, divider->lifetime());
+	if (resetSettings) {
+		AddMenuAction(layout, Tr(u"Reset settings"_q, u"Сбросить настройки"_q), st::settingsPluginResetIcon,
+			std::move(resetSettings), st::settingsPluginMenuDanger);
+	}
 	AddMenuAction(layout, Tr(u"Remove plugin"_q, u"Удалить плагин"_q), st::settingsPluginRemoveIcon,
-		std::move(remove), st::settingsPluginMenuRemove);
+		std::move(remove), st::settingsPluginMenuDanger);
 	Ui::AddSkip(layout);
 }
 
@@ -618,6 +623,7 @@ void BuildPluginSettings(
 				const auto dynamic = field.value(u"dynamic"_q).toBool();
 				const auto choose = [=](not_null<Ui::GenericBox*> box) {
 					box->setTitle(rpl::single(text));
+					if (!multi) box->setWidth(st::settingsPluginSelectorBoxWidth);
 					box->setMaxHeight(style::ConvertScale(500));
 					box->addButton(rpl::single(multi
 						? Tr(u"Done"_q, u"Готово"_q)
@@ -664,7 +670,9 @@ void BuildPluginSettings(
 								}, checkbox->lifetime());
 								widget = std::move(check);
 							} else {
-								widget = object_ptr<Ui::Radiobutton>(content, group, i, labels[i], st::settingsPluginSelector);
+								auto radio = object_ptr<Ui::Radiobutton>(content, group, i, labels[i], st::settingsPluginSelector);
+								radio->setAllowTextLines(2);
+								widget = std::move(radio);
 							}
 							const auto option = box->addRow(object_ptr<Ui::SlideWrap<>>(content,
 								std::move(widget)), st::settingsPluginSelectorMargin);
@@ -728,8 +736,18 @@ void BuildPluginSettings(
 						if (button->isVisible() && button->isEnabled()) button->setFocus();
 					});
 				}
-				const auto label = Ui::CreateChild<Ui::FlatLabel>(button,
-					rpl::combine(committed->value(), options->value()) | rpl::map([=](
+				const auto label = Ui::CreateChild<Ui::FlatLabel>(button, button->st().rightLabel);
+				label->setAttribute(Qt::WA_TransparentForMouseEvents);
+				label->show();
+				const auto arrow = Ui::CreateChild<Ui::RpWidget>(button.get());
+				arrow->setAttribute(Qt::WA_TransparentForMouseEvents);
+				arrow->resize(st::settingsPluginSelectorArrow.size());
+				arrow->show();
+				arrow->paintRequest() | rpl::on_next([=] {
+					auto painter = QPainter(arrow);
+					st::settingsPluginSelectorArrow.paint(painter, 0, 0, arrow->width());
+				}, arrow->lifetime());
+				auto summary = rpl::combine(committed->value(), options->value()) | rpl::map([=](
 						const QJsonObject &values, const QJsonArray &choices) {
 						const auto selected = values.value(key);
 						if (multi) {
@@ -742,14 +760,19 @@ void BuildPluginSettings(
 						return selected.toString().isEmpty()
 							? Tr(u"Choose"_q, u"Выбрать"_q)
 							: selected.toString();
-					}), st::settingsPluginCardMeta, st::defaultPopupMenu);
-				label->setAttribute(Qt::WA_TransparentForMouseEvents);
-				label->show();
-				rpl::combine(button->sizeValue(), label->sizeValue()) | rpl::on_next([=](QSize size, QSize) {
+					});
+				rpl::combine(button->sizeValue(), std::move(summary)) | rpl::on_next([=](QSize size, const QString &value) {
 					if (size.width() <= 0) return;
-					label->resizeToWidth(std::max(1, size.width() / 3));
-					label->moveToRight(st::settingsPluginTextMargin.right(),
-						(size.height() - label->height()) / 2, size.width());
+					const auto gap = st::settingsPluginSelectorValueSkip;
+					const auto inset = button->st().padding.right();
+					const auto labelInset = inset + arrow->width() + gap;
+					label->setText(value);
+					label->resizeToWidth(std::clamp(label->textMaxWidth(), 1, std::max(1, size.width() / 2 - labelInset)));
+					auto padding = button->st().padding;
+					padding.setRight(labelInset + label->width() + gap);
+					button->setPaddingOverride(padding);
+					label->moveToRight(labelInset, (size.height() - label->height()) / 2, size.width());
+					arrow->moveToRight(inset, (size.height() - arrow->height()) / 2, size.width());
 				}, label->lifetime());
 			}
 		}
@@ -769,7 +792,7 @@ void ConfirmSettingsReset(not_null<Ui::GenericBox*> box, Fn<bool()> reset) {
 
 } // namespace
 
-void AddPluginSettings(
+Fn<void()> AddPluginSettings(
 		not_null<Ui::VerticalLayout*> layout,
 		const QJsonArray &fields,
 		Fn<void(QJsonValue, bool)> activate,
@@ -780,13 +803,12 @@ void AddPluginSettings(
 	const auto canReset = !initial.isEmpty() && editor.reset && editor.open;
 	BuildPluginSettings(layout, fields, std::move(activate), editor,
 		std::make_shared<rpl::variable<QJsonObject>>(std::move(initial)));
-	if (canReset) {
-		AddAction(layout, Tr(u"Reset settings"_q, u"Сбросить настройки"_q), [=] {
-			editor.open([reset = editor.reset](not_null<Ui::GenericBox*> box) {
-				ConfirmSettingsReset(box, reset);
-			});
+	if (!canReset) return {};
+	return [open = std::move(editor.open), reset = std::move(editor.reset)] {
+		open([=](not_null<Ui::GenericBox*> box) {
+			ConfirmSettingsReset(box, reset);
 		});
-	}
+	};
 }
 
 void BuildPluginRemovalBox(
