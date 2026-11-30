@@ -364,10 +364,10 @@ QString PluginMcpName() {
 
 class Preview final : public Ui::RpWidget {
 public:
-	Preview(QString scenario, QString output, QString action, bool check)
+	Preview(QString scenario, QString output, QStringList actions, bool check)
 	: _scenario(std::move(scenario))
 	, _output(std::move(output))
-	, _action(std::move(action))
+	, _actions(std::move(actions))
 	, _check(check)
 	, _layers(this, [] { return std::shared_ptr<Ui::Show>(); }) {
 		setWindowTitle(u"Ovygram — предпросмотр"_q);
@@ -492,6 +492,31 @@ private:
 					if (_process.state() == QProcess::Running) {
 						write({ { u"kind"_q, u"save"_q }, { u"values"_q, values } });
 					}
+				}, {
+					.save = [this](QString key, QJsonValue value, QString request) {
+						if (_process.state() == QProcess::Running) {
+							write({ { u"kind"_q, u"save_field"_q }, { u"key"_q, key },
+								{ u"value"_q, value }, { u"request"_q, request } });
+						}
+						return true;
+					},
+					.open = [this](auto build) {
+						_layers.showBox(Box(std::move(build)), Ui::LayerOption::KeepOther, anim::type::instant);
+					},
+					.startOptions = [this](QString key) {
+						if (_process.state() != QProcess::Running) return QString();
+						const auto request = QString::number(++_settingsOptionSequence);
+						write({ { u"kind"_q, u"start_options"_q }, { u"key"_q, key }, { u"request"_q, request } });
+						return request;
+					},
+					.pollOptions = [this](QString, QString request) {
+						const auto i = _settingsOptions.find(request);
+						if (i == end(_settingsOptions)) return QJsonObject{ { u"loading"_q, true } };
+						const auto result = i->second;
+						_settingsOptions.erase(i);
+						return result;
+					},
+					.focusField = std::exchange(_settingsFocusField, QString()),
 				});
 		}
 		Ovygram::AddPluginManagement(layout, _plugin,
@@ -635,6 +660,7 @@ private:
 	void showPluginSurface(const QJsonObject &command);
 	void write(const QJsonObject &event);
 	void finishSoon();
+	void runPreviewAction(int index);
 	void verify();
 	void finish();
 
@@ -646,7 +672,7 @@ private:
 	};
 	const QString _scenario;
 	const QString _output;
-	const QString _action;
+	const QStringList _actions;
 	const bool _check;
 	Ui::LayerStackWidget _layers;
 	QPointer<SettingsLayer> _details;
@@ -662,6 +688,10 @@ private:
 	QString _removalChoice;
 	QString _pluginMainMenuAction;
 	base::unique_qptr<Ui::PopupMenu> _messageMenu;
+	std::map<QString, QPointer<QAction>> _messageInfo;
+	std::map<QString, QJsonObject> _settingsOptions;
+	int _settingsOptionSequence = 0;
+	QString _settingsFocusField;
 	QStringList _messageMenuActivations;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	bool _telemetryEnabled = true;
@@ -698,14 +728,31 @@ void Preview::showPluginMessageMenu(const QJsonObject &sample) {
 			const auto anchor = Ovygram::PluginPopupMenuAnchor{
 				rule.value(u"anchor"_q).toString(), rule.value(u"after"_q).toBool() };
 			auto activate = Fn<void()>();
-			if (target.isEmpty() ? !rule.value(u"informational"_q).toBool()
+			const auto submenu = rule.value(u"submenu"_q).toArray();
+			if (target.isEmpty() ? (!rule.value(u"informational"_q).toBool() && submenu.isEmpty())
 					: rule.value(u"replace"_q).toBool()) {
 				activate = [this, context, id = rule.value(u"rule_id"_q)] {
 					write({ { u"type"_q, u"menu_click"_q }, { u"rule_id"_q, id }, { u"value"_q, context } });
 				};
 			}
 			if (target.isEmpty()) {
-				rows.push_back({ text, std::move(activate), anchor });
+				auto row = Ovygram::PluginPopupMenuRow{ text, std::move(activate), anchor };
+				for (auto i = 0; i < submenu.size(); ++i) {
+					row.submenu.emplace_back(submenu[i].toString(), [this, context, id = rule.value(u"rule_id"_q), i] {
+						auto data = context.toObject();
+						data.insert(u"submenu_index"_q, i);
+						write({ { u"type"_q, u"menu_click"_q }, { u"rule_id"_q, id }, { u"value"_q, data } });
+					});
+				}
+				if (rule.value(u"dynamic"_q).toBool()) {
+					row.ready = [this, context, id = rule.value(u"rule_id"_q)](QAction *action) {
+						_messageInfo[id.toString()] = action;
+						auto data = context.toObject();
+						data.insert(u"request"_q, id);
+						write({ { u"type"_q, u"menu_info_open"_q }, { u"rule_id"_q, id }, { u"value"_q, data } });
+					};
+				}
+				rows.push_back(std::move(row));
 			} else {
 				edits.push_back({ target, text, std::move(activate), anchor, rule.value(u"hide"_q).toBool() });
 			}
@@ -937,6 +984,7 @@ void Preview::handlePlugin(const QJsonObject &command) {
 	const auto id = command.value(u"object_id"_q).toString();
 	if (method == u"preview.settings"_q) {
 		if (!_details && _surfaces.empty()) {
+			_settingsFocusField = command.value(u"focus_field"_q).toString();
 			showDetails(command.value(u"plugin"_q).toObject(), command.value(u"fields"_q).toArray());
 			finishSoon();
 		}
@@ -947,6 +995,13 @@ void Preview::handlePlugin(const QJsonObject &command) {
 		throw std::runtime_error(command.value(u"message"_q).toString().toStdString());
 	} else if (method == u"ui.clipboard"_q) {
 		QGuiApplication::clipboard()->setText(command.value(u"text"_q).toString());
+	} else if (method == u"ui.menu.info"_q) {
+		const auto row = _messageInfo.find(command.value(u"request"_q).toString());
+		if (row != end(_messageInfo) && row->second && _messageMenu && _messageMenu->isVisible()) {
+			row->second->setText(command.value(u"text"_q).toString());
+		}
+	} else if (method == u"preview.setting_options"_q) {
+		_settingsOptions[command.value(u"request"_q).toString()] = command.value(u"result"_q).toObject();
 	} else if (method == u"ui.show"_q) {
 		showPluginSurface(command);
 		finishSoon();
@@ -1054,35 +1109,39 @@ void Preview::showPluginSurface(const QJsonObject &command) {
 }
 
 void Preview::finishSoon() {
-	if (_finishQueued || (_output.isEmpty() && !_check && _action.isEmpty())) {
+	if (_finishQueued || (_output.isEmpty() && !_check && _actions.isEmpty())) {
 		return;
 	}
 	_finishQueued = true;
-	QTimer::singleShot(80, this, [this] {
-		try {
-			if (!_action.isEmpty()) {
-				if (_messageMenu && _captureWindow == _messageMenu.get()) {
-					const auto &items = _messageMenu->actions();
-					const auto found = std::find_if(begin(items), end(items), [this](const auto &item) {
-						return item->isEnabled() && !item->isSeparator() && item->text() == _action;
-					});
-					Check(found != end(items), "Expected popup action is not enabled.");
-					_messageMenu->menu()->itemForAction(*found)->setClicked(Ui::Menu::TriggeredSource::Keyboard);
-					_captureWindow.clear();
-				} else {
-					Click(_captureWindow ? _captureWindow.data() : this, _action);
-				}
+	QTimer::singleShot(80, this, [this] { runPreviewAction(0); });
+}
+
+void Preview::runPreviewAction(int index) {
+	try {
+		if (index < _actions.size()) {
+			const auto &action = _actions[index];
+			if (_messageMenu && _captureWindow == _messageMenu.get()) {
+				const auto &items = _messageMenu->actions();
+				const auto found = std::find_if(begin(items), end(items), [&](const auto &item) {
+					return item->isEnabled() && !item->isSeparator() && item->text() == action;
+				});
+				Check(found != end(items), "Expected popup action is not enabled.");
+				_messageMenu->menu()->itemForAction(*found)->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+				_captureWindow.clear();
+			} else {
+				Click(_captureWindow ? _captureWindow.data() : this, action);
 			}
-			if (_check && _process.state() != QProcess::Running) {
-				verify();
-			}
-			QTimer::singleShot(_process.state() == QProcess::Running ? 350 : 220,
-				this, [this] { finish(); });
-		} catch (const std::exception &error) {
-			qCritical("%s", error.what());
-			exitLater(1);
+			QTimer::singleShot(350, this, [=, this] { runPreviewAction(index + 1); });
+			return;
 		}
-	});
+		if (_check && _process.state() != QProcess::Running) {
+			verify();
+		}
+		QTimer::singleShot(350, this, [this] { finish(); });
+	} catch (const std::exception &error) {
+		qCritical("%s", error.what());
+		exitLater(1);
+	}
 }
 
 void Preview::verify() {
@@ -1270,7 +1329,7 @@ void Preview::verify() {
 			Click(this, Ovygram::Tr(u"Install", u"Установить"));
 			Check(_installChoice == u"install"_q, "Fresh install chose the wrong action.");
 		}
-		if (_action.isEmpty()) {
+		if (_actions.isEmpty()) {
 			const auto fileDetails = Ovygram::Tr(u"File details", u"Подробности файла");
 			Click(this, fileDetails);
 			Check(ByName(this, u"ID: proxy_tunnel_windows"_q), "File details didn't expand.");
@@ -1381,7 +1440,7 @@ int main(int argc, char **argv) {
 		style::StartManager(scale);
 		ApplyPalette(parser.value(u"palette"_q));
 		Ui::Emoji::Init();
-		auto preview = Preview(scenario, parser.value(u"screenshot"_q), parser.value(u"click"_q), parser.isSet(u"check"_q));
+		auto preview = Preview(scenario, parser.value(u"screenshot"_q), parser.values(u"click"_q), parser.isSet(u"check"_q));
 		preview.resize(std::clamp(parser.value(u"width"_q).toInt(), 420, 2400),
 			std::clamp(parser.value(u"height"_q).toInt(), 360, 1800));
 		preview.show();

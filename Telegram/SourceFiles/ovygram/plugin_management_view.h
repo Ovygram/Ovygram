@@ -32,11 +32,19 @@ void AddPluginDetailsCard(
 	const QJsonObject &plugin,
 	bool blocked,
 	Fn<void()> toggle);
+struct PluginSettingsEditor {
+	Fn<bool(QString, QJsonValue, QString)> save;
+	Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open;
+	Fn<QString(QString)> startOptions;
+	Fn<QJsonObject(QString, QString)> pollOptions;
+	QString focusField;
+};
 void AddPluginSettings(
 	not_null<Ui::VerticalLayout*> layout,
 	const QJsonArray &fields,
 	Fn<void(QJsonValue actionId, bool link)> activate,
-	Fn<void(QJsonObject)> save);
+	Fn<void(QJsonObject)> save,
+	PluginSettingsEditor editor = {});
 void AddPluginManagement(
 	not_null<Ui::VerticalLayout*> layout,
 	const QJsonObject &plugin,

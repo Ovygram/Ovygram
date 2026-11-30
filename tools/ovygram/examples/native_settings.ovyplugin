@@ -1,0 +1,66 @@
+"""Demonstrates native plugin settings and a contextual message menu."""
+
+import asyncio
+
+from base_plugin import BasePlugin
+from desktop import ui
+from ui.settings import AutoSwitch, MultiSelector, Page, PopupSelector, SavedInput
+
+__id__ = "native_settings_demo"
+__name__ = "Reading preferences"
+__name_i18n__ = {"en": "Reading preferences", "ru": "Настройки чтения"}
+__description__ = "Open reading preferences from a message and try native settings."
+__description_i18n__ = {
+    "en": "Open reading preferences from a message and try native settings.",
+    "ru": "Открывает настройки чтения из меню сообщения и показывает нативные поля.",
+}
+__version__ = "1.0.0"
+__author__ = "Ovygram"
+__release__ = False
+__platform__ = "desktop"
+__desktop_sdk__ = 6
+__requirements__ = []
+
+
+class ReadingPreferences(BasePlugin):
+    def on_plugin_load(self):
+        ui.add_menu_item("message", self.tr({
+            "en": "Reading preferences", "ru": "Настройки чтения",
+        }), self.open_preferences)
+        ui.add_menu_info("message", self.tr({
+            "en": "Reading message ID…", "ru": "Получаем ID сообщения…",
+        }), on_open=self.describe_message)
+        ui.add_menu_submenu("message", self.tr({"en": "Reading", "ru": "Чтение"}), [
+            (self.tr({"en": "Preferences", "ru": "Параметры"}), self.open_preferences),
+        ])
+
+    def open_preferences(self, menu):
+        ui.open_settings(window=menu.window, field="presentation")
+
+    async def describe_message(self, menu):
+        await asyncio.sleep(.1)
+        label = self.tr({"en": "Message ID", "ru": "ID сообщения"})
+        return f"{label} · {menu.message.id}"
+
+    def create_settings(self):
+        return [
+            PopupSelector("presentation", self.tr({"en": "Reading mode", "ru": "Режим чтения"}),
+                          self.load_modes, "focus"),
+            SavedInput("signature", self.tr({"en": "Note caption", "ru": "Подпись заметки"}),
+                       self.tr({"en": "Personal note", "ru": "Личная заметка"}),
+                       visible_when=("presentation", "focus")),
+            Page("advanced", self.tr({"en": "Advanced", "ru": "Дополнительно"}), [
+                AutoSwitch("show_badge", self.tr({"en": "Show indicator", "ru": "Показывать индикатор"})),
+                MultiSelector("details", self.tr({"en": "Show message details", "ru": "Данные сообщения"}), [
+                    ("id", self.tr({"en": "Message ID", "ru": "ID сообщения"})),
+                    ("time", self.tr({"en": "Time sent", "ru": "Время отправки"})),
+                ], default=["id"]),
+            ]),
+        ]
+
+    async def load_modes(self):
+        await asyncio.sleep(.08)
+        return [
+            ("compact", self.tr({"en": "Compact", "ru": "Компактный"})),
+            ("focus", self.tr({"en": "Focus", "ru": "Сосредоточенный"})),
+        ]

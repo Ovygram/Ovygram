@@ -1,6 +1,6 @@
 # Example Plugins
 
-Every example is a working plugin for Ovygram Desktop SDK 5: import the file
+Each example declares its required Ovygram Desktop SDK version. Import the file
 in **Settings → Plugins** and enable it. The docstring at the top of each file
 explains which SDK patterns it demonstrates. All examples include English and
 Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
@@ -34,6 +34,7 @@ Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
 | [`top_bar`](top_bar.ovyplugin), [`chat_style`](chat_style.ovyplugin), [`highlight`](highlight.ovyplugin) | Built-in Telegram elements, chat and message decorations, live theme colors, hiding chats |
 | [`panel_buttons`](panel_buttons.ovyplugin) | Native buttons in the chat top bar and compose bar, `PanelContext`, live updates, and cleanup |
 | [`settings_button`](settings_button.ovyplugin) | Embedding persistent rows in Telegram's Settings screen via `ui.Placement` |
+| [`native_settings`](native_settings.ovyplugin) | Native plugin settings, async choices, conditional fields, and navigation from a message menu |
 | [`search_links`](search_links.ovyplugin) | Custom predicate filter for native message search (`desktop.search`, `search.actions`, `ui.Insert`) |
 | [`quick_actions`](quick_actions.ovyplugin) | Named actions (`desktop.actions.register`) across menu, system tray, window/global shortcuts, local `tg://ovyaction` links, and `client.navigate` |
 | [`notification_filter`](notification_filter.ovyplugin) | Desktop notification banner masking, hiding, and grouping (`desktop.notifications.add_rule`) |

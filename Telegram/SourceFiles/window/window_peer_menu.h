@@ -21,6 +21,7 @@ struct SendOptions;
 } // namespace Api
 
 namespace Ui {
+class PopupMenu;
 class RpWidget;
 class BoxContent;
 class GenericBox;
@@ -73,7 +74,8 @@ using PeerMenuCallback = Ui::Menu::MenuCallback;
 void FillDialogsEntryMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction);
+	const PeerMenuCallback &addAction,
+	Ui::PopupMenu *popup = nullptr);
 bool FillVideoChatMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,

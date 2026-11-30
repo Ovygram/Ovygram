@@ -6,6 +6,7 @@
 #include "styles/style_plugin_management.h"
 
 #include <QtGui/QAction>
+#include <QtWidgets/QMenu>
 
 #include <map>
 
@@ -62,11 +63,12 @@ void TrimSeparators(not_null<Ui::PopupMenu*> menu) {
 
 void InsertRow(not_null<Ui::PopupMenu*> menu, int index, PluginPopupMenuRow row) {
 	const auto owner = menu->menu();
-	const auto interactive = bool(row.activate);
-	const auto action = interactive
+	const auto interactive = row.activate || !row.submenu.empty();
+	const auto action = row.activate
 		? Ui::Menu::CreateAction(owner, row.text, std::move(row.activate)).get()
 		: new QAction(row.text, owner.get());
 	action->setEnabled(interactive);
+	if (!row.submenu.empty()) action->setMenu(new QMenu(owner.get()));
 	const auto icon = interactive ? &st::menuIconCustomize : nullptr;
 	menu->insertAction(index, base::make_unique_q<Ui::Menu::Action>(
 		owner,
@@ -74,6 +76,13 @@ void InsertRow(not_null<Ui::PopupMenu*> menu, int index, PluginPopupMenuRow row)
 		action,
 		icon,
 		icon));
+	if (row.ready) row.ready(action);
+	if (!row.submenu.empty()) {
+		const auto submenu = menu->ensureSubmenu(action, menu->st());
+		for (auto &[text, activate] : row.submenu) {
+			submenu->addAction(text, std::move(activate), &st::menuIconCustomize);
+		}
+	}
 }
 
 } // namespace

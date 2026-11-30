@@ -56,6 +56,12 @@ void FillMessageMenu(
 	HistoryItem *item,
 	MessageMenuContext context);
 
+void FillPeerPopupMenu(
+	not_null<Ui::PopupMenu*> menu,
+	PeerData *peer,
+	const QString &location,
+	qint64 topicId = 0);
+
 // Called by PluginUi.
 namespace Menus {
 

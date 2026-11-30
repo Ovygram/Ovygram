@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_inner_widget.h"
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/plugin_menus.h"
+#include "ovygram/plugin_widgets.h"
+#endif // OVYGRAM_ENABLED
+
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/info_wrap_widget.h"
@@ -164,6 +169,14 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 
 	auto result = object_ptr<Ui::VerticalLayout>(parent);
 	result->setObjectName(u"profile.content"_q);
+#ifdef OVYGRAM_ENABLED
+	const auto describe = [peer = _peer, topic = _topic] {
+		auto context = Ovygram::Menus::DescribeContext(peer->session(), peer, nullptr);
+		if (topic) context.insert(u"topic_id"_q, topic->rootId().bare);
+		return context;
+	};
+	Ovygram::Widgets::RegisterPlacementContext(result.data(), describe);
+#endif // OVYGRAM_ENABLED
 
 	if (!_savedMessages) {
 		if (const auto user = _peer->asUser()) {
@@ -173,6 +186,11 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 
 	const auto skip = st::infoProfileSkip;
 	Ui::AddSkip(result.data(), skip);
+#ifdef OVYGRAM_ENABLED
+	const auto pluginActions = result->add(object_ptr<Ui::VerticalLayout>(result.data()));
+	pluginActions->setObjectName(u"profile.actions"_q);
+	Ovygram::Widgets::RegisterPlacementContext(pluginActions, describe);
+#endif // OVYGRAM_ENABLED
 	auto blocks = Ui::VerticalBlocks(result.data(), {
 		.skip = skip,
 		.duration = st::infoSlideDuration,
@@ -193,6 +211,11 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 	}
 
 	const auto thirdColumn = (_controller->wrap() == Wrap::Side);
+#ifdef OVYGRAM_ENABLED
+	const auto pluginSlot = result->add(object_ptr<Ui::VerticalLayout>(result.data()));
+	pluginSlot->setObjectName(u"profile.before_media"_q);
+	Ovygram::Widgets::RegisterPlacementContext(pluginSlot, describe);
+#endif // OVYGRAM_ENABLED
 	const auto bot = (_topic || _sublist) ? nullptr : _peer->asBot();
 	const auto tabs = bot || (UseProfileMediaTabs() && !thirdColumn);
 	auto sharedTracker = Ui::MultiSlideTracker();

@@ -2892,7 +2892,7 @@ void ComposeControls::init() {
 #ifdef OVYGRAM_ENABLED
 	Ovygram::PanelButtons::RegisterHost(_wrap.get(), u"compose"_q, [this] {
 		updateControlsGeometry(_wrap->size());
-	});
+	}, _field.get());
 	Ovygram::RegisterEditor(_field.get(), u"message"_q, [this] {
 		return _history ? _history->peer.get() : nullptr;
 	}, [this] {

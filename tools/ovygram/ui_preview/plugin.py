@@ -54,6 +54,7 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
             fields = manager.settings(identity)
             main_menu = {}
             message_menu = {}
+            option_requests = {}
 
             def deliver():
                 while not commands.empty():
@@ -69,7 +70,10 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
                         for label, rule_id in list(main_menu.items()):
                             if rule_id == command["rule_id"]:
                                 del main_menu[label]
-                    elif method in {"ui.show", "ui.update", "ui.close", "ui.clipboard"}:
+                    elif method == "ui.settings.open":
+                        send({"method": "preview.settings", "plugin": {**manager.describe(identity), "loaded": True},
+                              "fields": manager.settings(identity), "focus_field": command.get("field", "")})
+                    elif method in {"ui.show", "ui.update", "ui.close", "ui.clipboard", "ui.menu.info"}:
                         send(command)
                     elif method == "python_ui":
                         manager.forward("execute_ui", None, call_id=command["call_id"])
@@ -108,6 +112,12 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
             while True:
                 manager.host.check()
                 deliver()
+                for request, (key, actual, ready) in list(option_requests.items()):
+                    if not ready:
+                        result = manager.setting_options_poll(identity, key, actual)
+                        if not result.get("loading"):
+                            option_requests[request] = key, actual, True
+                            send({"method": "preview.setting_options", "request": request, "result": result})
                 if identity in manager.errors:
                     raise RuntimeError(manager.errors[identity])
                 if not select.select([sys.stdin], [], [], 0.025)[0]:
@@ -126,6 +136,12 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
                         manager.settings_action(identity, event["action_id"])
                     elif kind == "save":
                         manager.save_settings(identity, event["values"])
+                    elif kind == "save_field":
+                        actual = option_requests.get(event.get("request"), (None, "", True))[1]
+                        manager.save_setting_field(identity, event["key"], event["value"], actual)
+                    elif kind == "start_options":
+                        key = event["key"]
+                        option_requests[event["request"]] = key, manager.setting_options_start(identity, key), False
                     else:
                         manager.forward("ui_event", None, event={**event, "installation_id": identity})
         finally:

@@ -20,7 +20,7 @@ from pathlib import PurePosixPath
 from ovygram_i18n import normalize_language, tr
 from ovygram_validation import preflight_source, unique_json_object, valid_requirement, valid_text
 
-SDK_VERSION = 5
+SDK_VERSION = 6
 MAX_PACKAGE = 32 * 1024 * 1024
 MAX_UNPACKED = 64 * 1024 * 1024
 MAX_SOURCE = 1024 * 1024

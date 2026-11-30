@@ -386,6 +386,55 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual({item["object_id"] for item in self.commands_list() if item["method"] == "ui.close"},
                          {item["object_id"] for item in shown})
 
+    def test_contextual_placement_and_settings_link_use_the_source_window(self):
+        observed = []
+        def factory(target):
+            observed.append(target)
+            return ui.Button("Настройки", on_click=lambda: ui.open_settings(window=target.window, field="mode"))
+        rule = self.as_plugin(self.a, lambda: ui.Placement(
+            factory, name="profile.before_media", with_context=True))
+        self.assertIs(self.commands_list()[-1]["contextual"], True)
+        self.event(installation_id=self.a, type="widget_available", rule_id=rule.id, value={
+            "handle": "5", "window": "12", "account_id": "42", "chat": self.native_chat(),
+            "name": "profile.before_media", "topic_id": 6})
+        target = observed[0]
+        self.assertEqual((target.chat.id, target.window, target.topic_id), (777, "12", 6))
+        self.assertEqual(self.commands_list()[-1]["target"], "5")
+        self.as_plugin(self.a, lambda: ui.open_settings(window=target.window, field="mode"))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["method"], command["window"], command["field"]),
+                         ("ui.settings.open", "12", "mode"))
+
+    def test_dynamic_menu_info_returns_text_for_the_request(self):
+        async def load(ctx):
+            self.assertEqual(ctx.menu, "send")
+            return f"Тема {ctx.topic_id}"
+        row = self.as_plugin(self.a, lambda: ui.add_menu_info(
+            "send", "Загрузка", after="silent", on_open=load))
+        self.assertIs(self.commands_list()[-1]["dynamic"], True)
+        self.event(installation_id=self.a, type="menu_info_open", rule_id=row.id,
+                   value={"account_id": "42", "topic_id": 7, "request": "10"})
+        command = self.commands.get(timeout=2)
+        self.assertEqual((command["method"], command["request"], command["text"]),
+                         ("ui.menu.info", "10", "Тема 7"))
+
+    def test_menu_submenu_routes_only_the_selected_action_with_source_context(self):
+        observed = []
+        submenu = self.as_plugin(self.a, lambda: ui.add_menu_submenu("send", "Options", [
+            ("First", lambda context: observed.append(("first", context))),
+            ("Second", lambda context: observed.append(("second", context))),
+        ], after="schedule"))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["submenu"], command["anchor"], command["after"]),
+                         (["First", "Second"], "schedule", True))
+        context = {"account_id": "42", "window": "7", "topic_id": 11, "chat": self.native_chat()}
+        for owner, index in ((self.b, 0), (self.a, True), (self.a, 2), (self.a, 1)):
+            self.event(installation_id=owner, type="menu_click", rule_id=submenu.id,
+                       value=dict(context, submenu_index=index))
+        [(action, source)] = observed
+        self.assertEqual((action, source.account_id, source.window, source.chat.id, source.topic_id),
+                         ("second", "42", "7", 777, 11))
+
     def test_list_visibility_rules_use_chat_scope_and_remove_by_rule(self):
         from desktop import lists
         from desktop.models import chat_from_native

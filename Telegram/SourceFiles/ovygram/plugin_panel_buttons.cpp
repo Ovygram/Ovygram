@@ -2,6 +2,7 @@
 
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install.h"
+#include "ovygram/plugin_elements.h"
 #include "ovygram/plugin_menus.h"
 #include "ovygram/plugin_widgets.h"
 #include "ovygram/protected_ui.h"
@@ -12,6 +13,7 @@
 #include "data/data_session.h"
 #include "main/main_session.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
 #include <QtGui/QAction>
 #include "styles/style_layers.h"
@@ -54,6 +56,7 @@ struct Item {
 
 struct Host {
 	QPointer<QWidget> widget;
+	QPointer<Ui::InputField> editor;
 	QString panel;
 	std::function<void()> relayout;
 	std::map<QString, QPointer<Ui::RoundButton>> buttons;
@@ -138,6 +141,10 @@ void Clicked(QWidget *owner, const QString &ruleId) {
 		if (!target || !target->isVisible()) return;
 	}
 	value.insert(u"handle"_q, Widgets::HandleFor(target));
+	value.insert(u"window"_q, Widgets::HandleFor(owner->window()));
+	if (const auto snapshot = SnapshotFor(host->editor); !snapshot.isEmpty()) {
+		value.insert(u"snapshot"_q, snapshot);
+	}
 	Get().send(QJsonObject{
 		{ u"installation_id"_q, i->second.installationId },
 		{ u"type"_q, u"panel_button_click"_q },
@@ -170,10 +177,12 @@ bool Decimal(const QString &value) {
 
 } // namespace
 
-void RegisterHost(QWidget *owner, const QString &panel, std::function<void()> relayout) {
+void RegisterHost(QWidget *owner, const QString &panel, std::function<void()> relayout,
+		Ui::InputField *editor) {
 	if (Find(owner)) throw std::runtime_error("Panel host already registered.");
 	auto host = std::make_unique<Host>();
 	host->widget = owner;
+	host->editor = editor;
 	host->panel = panel;
 	host->relayout = std::move(relayout);
 	Get().hosts.emplace(owner, std::move(host));

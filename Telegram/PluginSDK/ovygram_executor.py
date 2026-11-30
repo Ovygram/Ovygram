@@ -29,7 +29,7 @@ from base_plugin import BasePlugin
 from desktop._runtime import Runtime
 from ovygram_deps import Dependencies
 from ovygram_i18n import set_language as _set_i18n_language, tr
-from ui.settings import Button, Header, Input, Link, Selector, Switch
+from ui.settings import AutoSwitch, Button, Header, Input, Link, MultiSelector, Page, PopupSelector, SavedInput, Selector, Switch
 
 
 class LoadError(RuntimeError):
@@ -81,12 +81,16 @@ class Executor:
         self.loaded = {}
         self.settings_of = {}
         self.setting_actions = {}
+        self.setting_loaders = {}
+        self.setting_loads = {}
         self._restart_required = False
         self.runtime = Runtime(self)
         self.runtime.sender = client.submit
         self.actions = {
             "load": self.load, "unload": self.unload, "settings": self.settings,
             "settings_action": self.settings_action, "update_settings": self.update_settings,
+            "setting_options_start": self.setting_options_start, "setting_options_poll": self.setting_options_poll,
+            "settings_changed": self.settings_changed,
             "set_language": self.set_language,
             "dependencies_path": self.dependencies_path,
             "complete": self.runtime.complete, "is_pending": self.runtime.is_pending,
@@ -229,6 +233,10 @@ class Executor:
         finally:
             self.setting_actions = {key: value for key, value in self.setting_actions.items()
                                     if key[0] != installation_id}
+            for table in (self.setting_loaders, self.setting_loads):
+                for key in tuple(table):
+                    if key[0] == installation_id:
+                        table.pop(key)
             context.active = False
             self.runtime.remove(installation_id)
             self.clear_modules(namespace)
@@ -236,59 +244,129 @@ class Executor:
 
     def settings(self, installation_id):
         instance, context, _ = self.loaded[installation_id]
-        result = []
         keys = set()
         actions = {}
-        for item in self.call(installation_id, instance.create_settings):
-            if isinstance(item, Header):
-                if not isinstance(item.text, str) or not item.text:
-                    raise ValueError(tr(
-                        "Settings header requires a non-empty title.",
-                        "Подраздел настроек требует непустой заголовок.",
-                    ))
-                result.append({"kind": "header", "text": item.text})
-                continue
-            if (not isinstance(item, (Switch, Input, Selector, Button))
-                or not isinstance(item.key, str) or not 0 < len(item.key) <= 128
-                or not isinstance(item.text, str) or item.key in keys):
-                raise ValueError(tr("Invalid setting definition.", "Некорректное описание настройки."))
-            keys.add(item.key)
-            value = None if isinstance(item, Button) else context.get(item.key, item.default)
-            field = {"key": item.key, "text": item.text}
-            if isinstance(item, Button):
-                if not callable(item.on_click):
-                    raise ValueError(tr(
-                        "Settings button requires a click callback.",
-                        "Кнопка настроек требует обработчик нажатия.",
-                    ))
-                previous = self.setting_actions.get((installation_id, item.key))
-                token = previous["token"] if previous and previous["context"] is context else uuid.uuid4().hex
-                actions[(installation_id, item.key)] = {"token": token, "context": context, "callback": item.on_click}
-                field.update(kind="button", action_id=token)
-                if isinstance(item, Link):
-                    if not item.text.strip() or not isinstance(item.description, str):
+        loaders = {}
+
+        def encode(items, depth=0):
+            if depth > 8:
+                raise ValueError(tr("Settings pages are nested too deeply.", "Слишком глубокая вложенность настроек."))
+            result = []
+            for item in items:
+                if isinstance(item, Header):
+                    if not isinstance(item.text, str) or not item.text:
                         raise ValueError(tr(
-                            "Settings link requires a non-empty title and string description.",
-                            "Ссылка на настройки требует непустое название и текстовое описание.",
+                            "Settings header requires a non-empty title.",
+                            "Подраздел настроек требует непустой заголовок.",
                         ))
-                    field.update(kind="link", description=item.description)
-            elif isinstance(item, Switch):
-                field.update(kind="switch", value=bool(value))
-            elif isinstance(item, Input):
-                field.update(kind="input", value=str(value))
-            else:
-                if not item.items or not all(isinstance(text, str) for text in item.items):
-                    raise ValueError(tr(
-                        "Selector requires a non-empty list of strings.",
-                        "Selector требует непустой список строк.",
-                    ))
-                index = value if type(value) is int and 0 <= value < len(item.items) else 0
-                field.update(kind="selector", value=index, items=list(item.items))
-            result.append(field)
+                    result.append({"kind": "header", "text": item.text})
+                    continue
+                if (not isinstance(item, (Switch, Input, Selector, Button, AutoSwitch, SavedInput, PopupSelector, MultiSelector, Page))
+                    or not isinstance(item.key, str) or not 0 < len(item.key) <= 128
+                    or not isinstance(item.text, str) or item.key in keys):
+                    raise ValueError(tr("Invalid setting definition.", "Некорректное описание настройки."))
+                keys.add(item.key)
+                value = None if isinstance(item, (Button, Page)) else context.get(item.key, item.default)
+                field = {"key": item.key, "text": item.text}
+                if isinstance(item, Page):
+                    if not all(isinstance(child, (Header, AutoSwitch, SavedInput, PopupSelector, MultiSelector, Page))
+                               for child in item.fields):
+                        raise ValueError(tr("Settings pages require individually saved fields.",
+                                            "В подразделах нужны поля с отдельным сохранением."))
+                    field.update(kind="page", fields=encode(item.fields, depth + 1))
+                elif isinstance(item, (AutoSwitch, SavedInput, PopupSelector, MultiSelector)):
+                    field.update(visible_when=list(item.visible_when or ()),
+                                 enabled_when=list(item.enabled_when or ()))
+                    if isinstance(item, AutoSwitch):
+                        field.update(kind="auto_switch", value=bool(value))
+                    elif isinstance(item, SavedInput):
+                        field.update(kind="saved_input", value=str(value), masked=item.masked)
+                    else:
+                        dynamic = callable(item.options)
+                        if dynamic:
+                            loaders[installation_id, item.key] = item.options
+                        multi = isinstance(item, MultiSelector)
+                        field.update(kind="multi_selector" if multi else "popup_selector",
+                                     value=value if multi else str(value), dynamic=dynamic,
+                                     options=[] if dynamic else self.encode_options(item.options))
+                elif isinstance(item, Button):
+                    if not callable(item.on_click):
+                        raise ValueError(tr(
+                            "Settings button requires a click callback.",
+                            "Кнопка настроек требует обработчик нажатия.",
+                        ))
+                    previous = self.setting_actions.get((installation_id, item.key))
+                    token = previous["token"] if previous and previous["context"] is context else uuid.uuid4().hex
+                    actions[(installation_id, item.key)] = {"token": token, "context": context, "callback": item.on_click}
+                    field.update(kind="button", action_id=token)
+                    if isinstance(item, Link):
+                        if not item.text.strip() or not isinstance(item.description, str):
+                            raise ValueError(tr(
+                                "Settings link requires a non-empty title and string description.",
+                                "Ссылка на настройки требует непустое название и текстовое описание.",
+                            ))
+                        field.update(kind="link", description=item.description)
+                elif isinstance(item, Switch):
+                    field.update(kind="switch", value=bool(value))
+                elif isinstance(item, Input):
+                    field.update(kind="input", value=str(value))
+                else:
+                    if not item.items or not all(isinstance(text, str) for text in item.items):
+                        raise ValueError(tr(
+                            "Selector requires a non-empty list of strings.",
+                            "Selector требует непустой список строк.",
+                        ))
+                    index = value if type(value) is int and 0 <= value < len(item.items) else 0
+                    field.update(kind="selector", value=index, items=list(item.items))
+                result.append(field)
+            return result
+
+        result = encode(self.call(installation_id, instance.create_settings))
         self.setting_actions = {key: value for key, value in self.setting_actions.items()
                                 if key[0] != installation_id}
         self.setting_actions.update(actions)
+        for key in tuple(self.setting_loaders):
+            if key[0] == installation_id and key not in loaders:
+                del self.setting_loaders[key]
+        self.setting_loaders.update(loaders)
         return result
+
+    @staticmethod
+    def encode_options(options):
+        if not isinstance(options, (list, tuple)) or not all(
+                isinstance(option, (list, tuple)) for option in options):
+            raise ValueError(tr("Invalid options.", "Некорректные варианты."))
+        return [list(option) for option in options]
+
+    def setting_options_start(self, installation_id, key):
+        lookup = installation_id, key
+        loader = self.setting_loaders[lookup]
+        previous = self.setting_loads.pop(lookup, None)
+        if previous:
+            previous[1].cancel()
+
+        async def load():
+            try:
+                result = loader()
+                if inspect.isawaitable(result):
+                    result = await result
+                return {"options": self.encode_options(result)}
+            except Exception:
+                return {"error": True}
+
+        request = uuid.uuid4().hex
+        future = self.runtime.schedule(self.runtime.contexts[installation_id], load())
+        self.setting_loads[lookup] = request, future
+        return request
+
+    def setting_options_poll(self, installation_id, key, request):
+        current = self.setting_loads.get((installation_id, key))
+        if not current or current[0] != request:
+            return {"error": True}
+        future = current[1]
+        if not future.done():
+            return {"loading": True}
+        return {"error": True} if future.cancelled() else future.result()
 
     def settings_action(self, installation_id, action_id):
         action = next((entry for (identity, _), entry in self.setting_actions.items()
@@ -301,6 +379,16 @@ class Executor:
         result = self.call(installation_id, action["callback"])
         if inspect.iscoroutine(result):
             self.runtime.schedule(action["context"], result)
+
+    def settings_changed(self, installation_id, key, value):
+        instance, context, _ = self.loaded[installation_id]
+
+        async def notify():
+            result = instance.on_settings_changed(key, value)
+            if inspect.isawaitable(result):
+                await result
+
+        self.runtime.schedule(context, notify())
 
     def shutdown(self):
         for installation_id in reversed(tuple(self.loaded)):

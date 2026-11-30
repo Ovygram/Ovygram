@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "menu/menu_send.h"
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/plugin_menus.h"
+#include "ovygram/plugin_popup_menu.h"
+#endif // OVYGRAM_ENABLED
+
 #include "menu/menu_checked_action.h"
 
 #include "api/api_common.h"
@@ -744,14 +749,24 @@ FillMenuResult FillSendMenu(
 		? *iconsOverride
 		: st::defaultComposeIcons;
 
+	const auto addNative = [&](const QString &id, const QString &text,
+			Fn<void()> callback, const style::icon *icon) {
+#ifdef OVYGRAM_ENABLED
+		Ovygram::AddNamedPopupMenuAction(menu, id, text, std::move(callback), icon);
+#else // OVYGRAM_ENABLED
+		menu->addAction(text, std::move(callback), icon);
+#endif // OVYGRAM_ENABLED
+	};
 	if (sending && type != Type::Reminder) {
-		menu->addAction(
+		addNative(
+			u"silent"_q,
 			tr::lng_send_silent_message(tr::now),
 			[=] { action({ Api::SendOptions{ .silent = true } }, details); },
 			&icons.menuMute);
 	}
 	if (sending && type != Type::SilentOnly) {
-		menu->addAction(
+		addNative(
+			u"schedule"_q,
 			((type == Type::Reminder)
 				? tr::lng_reminder_message(tr::now)
 				: tr::lng_schedule_message(tr::now)),
@@ -759,7 +774,8 @@ FillMenuResult FillSendMenu(
 			&icons.menuSchedule);
 	}
 	if (sending && type == Type::ScheduledToUser) {
-		menu->addAction(
+		addNative(
+			u"when_online"_q,
 			tr::lng_scheduled_send_until_online(tr::now),
 			[=] { action(
 				{ Api::DefaultSendWhenOnlineOptions() },
@@ -838,6 +854,13 @@ FillMenuResult FillSendMenu(
 			&icons.menuPrice);
 	}
 
+#ifdef OVYGRAM_ENABLED
+	if (maybeShow && details.barePeerId) {
+		const auto peer = maybeShow->session().data().peerLoaded(PeerId(details.barePeerId));
+		Ovygram::FillPeerPopupMenu(menu, peer, u"send"_q, details.bareTopicRootId);
+	}
+#endif // OVYGRAM_ENABLED
+	if (menu->empty()) return FillMenuResult::Skipped;
 	if (maybeShow) {
 		return AttachSendMenuEffect(
 			menu,

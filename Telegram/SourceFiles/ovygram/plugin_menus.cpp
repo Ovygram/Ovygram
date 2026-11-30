@@ -19,6 +19,10 @@
 #include "styles/style_menu_icons.h"
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QPointer>
+#include <QtCore/QStringList>
+#include <QtCore/QTimer>
+#include <QtGui/QAction>
 
 #include <map>
 #include <set>
@@ -36,6 +40,7 @@ enum class Location {
 	Chat,
 	Profile,
 	Message,
+	Send,
 };
 
 struct Item {
@@ -48,6 +53,14 @@ struct Item {
 	PluginPopupMenuAnchor anchor;
 	bool hide = false;
 	bool replace = false;
+	bool dynamic = false;
+	QStringList submenu;
+};
+
+struct PendingInfo {
+	QString rule;
+	QPointer<Ui::PopupMenu> menu;
+	QPointer<QAction> row;
 };
 
 struct State {
@@ -55,6 +68,8 @@ struct State {
 	std::vector<QString> order; // Rule IDs in the order of adding.
 	std::function<void(QJsonObject)> send;
 	Menus::Describer describe;
+	std::map<QString, PendingInfo> pending;
+	quint64 nextInfo = 0;
 };
 
 State &Get() {
@@ -94,7 +109,8 @@ void Clicked(
 		Main::Session *session,
 		PeerData *peer,
 		HistoryItem *item,
-		QJsonObject value = {}) {
+		QJsonObject value = {},
+		const QString &type = u"menu_click"_q) {
 	if (InstallationUiActive() || Core::App().passcodeLocked()) {
 		return;
 	}
@@ -111,7 +127,7 @@ void Clicked(
 	}
 	state.send(QJsonObject{
 		{ u"installation_id"_q, i->second.installationId },
-		{ u"type"_q, u"menu_click"_q },
+		{ u"type"_q, type },
 		{ u"rule_id"_q, ruleId },
 		{ u"value"_q, value },
 	});
@@ -124,13 +140,24 @@ void Clicked(
 		return Location::Chat;
 	} else if (value == u"message"_q) {
 		return Location::Message;
+	} else if (value == u"send"_q) {
+		return Location::Send;
 	} else if (value == u"profile"_q) {
 		return Location::Profile;
 	}
-	throw std::runtime_error("Menu must be main, chat, profile or message.");
+	throw std::runtime_error("Unknown menu.");
 }
 
-[[nodiscard]] bool IsMessageAction(const QString &value) {
+[[nodiscard]] bool IsMenuAction(Location location, const QString &value) {
+	if (location == Location::Send) {
+		return value == u"silent"_q || value == u"schedule"_q
+			|| value == u"when_online"_q;
+	}
+	if (location == Location::Chat) {
+		return value == u"open_profile"_q || value == u"pin"_q || value == u"edit_contact"_q;
+	}
+	if (location == Location::Profile) return value == u"edit_contact"_q;
+	if (location != Location::Message) return false;
 	return value == u"reply"_q
 		|| value == u"copy_text"_q
 		|| value == u"copy_link"_q
@@ -168,6 +195,7 @@ void FillPeerMenu(Location location, PeerData *peer, const Ui::Menu::MenuCallbac
 	const auto session = base::make_weak(&peer->session());
 	const auto peerId = peer->id;
 	for (const auto &[id, item] : ItemsFor(location, peer)) {
+		if (item.informational || !item.target.isEmpty() || !item.submenu.isEmpty()) continue;
 		const auto ruleId = id;
 		addAction(item.text, [=] {
 			if (const auto strong = session.get()) {
@@ -189,20 +217,24 @@ void FillProfileMenu(PeerData *peer, const Ui::Menu::MenuCallback &addAction) {
 	FillPeerMenu(Location::Profile, peer, addAction);
 }
 
-void FillMessageMenu(
+static void FillPopup(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<QWidget*> source,
+		PeerData *peer,
 		HistoryItem *item,
+		Location location,
+		qint64 topicId,
 		MessageMenuContext context) {
-	if (!item) {
+	if (!peer) {
 		return;
 	}
-	const auto items = ItemsFor(Location::Message, item->history()->peer);
+	const auto items = ItemsFor(location, peer);
 	if (items.empty()) {
 		return;
 	}
-	const auto session = base::make_weak(&item->history()->session());
-	const auto itemId = item->fullId();
+	const auto session = base::make_weak(&peer->session());
+	const auto peerId = peer->id;
+	const auto itemId = item ? item->fullId() : FullMsgId();
 	auto selected = QJsonArray();
 	for (const auto &id : context.selected) {
 		selected.push_back(QJsonObject{
@@ -212,7 +244,7 @@ void FillMessageMenu(
 	}
 	const auto target = QJsonObject{
 		{ u"window"_q, Widgets::HandleFor(source->window()) },
-		{ u"topic_id"_q, item->topicRootId().bare },
+		{ u"topic_id"_q, topicId },
 		{ u"selected_messages"_q, std::move(selected) },
 		{ u"selected_text"_q, std::move(context.selectedText) },
 	};
@@ -220,23 +252,75 @@ void FillMessageMenu(
 	auto edits = std::vector<PluginPopupMenuEdit>();
 	rows.reserve(items.size());
 	for (const auto &[id, entry] : items) {
+		const auto run = [=, ruleId = id](QJsonObject value) {
+			if (const auto strong = session.get()) {
+				const auto found = itemId ? strong->data().message(itemId) : nullptr;
+				const auto loaded = strong->data().peerLoaded(peerId);
+				if (loaded && (!itemId || found)) Clicked(ruleId, strong, loaded, found, std::move(value));
+			}
+		};
 		auto activate = Fn<void()>();
-		if (!entry.informational && (entry.target.isEmpty() || entry.replace)) {
-			activate = [=, ruleId = id] {
-				if (const auto strong = session.get()) {
-					if (const auto found = strong->data().message(itemId)) {
-						Clicked(ruleId, strong, found->history()->peer, found, target);
-					}
-				}
-			};
+		if (!entry.informational && entry.submenu.isEmpty() && (entry.target.isEmpty() || entry.replace)) {
+			activate = [=] { run(target); };
 		}
 		if (entry.target.isEmpty()) {
-			rows.push_back({ entry.text, std::move(activate), entry.anchor });
+			auto row = PluginPopupMenuRow{ entry.text, std::move(activate), entry.anchor };
+			for (auto i = 0; i < entry.submenu.size(); ++i) {
+				row.submenu.emplace_back(entry.submenu[i], [=] {
+					auto value = target;
+					value.insert(u"submenu_index"_q, i);
+					run(std::move(value));
+				});
+			}
+			if (entry.dynamic) {
+				row.ready = [=, ruleId = id](QAction *action) {
+					QTimer::singleShot(0, action, [=] {
+						auto &state = Get();
+						const auto strong = session.get();
+						const auto found = strong && itemId ? strong->data().message(itemId) : nullptr;
+						const auto loaded = strong ? strong->data().peerLoaded(peerId) : nullptr;
+						if (!loaded || (itemId && !found) || !menu->isVisible() || !state.items.contains(ruleId)
+							|| InstallationUiActive() || Core::App().passcodeLocked()) return;
+						const auto request = QString::number(++state.nextInfo);
+						state.pending.emplace(request, PendingInfo{ ruleId, menu.get(), action });
+						QObject::connect(action, &QObject::destroyed, [request] {
+							Get().pending.erase(request);
+						});
+						auto value = target;
+						value.insert(u"request"_q, request);
+						Clicked(ruleId, strong, loaded, found,
+							std::move(value), u"menu_info_open"_q);
+					});
+				};
+			}
+			rows.push_back(std::move(row));
 		} else {
 			edits.push_back({ entry.target, entry.text, std::move(activate), entry.anchor, entry.hide });
 		}
 	}
 	ApplyPluginPopupMenuRules(menu, std::move(rows), std::move(edits));
+}
+
+
+void FillMessageMenu(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<QWidget*> source,
+		HistoryItem *item,
+		MessageMenuContext context) {
+	if (item) {
+		FillPopup(menu, source, item->history()->peer, item, Location::Message,
+			item->topicRootId().bare, std::move(context));
+	}
+}
+
+void FillPeerPopupMenu(
+		not_null<Ui::PopupMenu*> menu,
+		PeerData *peer,
+		const QString &location,
+		qint64 topicId) {
+	if (const auto source = menu->parentWidget()) {
+		FillPopup(menu, source, peer, nullptr, ParseLocation(location), topicId, {});
+	}
 }
 
 namespace Menus {
@@ -267,7 +351,19 @@ void Handle(const QJsonObject &command) {
 		i != end(state.items) && i->second.installationId != installationId) {
 		throw std::runtime_error("Menu item belongs to another installation.");
 	}
-	if (method == u"ui.menu.add"_q) {
+	if (method == u"ui.menu.info"_q) {
+		const auto request = command.value(u"request"_q).toString();
+		const auto i = state.pending.find(request);
+		if (i == end(state.pending) || i->second.rule != ruleId || !state.items.contains(ruleId)) return;
+		const auto row = i->second;
+		state.pending.erase(i);
+		const auto text = command.value(u"text"_q).toString().trimmed();
+		if (row.menu && row.menu->isVisible() && row.row && !text.isEmpty()
+			&& text.size() <= kMaximumText && !InstallationUiActive()
+			&& !Core::App().passcodeLocked()) {
+			row.row->setText(text);
+		}
+	} else if (method == u"ui.menu.add"_q) {
 		auto item = Item{
 			.installationId = installationId,
 			.location = ParseLocation(command.value(u"menu"_q).toString()),
@@ -277,20 +373,21 @@ void Handle(const QJsonObject &command) {
 			.anchor = { command.value(u"anchor"_q).toString(), command.value(u"after"_q).toBool() },
 			.hide = command.value(u"hide"_q).toBool(),
 			.replace = command.value(u"replace"_q).toBool(),
+			.dynamic = command.value(u"dynamic"_q).toBool(),
 		};
-		if (item.informational && item.location != Location::Message) {
+		if (item.informational && item.location == Location::Main) {
 			throw std::runtime_error(Tr(
-				u"Informational rows require a message menu."_q,
-				u"Информационные строки доступны в меню сообщения."_q).toStdString());
+				u"Informational rows require a popup menu."_q,
+				u"Информационные строки доступны во всплывающих меню."_q).toStdString());
 		}
 		const auto anchored = !item.anchor.action.isEmpty();
 		const auto editing = !item.target.isEmpty();
 		const auto changes = anchored || !item.text.isEmpty() || item.replace;
-		if (((anchored || editing) && item.location != Location::Message)
-			|| (anchored && !IsMessageAction(item.anchor.action))
-			|| (editing && (!IsMessageAction(item.target) || item.informational
+		if ((anchored && !IsMenuAction(item.location, item.anchor.action))
+			|| (editing && (!IsMenuAction(item.location, item.target) || item.informational
 				|| (item.target == item.anchor.action) || (item.hide == changes)))
-			|| (!editing && (item.hide || item.replace))) {
+			|| (!editing && (item.hide || item.replace))
+			|| (item.dynamic && !item.informational)) {
 			throw std::runtime_error(Tr(
 				u"Invalid native menu rule."_q,
 				u"Некорректное правило штатного меню."_q).toStdString());
@@ -305,6 +402,20 @@ void Handle(const QJsonObject &command) {
 			}
 			item.kinds.insert(value);
 		}
+		const auto submenu = command.value(u"submenu"_q).toArray();
+		if (!submenu.isEmpty()) {
+			if (submenu.size() > 16 || item.location == Location::Main || editing || item.informational) {
+				throw std::runtime_error(Tr(u"Invalid submenu."_q, u"Некорректное подменю."_q).toStdString());
+			}
+			for (const auto &value : submenu) {
+				const auto label = value.toString().trimmed();
+				if (label.isEmpty() || label.size() > kMaximumText) {
+					throw std::runtime_error(Tr(u"Invalid submenu label."_q,
+						u"Некорректная подпись подменю."_q).toStdString());
+				}
+				item.submenu.push_back(label);
+			}
+		}
 		if (!state.items.contains(ruleId)) {
 			if (state.items.size() >= kMaximumItems) {
 				throw std::runtime_error("Too many plugin menu items.");
@@ -315,6 +426,7 @@ void Handle(const QJsonObject &command) {
 	} else if (method == u"ui.menu.remove"_q) {
 		state.items.erase(ruleId);
 		std::erase(state.order, ruleId);
+		std::erase_if(state.pending, [&](const auto &entry) { return entry.second.rule == ruleId; });
 	} else {
 		throw std::runtime_error("Unknown menu command.");
 	}
@@ -327,6 +439,9 @@ void RemovePlugin(const QString &installationId) {
 	});
 	std::erase_if(state.order, [&](const QString &id) {
 		return !state.items.contains(id);
+	});
+	std::erase_if(state.pending, [&](const auto &entry) {
+		return !state.items.contains(entry.second.rule);
 	});
 }
 

@@ -6,6 +6,8 @@
 
 #include <vector>
 
+class QAction;
+
 namespace Ui {
 class PopupMenu;
 } // namespace Ui
@@ -21,6 +23,8 @@ struct PluginPopupMenuRow {
 	QString text;
 	Fn<void()> activate;
 	PluginPopupMenuAnchor anchor;
+	Fn<void(QAction*)> ready;
+	std::vector<std::pair<QString, Fn<void()>>> submenu;
 };
 
 struct PluginPopupMenuEdit {

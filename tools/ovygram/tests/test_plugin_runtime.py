@@ -24,6 +24,56 @@ class PluginRuntimeTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.profile = self.root / "profile"
 
+    def test_native_settings_save_fields_and_expire_async_choices(self):
+        source = self.root / "native_settings.ovyplugin"
+        source.write_text('''import asyncio
+from base_plugin import BasePlugin
+from ui.settings import AutoSwitch, MultiSelector, Page, PopupSelector, SavedInput
+__id__ = "native_settings"
+__name__ = "Native settings"
+__description__ = "Native settings test."
+__version__ = "1.0"
+__author__ = "Test"
+__platform__ = "desktop"
+__desktop_sdk__ = 6
+class NativeSettings(BasePlugin):
+    def create_settings(self):
+        return [AutoSwitch("use_advanced", "Advanced"), Page("advanced", "Options", [
+            SavedInput("key", "Key", masked=True, visible_when=("use_advanced", True)),
+            PopupSelector("mode", "Mode", self.choices, "a"),
+            MultiSelector("info", "Info", [("id", "ID"), ("time", "Time")]),
+        ])]
+    async def choices(self):
+        await asyncio.sleep(0)
+        return [("a", "First"), ("b", "Second")]
+''', encoding="utf-8")
+        manager = Manager(self.profile)
+        self.addCleanup(manager.shutdown)
+        owner = manager.install(str(source))
+        manager.enable(owner)
+        with self.assertRaises(ValueError):
+            manager.save_setting_field(owner, "key", "hidden")
+        manager.save_setting_field(owner, "use_advanced", True)
+        request = manager.setting_options_start(owner, "mode")
+        manager.save_setting_field(owner, "key", "new")
+        self.assertEqual(manager.setting_options_poll(owner, "mode", request), {"error": True})
+        request = manager.setting_options_start(owner, "mode")
+        deadline = time.monotonic() + 2
+        while True:
+            result = manager.setting_options_poll(owner, "mode", request)
+            if not result.get("loading") or time.monotonic() >= deadline:
+                break
+            time.sleep(.01)
+        self.assertEqual(result, {"options": [["a", "First"], ["b", "Second"]]})
+        with self.assertRaises(ValueError):
+            manager.save_setting_field(owner, "mode", "missing", request)
+        self.assertEqual(manager.save_setting_field(owner, "mode", "b", request), "b")
+        with self.assertRaises(ValueError):
+            manager.save_setting_field(owner, "info", ["id", "id"])
+        self.assertEqual(manager.save_setting_field(owner, "info", ["id", "time"]), ["id", "time"])
+        self.assertEqual(manager.records[owner]["settings"],
+                         {"use_advanced": True, "key": "new", "mode": "b", "info": ["id", "time"]})
+
     def test_proxy_route_selections_survive_restart_and_are_removed_with_owner(self):
         first = Manager(self.profile)
         owner = first.install(str(EXAMPLE))

@@ -81,6 +81,14 @@ tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyzip --setting open_setting
   --screenshot /tmp/plugin-window.png
 tools/ovygram/ui-preview --scenario plugin-message-menu --plugin /abs/path/plugin.ovyplugin \
   --lang ru --screenshot /tmp/plugin-message-menu.png
+tools/ovygram/ui-preview --scenario plugin-message-menu \
+  --plugin tools/ovygram/examples/native_settings.ovyplugin --lang ru \
+  --click 'Настройки чтения' --click 'Режим чтения' --click 'Компактный' \
+  --screenshot /tmp/plugin-reading-mode.png
+tools/ovygram/ui-preview --scenario plugin-message-menu \
+  --plugin tools/ovygram/examples/native_settings.ovyplugin --lang en \
+  --click 'Reading preferences' --click 'Advanced' --click 'Show message details' \
+  --screenshot /tmp/plugin-reading-details.png
 ```
 
 Без `--menu` и `--setting` открывается поверхность, которую плагин показывает
@@ -90,7 +98,9 @@ tools/ovygram/ui-preview --scenario plugin-message-menu --plugin /abs/path/plugi
 локальные обработчики. `Section` в предпросмотре показан в отдельной панели.
 `--scenario plugin-message-menu` с `--plugin` применяет правила плагина к
 меню вымышленного сообщения в личном чате. `--click` вызывает действие по
-подписи с этим сообщением в `MenuContext`.
+подписи с этим сообщением в `MenuContext`. Повторяйте `--click` для перехода
+через несколько окон и выбора значения. Для динамических строк и списков
+проверьте появление результата, закрытие и повторное открытие окна.
 Для способов открытия, связанных с реальным чатом, добавьте вызов того же
 построителя из тестового пункта главного меню.
 
