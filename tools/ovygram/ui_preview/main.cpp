@@ -48,6 +48,7 @@
 #include <QtGui/QPainter>
 #include <QtTest/QTest>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QTextEdit>
 
 #include <algorithm>
@@ -352,6 +353,59 @@ void Click(QWidget *root, const QString &name) {
 	Check(button != nullptr, "Expected control is not visible.");
 	QTest::mouseClick(button, Qt::LeftButton);
 	QApplication::processEvents();
+}
+
+void VerifySettingsAutosave() {
+	auto saves = QStringList();
+	auto layout = Ui::VerticalLayout(nullptr);
+	auto autoField = QJsonObject{
+		{ u"kind"_q, u"saved_input"_q }, { u"key"_q, u"auto"_q },
+		{ u"text"_q, Ovygram::Tr(u"Autosave", u"Автосохранение") },
+		{ u"value"_q, u"initial"_q }, { u"save_on"_q, u"blur"_q },
+	};
+	auto manualField = autoField;
+	manualField.insert(u"key"_q, u"manual"_q);
+	manualField.remove(u"save_on"_q);
+	Ovygram::AddPluginSettings(&layout, { autoField, manualField }, [](QJsonValue, bool) {},
+		[](QJsonObject) {}, { .save = [&](QString key, QJsonValue value, QString) {
+			saves.push_back(key + u'=' + value.toString());
+			return value != QJsonValue(u"retry"_q) || saves.count(u"auto=retry"_q) > 1;
+		} });
+	layout.resizeToWidth(440);
+	layout.show();
+	layout.activateWindow();
+	QApplication::processEvents();
+	const auto inputs = layout.findChildren<QLineEdit*>();
+	Check(inputs.size() == 2, "Expected two settings inputs.");
+	const auto automatic = inputs[0];
+	const auto manual = inputs[1];
+	const auto save = Ovygram::Tr(u"Save", u"Сохранить");
+	Check(!ByName(automatic->parentWidget(), save) && ByName(manual->parentWidget(), save)
+		&& automatic->width() > manual->width(), "Only the manual field should have a Save button.");
+	const auto edit = [](QLineEdit *input, const char *value) {
+		input->setFocus();
+		Check(input->hasFocus(), "Expected the settings field to have focus.");
+		input->selectAll();
+		QTest::keyClicks(input, value);
+	};
+	edit(automatic, "blur");
+	Check(saves.isEmpty(), "Typing alone must not save the setting.");
+	manual->setFocus();
+	Check(saves == QStringList{ u"auto=blur"_q }, "Blurring the field must save once.");
+	edit(automatic, "retry");
+	QTest::keyClick(automatic, Qt::Key_Return);
+	Check(saves.size() == 2 && automatic->text() == u"retry"_q,
+		"A rejected Enter save should preserve the text.");
+	QTest::keyClick(automatic, Qt::Key_Return);
+	manual->setFocus();
+	Check(saves == QStringList{ u"auto=blur"_q, u"auto=retry"_q, u"auto=retry"_q },
+		"Enter should retry and save once without repeating on blur.");
+	edit(manual, "button");
+	QTest::keyClick(manual, Qt::Key_Return);
+	automatic->setFocus();
+	Check(saves.size() == 3, "A manual field should wait for its Save button.");
+	Click(&layout, save);
+	Check(saves.size() == 4 && saves.back() == u"manual=button"_q, "Save must work in manual mode.");
 }
 
 QString PluginSubscriptionsName() {
@@ -1145,7 +1199,9 @@ void Preview::runPreviewAction(int index) {
 }
 
 void Preview::verify() {
-	if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
+	if (_scenario == u"settings-autosave"_q) {
+		VerifySettingsAutosave();
+	} else if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
 		auto empty = Ui::VerticalLayout(this);
 		Ovygram::AddPluginMainMenuGroup(&empty, {});
 		Check(empty.count() == 0, "An empty plugin menu should be omitted.");
@@ -1418,7 +1474,8 @@ int main(int argc, char **argv) {
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
-			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q }.contains(scenario), "Unknown preview scenario.");
+			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
+			u"settings-autosave"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),
 			"Use --plugin with --menu or --setting.");

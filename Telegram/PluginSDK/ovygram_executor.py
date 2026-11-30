@@ -280,7 +280,8 @@ class Executor:
                     if isinstance(item, AutoSwitch):
                         field.update(kind="auto_switch", value=bool(value))
                     elif isinstance(item, SavedInput):
-                        field.update(kind="saved_input", value=str(value), masked=item.masked)
+                        field.update(kind="saved_input", value=str(value), masked=item.masked,
+                                     save_on=item.save_on)
                     else:
                         dynamic = callable(item.options)
                         if dynamic:

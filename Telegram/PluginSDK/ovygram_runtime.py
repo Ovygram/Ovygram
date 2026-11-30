@@ -161,7 +161,7 @@ _EDITABLE_FIELDS = {
 for _kind, _type in _EDITABLE_FIELDS.items():
     SETTING_KINDS[_kind] = {"key": str, "text": str, "value": _type,
                             "visible_when": list, "enabled_when": list}
-SETTING_KINDS["saved_input"]["masked"] = bool
+SETTING_KINDS["saved_input"].update(masked=bool, save_on=str)
 _SELECTION_FIELDS = ("popup_selector", "multi_selector")
 for _kind in _SELECTION_FIELDS:
     SETTING_KINDS[_kind].update(options=list, dynamic=bool)
@@ -204,6 +204,9 @@ def checked_settings(fields, depth=0):
             raise ValueError(tr("Invalid selector definition.", "Некорректное описание списка."))
         if field["kind"] == "link" and not field["text"].strip():
             raise ValueError(tr("Settings link requires a non-empty title.", "Ссылка на настройки требует непустое название."))
+        if field["kind"] == "saved_input" and field["save_on"] not in ("button", "blur"):
+            raise ValueError(tr("Use 'button' or 'blur' for save_on.",
+                                "Укажите 'button' или 'blur' в save_on."))
         if field["kind"] == "page":
             checked_settings(field["fields"], depth + 1)
         if field["kind"] in _EDITABLE_FIELDS:
@@ -1355,6 +1358,8 @@ class Manager:
             selected = value if field["kind"] == "multi_selector" else [value]
             if options is None or not _valid_option_ids(selected) or not set(selected).issubset(option[0] for option in options):
                 raise ValueError(tr("This choice is unavailable.", "Этот вариант недоступен."))
+        if field["kind"] == "saved_input" and field["save_on"] == "blur" and value == field["value"]:
+            return value
         self.set_setting(installation_id, key, value)
         try:
             self.host.call("settings_changed", installation_id=installation_id, key=key, value=value)

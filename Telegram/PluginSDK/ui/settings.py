@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from collections.abc import Awaitable, Callable
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class SavedInput:
     masked: bool = False
     visible_when: tuple[str, bool | str] | None = None
     enabled_when: tuple[str, bool | str] | None = None
+    save_on: Literal["button", "blur"] = field(default="button", kw_only=True)
 
 
 @dataclass(frozen=True)

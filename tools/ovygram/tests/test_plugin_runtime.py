@@ -7,13 +7,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
 EXAMPLE = ROOT / "tools/ovygram/examples/lifecycle.ovyplugin"
 sys.path.insert(0, str(ROOT / "Telegram/PluginSDK"))
-from ovygram_runtime import InProcessManager as Manager, read_package
+from ovygram_runtime import InProcessManager as Manager, checked_settings, read_package
 from ovygram_package import InvalidPlugin
 
 
@@ -39,7 +40,8 @@ __desktop_sdk__ = 6
 class NativeSettings(BasePlugin):
     def create_settings(self):
         return [AutoSwitch("use_advanced", "Advanced"), Page("advanced", "Options", [
-            SavedInput("key", "Key", masked=True, visible_when=("use_advanced", True)),
+            SavedInput("key", "Key", masked=True, visible_when=("use_advanced", True), save_on="blur"),
+            SavedInput("caption", "Caption"),
             PopupSelector("mode", "Mode", self.choices, "a"),
             MultiSelector("info", "Info", [("id", "ID"), ("time", "Time")]),
         ])]
@@ -51,11 +53,18 @@ class NativeSettings(BasePlugin):
         self.addCleanup(manager.shutdown)
         owner = manager.install(str(source))
         manager.enable(owner)
+        advanced = manager.settings(owner)[1]["fields"]
+        self.assertEqual([field["save_on"] for field in advanced[:2]], ["blur", "button"])
+        with self.assertRaisesRegex(ValueError, "save_on"):
+            checked_settings([dict(advanced[1], save_on="unknown")])
         with self.assertRaises(ValueError):
             manager.save_setting_field(owner, "key", "hidden")
         manager.save_setting_field(owner, "use_advanced", True)
         request = manager.setting_options_start(owner, "mode")
-        manager.save_setting_field(owner, "key", "new")
+        with patch.object(manager.host, "call", wraps=manager.host.call) as call:
+            self.assertEqual(manager.save_setting_field(owner, "key", "new"), "new")
+            self.assertEqual(manager.save_setting_field(owner, "key", "new"), "new")
+        self.assertEqual([args.args[0] for args in call.call_args_list].count("settings_changed"), 1)
         self.assertEqual(manager.setting_options_poll(owner, "mode", request), {"error": True})
         request = manager.setting_options_start(owner, "mode")
         deadline = time.monotonic() + 2

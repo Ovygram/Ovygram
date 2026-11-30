@@ -48,7 +48,7 @@ class ReadingPreferences(BasePlugin):
                           self.load_modes, "focus"),
             SavedInput("signature", self.tr({"en": "Note caption", "ru": "Подпись заметки"}),
                        self.tr({"en": "Personal note", "ru": "Личная заметка"}),
-                       visible_when=("presentation", "focus")),
+                       visible_when=("presentation", "focus"), save_on="blur"),
             Page("advanced", self.tr({"en": "Advanced", "ru": "Дополнительно"}), [
                 AutoSwitch("show_badge", self.tr({"en": "Show indicator", "ru": "Показывать индикатор"})),
                 MultiSelector("details", self.tr({"en": "Show message details", "ru": "Данные сообщения"}), [

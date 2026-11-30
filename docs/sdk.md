@@ -375,9 +375,11 @@ def create_settings(self):
 `create_settings()` принимает новые элементы из `ui.settings`:
 
 - `AutoSwitch(key, text, default=False)` сохраняет значение при нажатии.
-- `SavedInput(key, text, default="", masked=False)` сохраняет одно поле кнопкой
-  рядом с вводом. `masked` скрывает ввод на экране. Значение хранится в
-  настройках установки, как и у обычного поля.
+- `SavedInput(key, text, default="", masked=False, save_on="button")` сохраняет
+  одно поле кнопкой рядом с вводом. С `save_on="blur"` кнопка исчезает и поле
+  сохраняется при потере фокуса или нажатии Enter, если текст изменился.
+  `masked` скрывает ввод на экране. Значение хранится в настройках установки,
+  как и у обычного поля.
 - `PopupSelector(key, text, options, default)` показывает текущий вариант
   справа. Щелчок открывает нативный выбор и сразу сохраняет ID при выборе.
 - `MultiSelector(key, text, options, default=[])` сохраняет список ID после

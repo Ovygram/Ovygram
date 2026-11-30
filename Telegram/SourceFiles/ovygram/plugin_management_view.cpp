@@ -562,7 +562,7 @@ void BuildPluginSettings(
 			} else if (kind == u"saved_input"_q) {
 				const auto line = row->add(object_ptr<Ui::RpWidget>(row), st::settingsPluginTextMargin);
 				const auto input = Ui::CreateChild<Ui::MaskedInputField>(
-					line, st::defaultInputField, rpl::single(text), initial.toString());
+					line, st::defaultInputField, rpl::single(text), committed->current().value(key).toString());
 				if (field.value(u"masked"_q).toBool()) input->setEchoMode(QLineEdit::Password);
 				input->setAccessibleName(text);
 				if (editor.focusField == key) {
@@ -570,19 +570,35 @@ void BuildPluginSettings(
 						if (input->isVisible() && input->isEnabled()) input->setFocusFast();
 					});
 				}
-				const auto button = Ui::CreateChild<Ui::SettingsButton>(
+				const auto autosave = field.value(u"save_on"_q).toString() == u"blur"_q;
+				const auto button = autosave ? nullptr : Ui::CreateChild<Ui::SettingsButton>(
 					line, rpl::single(Tr(u"Save"_q, u"Сохранить"_q)), st::settingsPluginSave);
-				button->setClickedCallback([=] { commit(input->text()); });
+				if (button) {
+					button->setClickedCallback([=] { commit(input->text()); });
+				} else {
+					const auto saveInput = [=] {
+						const auto value = input->text();
+						if (value == committed->current().value(key).toString() || commit(value)) {
+							input->hideError();
+						} else {
+							input->showErrorNoFocus();
+						}
+					};
+					QObject::connect(input, &Ui::MaskedInputField::blurred, input, saveInput);
+					QObject::connect(input, &Ui::MaskedInputField::submitted, input, saveInput);
+				}
 				const auto size = st::settingsPluginTextMargin.left();
 				line->widthValue() | rpl::on_next([=](int width) {
 					if (width <= 0) return;
-					const auto buttonWidth = button->fullTextWidth() + 2 * size;
-					const auto gap = size / 2;
+					const auto buttonWidth = button ? button->fullTextWidth() + 2 * size : 0;
+					const auto gap = button ? size / 2 : 0;
 					input->resizeToWidth(std::max(1, width - buttonWidth - gap));
-					button->resizeToWidth(buttonWidth);
 					input->moveToLeft(0, 0, width);
-					button->moveToRight(0, 0, width);
-					line->resize(width, std::max(input->height(), button->height()));
+					if (button) {
+						button->resizeToWidth(buttonWidth);
+						button->moveToRight(0, 0, width);
+					}
+					line->resize(width, button ? std::max(input->height(), button->height()) : input->height());
 				}, line->lifetime());
 			} else if (editor.open) {
 				const auto options = std::make_shared<rpl::variable<QJsonArray>>(
