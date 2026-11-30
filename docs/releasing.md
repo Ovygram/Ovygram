@@ -8,8 +8,10 @@ the sources with these assets:
 | Windows x64 ZIP, Setup EXE and their `.sha256` files | GitHub Actions, `ovygram-windows.yml` in `plugins` mode |
 | `ovygram-<version>-linux-x86_64.tar.xz` and `.sha256` | `tools/ovygram/package_linux.py` on Arch Linux |
 
-The versions are `OVYGRAM_VERSION` and `CLIENT_VERSION` in
-`tools/ovygram/baseline.py`; the About box shows the same version.
+Set the Ovygram version in `OvygramVersionStr` in
+[`Telegram/SourceFiles/core/version.h`](../Telegram/SourceFiles/core/version.h).
+The About box, updater and packaging read this value. `CLIENT_VERSION` in
+`tools/ovygram/baseline.py` tracks the pinned Telegram release.
 
 Ovygram uses its own signed manifest and Windows updater. The Windows Setup
 EXE provides installation for the current user.
