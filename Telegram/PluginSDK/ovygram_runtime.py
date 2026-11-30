@@ -151,16 +151,17 @@ MAX_PLUGIN_ERROR = 500
 MAX_SETTINGS = 256
 SETTING_KINDS = {"header": {"text": str}, "button": {"key": str, "text": str, "action_id": str},
                  "link": {"key": str, "text": str, "action_id": str, "description": str},
-                 "switch": {"key": str, "text": str, "value": bool},
-                 "input": {"key": str, "text": str, "value": str},
-                 "selector": {"key": str, "text": str, "value": int, "items": list},
                  "page": {"key": str, "text": str, "fields": list}}
 _EDITABLE_FIELDS = {
+    "switch": bool, "input": str, "selector": int,
     "auto_switch": bool, "saved_input": str, "popup_selector": str, "multi_selector": list,
 }
-for _kind, _type in _EDITABLE_FIELDS.items():
-    SETTING_KINDS[_kind] = {"key": str, "text": str, "value": _type,
-                            "visible_when": list, "enabled_when": list}
+SETTING_KINDS.update({kind: {"key": str, "text": str, "value": value_type, "default": value_type}
+                      for kind, value_type in _EDITABLE_FIELDS.items()})
+for _kind in ("auto_switch", "saved_input", "popup_selector", "multi_selector"):
+    SETTING_KINDS[_kind].update(visible_when=list, enabled_when=list)
+SETTING_KINDS["selector"]["items"] = list
+SETTING_KINDS["input"]["save_on"] = str
 SETTING_KINDS["saved_input"].update(masked=bool, save_on=str)
 _SELECTION_FIELDS = ("popup_selector", "multi_selector")
 for _kind in _SELECTION_FIELDS:
@@ -200,22 +201,24 @@ def checked_settings(fields, depth=0):
             raise ValueError(tr("Invalid setting definition.", "Некорректное описание настройки."))
         if field["kind"] == "selector" and (
                 not field["items"] or not all(isinstance(text, str) for text in field["items"])
-                or not 0 <= field["value"] < len(field["items"])):
+                or any(not 0 <= field[name] < len(field["items"]) for name in ("value", "default"))):
             raise ValueError(tr("Invalid selector definition.", "Некорректное описание списка."))
         if field["kind"] == "link" and not field["text"].strip():
             raise ValueError(tr("Settings link requires a non-empty title.", "Ссылка на настройки требует непустое название."))
-        if field["kind"] == "saved_input" and field["save_on"] not in ("button", "blur"):
-            raise ValueError(tr("Use 'button' or 'blur' for save_on.",
-                                "Укажите 'button' или 'blur' в save_on."))
+        if field["kind"] in ("input", "saved_input") and field["save_on"] not in ("button", "blur"):
+            raise ValueError(tr("Use 'button' or 'blur' for save_on.", "Укажите 'button' или 'blur' в save_on."))
         if field["kind"] == "page":
             checked_settings(field["fields"], depth + 1)
         if field["kind"] in _EDITABLE_FIELDS:
+            if len(json.dumps(field["default"], ensure_ascii=False)) > 65536:
+                raise ValueError(tr("Default value is too large.", "Значение по умолчанию слишком большое."))
             for name in ("visible_when", "enabled_when"):
-                condition = field[name]
+                condition = field.get(name)
                 if condition and (len(condition) != 2 or type(condition[0]) is not str
                                   or type(condition[1]) not in (bool, str)):
                     raise ValueError(tr("Invalid field condition.", "Некорректное условие поля."))
-        if field["kind"] == "multi_selector" and not _valid_option_ids(field["value"]):
+        if field["kind"] == "multi_selector" and any(
+                not _valid_option_ids(field[name]) for name in ("value", "default")):
             raise ValueError(tr("Invalid selected options.", "Некорректные выбранные варианты."))
         if field["kind"] in _SELECTION_FIELDS:
             options = field["options"]
@@ -231,7 +234,7 @@ def checked_settings(fields, depth=0):
         if any(dependency not in values or type(values[dependency]) is not type(expected)
                or dependency == field["key"]
                for field in rows if field["kind"] in _EDITABLE_FIELDS
-               for name in ("visible_when", "enabled_when") if field[name]
+               for name in ("visible_when", "enabled_when") if field.get(name)
                for dependency, expected in (field[name],)):
             raise ValueError(tr("Invalid field dependency.", "Некорректная зависимость поля."))
     return fields
@@ -1347,25 +1350,51 @@ class Manager:
         if field is None or type(value) is not _EDITABLE_FIELDS[field["kind"]]:
             raise ValueError(tr("Invalid setting field.", "Некорректное поле настройки."))
         for name in ("visible_when", "enabled_when"):
-            if field[name]:
+            if field.get(name):
                 dependency, expected = field[name]
                 if fields[dependency]["value"] != expected:
                     raise ValueError(tr("This field is unavailable.", "Это поле недоступно."))
-        if field["kind"] in _SELECTION_FIELDS:
+        kind = field["kind"]
+        if kind == "selector" and not 0 <= value < len(field["items"]):
+            raise ValueError(tr("Invalid selector value.", "Некорректное значение списка."))
+        if kind in _SELECTION_FIELDS:
             options = field["options"]
             if field["dynamic"]:
                 options = self.setting_options_poll(installation_id, key, request).get("options")
-            selected = value if field["kind"] == "multi_selector" else [value]
+            selected = value if kind == "multi_selector" else [value]
             if options is None or not _valid_option_ids(selected) or not set(selected).issubset(option[0] for option in options):
                 raise ValueError(tr("This choice is unavailable.", "Этот вариант недоступен."))
-        if field["kind"] == "saved_input" and field["save_on"] == "blur" and value == field["value"]:
+        if value == field["value"]:
             return value
         self.set_setting(installation_id, key, value)
+        if kind == "multi_selector" and field["dynamic"]:
+            # Keep this open selector usable. Changes to other fields still stale its options.
+            self._settings_option_requests[installation_id, key] = (
+                request, copy.deepcopy(self.records[installation_id]["settings"]))
+        self.notify_settings_changed(installation_id, {key: value})
+        return value
+
+    def reset_settings(self, installation_id):
+        fields = [field for field in _settings_rows(self.settings(installation_id))
+                  if field["kind"] in _EDITABLE_FIELDS]
+        defaults = {field["key"]: field["default"] for field in fields}
+        record = self.records[installation_id]
+        settings = {**record["settings"], **defaults}
+        if settings != record["settings"]:
+            self.change_record(installation_id, {**record, "settings": settings})
+            self.push_settings(installation_id)
+        for key in defaults:
+            self._settings_option_requests.pop((installation_id, key), None)
+        self.notify_settings_changed(installation_id, {field["key"]: field["default"] for field in fields
+                                                        if field["value"] != field["default"]})
+
+    def notify_settings_changed(self, installation_id, values):
+        if not values:
+            return
         try:
-            self.host.call("settings_changed", installation_id=installation_id, key=key, value=value)
+            self.host.call("settings_changed", installation_id=installation_id, values=values)
         except HostError:
             self.logger.warning("Could not notify plugin %s after saving a setting", installation_id)
-        return value
 
     def set_language(self, language, base_language=""):
         self.language, self.base_language = _set_i18n_language(language, base_language)
@@ -1452,6 +1481,7 @@ class Manager:
             "enable": self.enable,
             "disable": self.disable, "rollback": self.rollback, "remove": self.remove,
             "resume": self.resume, "settings": self.settings, "save_settings": self.save_settings,
+            "reset_settings": self.reset_settings,
             "settings_action": self.settings_action, "save_setting_field": self.save_setting_field,
             "setting_options_start": self.setting_options_start, "setting_options_poll": self.setting_options_poll,
             "share_file": self.share_file,

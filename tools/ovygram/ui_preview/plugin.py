@@ -134,8 +134,10 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
                         manager.forward("complete", None, request=event["request"])
                     elif kind == "setting":
                         manager.settings_action(identity, event["action_id"])
-                    elif kind == "save":
-                        manager.save_settings(identity, event["values"])
+                    elif kind == "reset_settings":
+                        manager.reset_settings(identity)
+                        option_requests.clear()
+                        send({"method": "preview.settings_reset", "fields": manager.settings(identity)})
                     elif kind == "save_field":
                         actual = option_requests.get(event.get("request"), (None, "", True))[1]
                         manager.save_setting_field(identity, event["key"], event["value"], actual)

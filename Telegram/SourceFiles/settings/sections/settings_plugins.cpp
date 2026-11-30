@@ -411,15 +411,6 @@ void PluginDetails::addSettings(const QJsonArray &fields) {
 				{ u"installation_id"_q, _installationId },
 				{ u"action_id"_q, actionId } }, _notice);
 			QTimer::singleShot(0, this, [this] { refresh(); });
-		},
-		[this](QJsonObject values) {
-			if (!Request({
-				{ u"action"_q, u"save_settings"_q },
-				{ u"installation_id"_q, _installationId },
-				{ u"values"_q, values },
-			}, _notice).isUndefined()) {
-				_notice = Ovygram::Tr(u"Settings saved."_q, u"Настройки сохранены."_q);
-			}
 		}, {
 			.save = [weak = QPointer<PluginDetails>(this)](QString key, QJsonValue value, QString request) {
 				if (!weak) return false;
@@ -432,6 +423,20 @@ void PluginDetails::addSettings(const QJsonArray &fields) {
 					weak->controller()->window().showToast(weak->_notice);
 					return false;
 				}
+				return true;
+			},
+			.reset = [weak = QPointer<PluginDetails>(this)] {
+				if (!weak) return false;
+				const auto result = Request({
+					{ u"action"_q, u"reset_settings"_q },
+					{ u"installation_id"_q, weak->_installationId },
+				}, weak->_notice);
+				if (result.isUndefined()) {
+					weak->controller()->window().showToast(weak->_notice);
+					return false;
+				}
+				weak->_notice = QString();
+				QTimer::singleShot(0, weak.data(), [weak] { if (weak) weak->refresh(); });
 				return true;
 			},
 			.open = [weak = QPointer<PluginDetails>(this)](auto build) {

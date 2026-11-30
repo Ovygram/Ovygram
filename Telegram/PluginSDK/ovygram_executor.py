@@ -269,7 +269,8 @@ class Executor:
                 value = None if isinstance(item, (Button, Page)) else context.get(item.key, item.default)
                 field = {"key": item.key, "text": item.text}
                 if isinstance(item, Page):
-                    if not all(isinstance(child, (Header, AutoSwitch, SavedInput, PopupSelector, MultiSelector, Page))
+                    if not all(isinstance(child, (Header, Switch, Input, Selector,
+                                                  AutoSwitch, SavedInput, PopupSelector, MultiSelector, Page))
                                for child in item.fields):
                         raise ValueError(tr("Settings pages require individually saved fields.",
                                             "В подразделах нужны поля с отдельным сохранением."))
@@ -278,10 +279,10 @@ class Executor:
                     field.update(visible_when=list(item.visible_when or ()),
                                  enabled_when=list(item.enabled_when or ()))
                     if isinstance(item, AutoSwitch):
-                        field.update(kind="auto_switch", value=bool(value))
+                        field.update(kind="auto_switch", value=bool(value), default=bool(item.default))
                     elif isinstance(item, SavedInput):
-                        field.update(kind="saved_input", value=str(value), masked=item.masked,
-                                     save_on=item.save_on)
+                        field.update(kind="saved_input", value=str(value), default=str(item.default),
+                                     masked=item.masked, save_on=item.save_on)
                     else:
                         dynamic = callable(item.options)
                         if dynamic:
@@ -289,6 +290,7 @@ class Executor:
                         multi = isinstance(item, MultiSelector)
                         field.update(kind="multi_selector" if multi else "popup_selector",
                                      value=value if multi else str(value), dynamic=dynamic,
+                                     default=item.default if multi else str(item.default),
                                      options=[] if dynamic else self.encode_options(item.options))
                 elif isinstance(item, Button):
                     if not callable(item.on_click):
@@ -308,17 +310,18 @@ class Executor:
                             ))
                         field.update(kind="link", description=item.description)
                 elif isinstance(item, Switch):
-                    field.update(kind="switch", value=bool(value))
+                    field.update(kind="switch", value=bool(value), default=bool(item.default))
                 elif isinstance(item, Input):
-                    field.update(kind="input", value=str(value))
+                    field.update(kind="input", value=str(value), default=str(item.default), save_on=item.save_on)
                 else:
                     if not item.items or not all(isinstance(text, str) for text in item.items):
                         raise ValueError(tr(
                             "Selector requires a non-empty list of strings.",
                             "Selector требует непустой список строк.",
                         ))
-                    index = value if type(value) is int and 0 <= value < len(item.items) else 0
-                    field.update(kind="selector", value=index, items=list(item.items))
+                    default = item.default if type(item.default) is int and 0 <= item.default < len(item.items) else 0
+                    index = value if type(value) is int and 0 <= value < len(item.items) else default
+                    field.update(kind="selector", value=index, default=default, items=list(item.items))
                 result.append(field)
             return result
 
@@ -381,15 +384,16 @@ class Executor:
         if inspect.iscoroutine(result):
             self.runtime.schedule(action["context"], result)
 
-    def settings_changed(self, installation_id, key, value):
+    def settings_changed(self, installation_id, values):
         instance, context, _ = self.loaded[installation_id]
 
-        async def notify():
+        async def notify(key, value):
             result = instance.on_settings_changed(key, value)
             if inspect.isawaitable(result):
                 await result
 
-        self.runtime.schedule(context, notify())
+        for key, value in values.items():
+            self.runtime.schedule(context, notify(key, value))
 
     def shutdown(self):
         for installation_id in reversed(tuple(self.loaded)):

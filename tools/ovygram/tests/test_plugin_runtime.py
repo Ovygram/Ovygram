@@ -41,13 +41,15 @@ class NativeSettings(BasePlugin):
     def create_settings(self):
         return [AutoSwitch("use_advanced", "Advanced"), Page("advanced", "Options", [
             SavedInput("key", "Key", masked=True, visible_when=("use_advanced", True), save_on="blur"),
-            SavedInput("caption", "Caption"),
+            SavedInput("caption", "Caption", save_on="button"),
             PopupSelector("mode", "Mode", self.choices, "a"),
-            MultiSelector("info", "Info", [("id", "ID"), ("time", "Time")]),
+            MultiSelector("info", "Info", self.details, default=["id"]),
         ])]
     async def choices(self):
         await asyncio.sleep(0)
         return [("a", "First"), ("b", "Second")]
+    async def details(self):
+        return [("id", "ID"), ("time", "Time")]
 ''', encoding="utf-8")
         manager = Manager(self.profile)
         self.addCleanup(manager.shutdown)
@@ -66,22 +68,50 @@ class NativeSettings(BasePlugin):
             self.assertEqual(manager.save_setting_field(owner, "key", "new"), "new")
         self.assertEqual([args.args[0] for args in call.call_args_list].count("settings_changed"), 1)
         self.assertEqual(manager.setting_options_poll(owner, "mode", request), {"error": True})
-        request = manager.setting_options_start(owner, "mode")
-        deadline = time.monotonic() + 2
-        while True:
-            result = manager.setting_options_poll(owner, "mode", request)
-            if not result.get("loading") or time.monotonic() >= deadline:
-                break
-            time.sleep(.01)
+        def options(field):
+            request_id = manager.setting_options_start(owner, field)
+            deadline = time.monotonic() + 2
+            while True:
+                result = manager.setting_options_poll(owner, field, request_id)
+                if not result.get("loading") or time.monotonic() >= deadline:
+                    return request_id, result
+                time.sleep(.01)
+
+        request, result = options("mode")
         self.assertEqual(result, {"options": [["a", "First"], ["b", "Second"]]})
         with self.assertRaises(ValueError):
             manager.save_setting_field(owner, "mode", "missing", request)
         self.assertEqual(manager.save_setting_field(owner, "mode", "b", request), "b")
+        request, _ = options("info")
         with self.assertRaises(ValueError):
-            manager.save_setting_field(owner, "info", ["id", "id"])
-        self.assertEqual(manager.save_setting_field(owner, "info", ["id", "time"]), ["id", "time"])
+            manager.save_setting_field(owner, "info", ["id", "id"], request)
+        self.assertEqual(manager.save_setting_field(owner, "info", ["id", "time"], request), ["id", "time"])
+        self.assertEqual(manager.save_setting_field(owner, "info", ["time"], request), ["time"])
         self.assertEqual(manager.records[owner]["settings"],
-                         {"use_advanced": True, "key": "new", "mode": "b", "info": ["id", "time"]})
+                         {"use_advanced": True, "key": "new", "mode": "b", "info": ["time"]})
+        manager.reset_settings(owner)
+        self.assertEqual(manager.setting_options_poll(owner, "info", request), {"error": True})
+        self.assertEqual(manager.records[owner]["settings"],
+                         {"use_advanced": False, "key": "", "caption": "", "mode": "a", "info": ["id"]})
+
+    def test_standard_fields_save_individually_and_reset_preserves_other_data(self):
+        manager = Manager(self.profile)
+        self.addCleanup(manager.shutdown)
+        owner = manager.install(str(EXAMPLE))
+        manager.enable(owner)
+        manager.set_setting(owner, "note", "account note", account_id="1")
+        fields = [field for field in manager.settings(owner) if "default" in field]
+        defaults = {field["key"]: field["default"] for field in fields}
+        self.assertEqual(fields[1]["save_on"], "blur")
+        changes = {"enabled_example": True, "greeting": "Changed", "choice": 1}
+        for key, value in changes.items():
+            self.assertEqual(manager.save_setting_field(owner, key, value), value)
+        with patch.object(manager.host, "call", wraps=manager.host.call) as call:
+            manager.reset_settings(owner)
+        self.assertEqual([args.kwargs["values"] for args in call.call_args_list
+                          if args.args[0] == "settings_changed"], [defaults])
+        self.assertEqual(manager.records[owner]["settings"], {"load_count": 1, **defaults})
+        self.assertEqual(manager.records[owner]["account_settings"], {"1": {"note": "account note"}})
 
     def test_proxy_route_selections_survive_restart_and_are_removed_with_owner(self):
         first = Manager(self.profile)

@@ -36,6 +36,7 @@ class Input:
     key: str
     text: str
     default: str = ""
+    save_on: Literal["button", "blur"] = field(default="blur", kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,7 @@ class SavedInput:
     masked: bool = False
     visible_when: tuple[str, bool | str] | None = None
     enabled_when: tuple[str, bool | str] | None = None
-    save_on: Literal["button", "blur"] = field(default="button", kw_only=True)
+    save_on: Literal["button", "blur"] = field(default="blur", kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -90,4 +91,4 @@ class MultiSelector:
 class Page:
     key: str
     text: str
-    fields: list[AutoSwitch | SavedInput | PopupSelector | MultiSelector | Header | Page]
+    fields: list[Switch | Input | Selector | AutoSwitch | SavedInput | PopupSelector | MultiSelector | Header | Page]

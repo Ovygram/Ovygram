@@ -358,17 +358,31 @@ void Click(QWidget *root, const QString &name) {
 void VerifySettingsAutosave() {
 	auto saves = QStringList();
 	auto layout = Ui::VerticalLayout(nullptr);
-	auto autoField = QJsonObject{
-		{ u"kind"_q, u"saved_input"_q }, { u"key"_q, u"auto"_q },
+	const auto basicInput = QJsonObject{
+		{ u"kind"_q, u"input"_q }, { u"key"_q, u"auto"_q },
 		{ u"text"_q, Ovygram::Tr(u"Autosave", u"Автосохранение") },
-		{ u"value"_q, u"initial"_q }, { u"save_on"_q, u"blur"_q },
+		{ u"value"_q, u"initial"_q },
 	};
-	auto manualField = autoField;
-	manualField.insert(u"key"_q, u"manual"_q);
-	manualField.remove(u"save_on"_q);
-	Ovygram::AddPluginSettings(&layout, { autoField, manualField }, [](QJsonValue, bool) {},
-		[](QJsonObject) {}, { .save = [&](QString key, QJsonValue value, QString) {
-			saves.push_back(key + u'=' + value.toString());
+	auto maskedInput = basicInput;
+	maskedInput.insert(u"kind"_q, u"saved_input"_q);
+	maskedInput.insert(u"key"_q, u"masked"_q);
+	maskedInput.insert(u"masked"_q, true);
+	auto manualInput = basicInput;
+	manualInput.insert(u"key"_q, u"manual"_q);
+	manualInput.insert(u"save_on"_q, u"button"_q);
+	const auto toggle = Ovygram::Tr(u"Enable feature", u"Включить функцию");
+	const auto choice = Ovygram::Tr(u"Second option", u"Второй вариант");
+	const auto fields = QJsonArray{ basicInput, maskedInput, manualInput, QJsonObject{
+		{ u"kind"_q, u"switch"_q }, { u"key"_q, u"switch"_q },
+		{ u"text"_q, toggle }, { u"value"_q, false },
+	}, QJsonObject{
+		{ u"kind"_q, u"selector"_q }, { u"key"_q, u"selector"_q },
+		{ u"text"_q, Ovygram::Tr(u"Options", u"Варианты") }, { u"value"_q, 0 },
+		{ u"items"_q, QJsonArray{ Ovygram::Tr(u"First option", u"Первый вариант"), choice } },
+	} };
+	Ovygram::AddPluginSettings(&layout, fields, [](QJsonValue, bool) {},
+		{ .save = [&](QString key, QJsonValue value, QString) {
+			saves.push_back(key + u'=' + value.toVariant().toString());
 			return value != QJsonValue(u"retry"_q) || saves.count(u"auto=retry"_q) > 1;
 		} });
 	layout.resizeToWidth(440);
@@ -376,12 +390,15 @@ void VerifySettingsAutosave() {
 	layout.activateWindow();
 	QApplication::processEvents();
 	const auto inputs = layout.findChildren<QLineEdit*>();
-	Check(inputs.size() == 2, "Expected two settings inputs.");
+	Check(inputs.size() == 3, "Expected three settings inputs.");
 	const auto automatic = inputs[0];
-	const auto manual = inputs[1];
+	const auto masked = inputs[1];
+	const auto manual = inputs[2];
 	const auto save = Ovygram::Tr(u"Save", u"Сохранить");
-	Check(!ByName(automatic->parentWidget(), save) && ByName(manual->parentWidget(), save)
-		&& automatic->width() > manual->width(), "Only the manual field should have a Save button.");
+	Check(!ByName(automatic->parentWidget(), save) && !ByName(masked->parentWidget(), save)
+		&& ByName(manual->parentWidget(), save)
+		&& !ByName(&layout, Ovygram::Tr(u"Save settings", u"Сохранить настройки"))
+		&& masked->echoMode() == QLineEdit::Password, "Fields should autosave and preserve masking.");
 	const auto edit = [](QLineEdit *input, const char *value) {
 		input->setFocus();
 		Check(input->hasFocus(), "Expected the settings field to have focus.");
@@ -390,22 +407,29 @@ void VerifySettingsAutosave() {
 	};
 	edit(automatic, "blur");
 	Check(saves.isEmpty(), "Typing alone must not save the setting.");
-	manual->setFocus();
+	masked->setFocus();
 	Check(saves == QStringList{ u"auto=blur"_q }, "Blurring the field must save once.");
 	edit(automatic, "retry");
 	QTest::keyClick(automatic, Qt::Key_Return);
 	Check(saves.size() == 2 && automatic->text() == u"retry"_q,
 		"A rejected Enter save should preserve the text.");
 	QTest::keyClick(automatic, Qt::Key_Return);
-	manual->setFocus();
+	masked->setFocus();
 	Check(saves == QStringList{ u"auto=blur"_q, u"auto=retry"_q, u"auto=retry"_q },
 		"Enter should retry and save once without repeating on blur.");
-	edit(manual, "button");
+	edit(masked, "updated");
+	QTest::keyClick(masked, Qt::Key_Return);
+	Check(saves.size() == 4 && saves.back() == u"masked=updated"_q, "Masked text should autosave.");
+	Click(&layout, toggle);
+	Check(saves.size() == 5 && saves.back() == u"switch=true"_q, "Switch must save immediately.");
+	Click(&layout, choice);
+	Check(saves.size() == 6 && saves.back() == u"selector=1"_q, "Selector must save immediately.");
+	edit(manual, "manual");
 	QTest::keyClick(manual, Qt::Key_Return);
 	automatic->setFocus();
-	Check(saves.size() == 3, "A manual field should wait for its Save button.");
+	Check(saves.size() == 6, "A manual field should wait for its button.");
 	Click(&layout, save);
-	Check(saves.size() == 4 && saves.back() == u"manual=button"_q, "Save must work in manual mode.");
+	Check(saves.size() == 7 && saves.back() == u"manual=manual"_q, "The button must save the manual field.");
 }
 
 QString PluginSubscriptionsName() {
@@ -478,7 +502,15 @@ public:
 			const auto enabled = _scenario != u"stopped"_q;
 			sample.insert(u"enabled"_q, enabled);
 			sample.insert(u"loaded"_q, enabled);
-			showDetails(std::move(sample), enabled ? SampleSettings(_scenario == u"long"_q) : QJsonArray());
+			auto fields = enabled ? SampleSettings(_scenario == u"long"_q) : QJsonArray();
+			if (_scenario == u"settings-reset"_q) {
+				fields.append(QJsonObject{
+					{ u"kind"_q, u"switch"_q }, { u"key"_q, u"indicator"_q },
+					{ u"text"_q, Ovygram::Tr(u"Show indicator", u"Показывать индикатор") },
+					{ u"value"_q, true }, { u"default"_q, false },
+				});
+			}
+			showDetails(std::move(sample), std::move(fields));
 			finishSoon();
 		}
 	}
@@ -542,15 +574,28 @@ private:
 						showSampleSettings();
 					}
 				},
-				[this](QJsonObject values) {
-					if (_process.state() == QProcess::Running) {
-						write({ { u"kind"_q, u"save"_q }, { u"values"_q, values } });
-					}
-				}, {
+				{
 					.save = [this](QString key, QJsonValue value, QString request) {
 						if (_process.state() == QProcess::Running) {
 							write({ { u"kind"_q, u"save_field"_q }, { u"key"_q, key },
 								{ u"value"_q, value }, { u"request"_q, request } });
+						}
+						return true;
+					},
+					.reset = [this] {
+						if (_process.state() == QProcess::Running) {
+							write({ { u"kind"_q, u"reset_settings"_q } });
+						} else {
+							QTimer::singleShot(0, this, [this] {
+								if (!_details) return;
+								for (auto i = 0; i < _fields.size(); ++i) {
+									auto field = _fields[i].toObject();
+									if (!field.contains(u"default"_q)) continue;
+									field.insert(u"value"_q, field.value(u"default"_q));
+									_fields.replace(i, field);
+								}
+								buildDetails();
+							});
 						}
 						return true;
 					},
@@ -1042,6 +1087,11 @@ void Preview::handlePlugin(const QJsonObject &command) {
 			showDetails(command.value(u"plugin"_q).toObject(), command.value(u"fields"_q).toArray());
 			finishSoon();
 		}
+	} else if (method == u"preview.settings_reset"_q) {
+		if (_details) {
+			_fields = command.value(u"fields"_q).toArray();
+			buildDetails();
+		}
 	} else if (method == u"preview.message_menu"_q) {
 		showPluginMessageMenu(command);
 		finishSoon();
@@ -1201,6 +1251,24 @@ void Preview::runPreviewAction(int index) {
 void Preview::verify() {
 	if (_scenario == u"settings-autosave"_q) {
 		VerifySettingsAutosave();
+	} else if (_scenario == u"settings-reset"_q) {
+		const auto label = Ovygram::Tr(u"Show indicator", u"Показывать индикатор");
+		const auto open = Ovygram::Tr(u"Reset settings", u"Сбросить настройки");
+		const auto isOn = [&] {
+			const auto toggle = dynamic_cast<Ui::SettingsButton*>(ByName(_details, label));
+			Check(toggle != nullptr, "The setting to reset is missing.");
+			return toggle->toggled();
+		};
+		Check(isOn(), "The sample should start with a changed value.");
+		Click(_details, open);
+		Click(const_cast<Ui::LayerWidget*>(_layers.topShownLayer()), Ovygram::Tr(u"Cancel", u"Отмена"));
+		_layers.finishAnimating();
+		Check(isOn(), "Cancel must preserve settings.");
+		Click(_details, open);
+		Click(const_cast<Ui::LayerWidget*>(_layers.topShownLayer()), Ovygram::Tr(u"Reset", u"Сбросить"));
+		_layers.finishAnimating();
+		QApplication::processEvents();
+		Check(!isOn(), "Confirming reset must display the default.");
 	} else if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
 		auto empty = Ui::VerticalLayout(this);
 		Ovygram::AddPluginMainMenuGroup(&empty, {});
@@ -1475,7 +1543,7 @@ int main(int argc, char **argv) {
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
-			u"settings-autosave"_q }.contains(scenario), "Unknown preview scenario.");
+			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),
 			"Use --plugin with --menu or --setting.");

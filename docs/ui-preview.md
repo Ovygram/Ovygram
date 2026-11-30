@@ -47,6 +47,7 @@ tools/ovygram/ui-preview --scenario plugin-main-menu-long --height 360 --check
 tools/ovygram/ui-preview --scenario plugin-message-menu --lang ru --screenshot /tmp/plugin-message-menu.png
 tools/ovygram/ui-preview --scenario plugin-message-menu --lang en --check
 tools/ovygram/ui-preview --scenario settings-autosave --check
+tools/ovygram/ui-preview --scenario settings-reset --check
 tools/ovygram/ui-preview --scenario install-update --theme light --scale 125 \
   --width 1000 --height 760 --click 'Подробности файла' --screenshot /tmp/file-details.png
 ```
@@ -90,6 +91,9 @@ tools/ovygram/ui-preview --scenario plugin-message-menu \
   --plugin tools/ovygram/examples/native_settings.ovyplugin --lang en \
   --click 'Reading preferences' --click 'Advanced' --click 'Show message details' \
   --screenshot /tmp/plugin-reading-details.png
+tools/ovygram/ui-preview --scenario settings-reset \
+  --plugin tools/ovygram/examples/lifecycle.ovyplugin --lang ru \
+  --click 'Сбросить настройки' --screenshot /tmp/plugin-settings-reset.png
 ```
 
 Без `--menu` и `--setting` открывается поверхность, которую плагин показывает
