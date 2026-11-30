@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_inner_widget.h"
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/plugin_menus.h"
+#endif // OVYGRAM_ENABLED
+
 #include "api/api_polls.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
@@ -3926,6 +3930,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			_menu->st().menu,
 			Menu::RateTranscribeCallbackFactory(rateTranscriptionItem)));
 	}
+
+#ifdef OVYGRAM_ENABLED
+	Ovygram::FillMessageMenu(_menu.get(), this, _dragStateItem, {
+		.selected = (isUponSelected == 2) ? getSelectedItems() : MessageIdsList(),
+		.selectedText = (isUponSelected == 1 && !hasCopyRestrictionForSelected())
+			? getSelectedText().rich.text
+			: QString(),
+	});
+#endif // OVYGRAM_ENABLED
 
 	if (!pollOptionLink.isEmpty() && leaderOrSelf && !_menu->empty()) {
 		const auto pollItemId = leaderOrSelf->fullId();

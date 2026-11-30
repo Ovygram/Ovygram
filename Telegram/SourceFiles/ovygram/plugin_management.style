@@ -2,6 +2,10 @@ using "ui/basic.style";
 using "ui/widgets/widgets.style";
 using "ui/layers/layers.style";
 
+pluginMessageMenuInfo: Menu(menuWithIcons) {
+	itemFgDisabled: windowSubTextFg;
+}
+
 settingsPluginSwitch: Toggle(defaultToggle) {
 	untoggledFg: menuIconFg;
 }

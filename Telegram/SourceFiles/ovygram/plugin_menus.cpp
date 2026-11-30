@@ -7,8 +7,11 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "ovygram/i18n.h"
 #include "ovygram/plugin_install.h"
 #include "ovygram/plugin_main_menu.h"
+#include "ovygram/plugin_popup_menu.h"
+#include "ovygram/plugin_widgets.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/window_controller.h"
@@ -40,6 +43,7 @@ struct Item {
 	Location location = Location::Main;
 	QString text;
 	std::set<QString> kinds; // Chat kinds, empty for all.
+	bool informational = false;
 };
 
 struct State {
@@ -85,7 +89,8 @@ void Clicked(
 		const QString &ruleId,
 		Main::Session *session,
 		PeerData *peer,
-		HistoryItem *item) {
+		HistoryItem *item,
+		QJsonObject value = {}) {
 	if (InstallationUiActive() || Core::App().passcodeLocked()) {
 		return;
 	}
@@ -94,11 +99,11 @@ void Clicked(
 	if (i == end(state.items) || !state.send) {
 		return;
 	}
-	auto value = (session && state.describe)
-		? state.describe(*session, peer, item)
-		: QJsonObject();
 	if (session) {
-		value.insert(u"account_id"_q, QString::number(session->uniqueId()));
+		const auto described = Menus::DescribeContext(*session, peer, item);
+		for (auto i = described.constBegin(); i != described.constEnd(); ++i) {
+			value.insert(i.key(), i.value());
+		}
 	}
 	state.send(QJsonObject{
 		{ u"installation_id"_q, i->second.installationId },
@@ -171,7 +176,11 @@ void FillProfileMenu(PeerData *peer, const Ui::Menu::MenuCallback &addAction) {
 	FillPeerMenu(Location::Profile, peer, addAction);
 }
 
-void FillMessageMenu(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
+void FillMessageMenu(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<QWidget*> source,
+		HistoryItem *item,
+		MessageMenuContext context) {
 	if (!item) {
 		return;
 	}
@@ -181,23 +190,41 @@ void FillMessageMenu(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 	}
 	const auto session = base::make_weak(&item->history()->session());
 	const auto itemId = item->fullId();
-	if (!menu->empty()) {
-		menu->addSeparator();
+	auto selected = QJsonArray();
+	for (const auto &id : context.selected) {
+		selected.push_back(QJsonObject{
+			{ u"chat_id"_q, QString::number(id.peer.value) },
+			{ u"message_id"_q, id.msg.bare },
+		});
 	}
+	const auto target = QJsonObject{
+		{ u"window"_q, Widgets::HandleFor(source->window()) },
+		{ u"topic_id"_q, item->topicRootId().bare },
+		{ u"selected_messages"_q, std::move(selected) },
+		{ u"selected_text"_q, std::move(context.selectedText) },
+	};
+	auto rows = std::vector<PluginPopupMenuRow>();
+	rows.reserve(items.size());
 	for (const auto &[id, entry] : items) {
+		if (entry.informational) {
+			rows.push_back({ .text = entry.text });
+			continue;
+		}
 		const auto ruleId = id;
-		menu->addAction(entry.text, [=] {
+		rows.push_back({ entry.text, [=] {
 			if (const auto strong = session.get()) {
 				if (const auto found = strong->data().message(itemId)) {
 					Clicked(
 						ruleId,
 						strong,
 						found->history()->peer,
-						found);
+						found,
+						target);
 				}
 			}
-		}, &st::menuIconCustomize);
+		} });
 	}
+	AddPluginPopupMenuRows(menu, std::move(rows));
 }
 
 namespace Menus {
@@ -233,7 +260,13 @@ void Handle(const QJsonObject &command) {
 			.installationId = installationId,
 			.location = ParseLocation(command.value(u"menu"_q).toString()),
 			.text = command.value(u"text"_q).toString().trimmed(),
+			.informational = command.value(u"informational"_q).toBool(),
 		};
+		if (item.informational && item.location != Location::Message) {
+			throw std::runtime_error(Tr(
+				u"Informational rows require a message menu."_q,
+				u"Информационные строки доступны в меню сообщения."_q).toStdString());
+		}
 		if (item.text.isEmpty() || item.text.size() > kMaximumText) {
 			throw std::runtime_error("Menu item text must have 1 to 64 characters.");
 		}

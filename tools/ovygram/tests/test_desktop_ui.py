@@ -594,16 +594,27 @@ class DesktopUiTests(unittest.TestCase):
         self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"], value={
             "account_id": "42", "chat": self.native_chat(),
             "message": {"account_id": "42", "id": "9", "chat_id": "777", "text": "привет",
-                        "date": 0, "outgoing": False}})
+                        "date": 0, "outgoing": False},
+            "window": "12", "topic_id": 4,
+            "selected_messages": [{"chat_id": "777", "message_id": 9},
+                                  {"chat_id": "778", "message_id": 9}]})
         self.assertEqual(len(clicks), 1)
         menu = clicks[0]
         self.assertEqual((menu.account_id, menu.chat.id, menu.message.id, menu.message.text),
                          ("42", 777, 9, "привет"))
+        self.assertEqual((menu.menu, menu.window, menu.topic_id, menu.selected_text),
+                         ("message", "12", 4, ""))
+        self.assertEqual(menu.selected_messages, (ui.MenuMessageRef(777, 9), ui.MenuMessageRef(778, 9)))
+        self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"], value={
+            "account_id": "42", "window": "37", "topic_id": 0, "selected_text": "привет 👋"})
+        self.assertEqual((clicks[1].window, clicks[1].topic_id, clicks[1].selected_text),
+                         ("37", None, "привет 👋"))
+        self.assertEqual(clicks[1].selected_messages, ())
         self.as_plugin(self.a, item.remove)
         self.assertEqual([item["method"] for item in self.commands_list()], ["ui.menu.remove"])
         self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"],
                    value={"account_id": "42"})
-        self.assertEqual(len(clicks), 1)
+        self.assertEqual(len(clicks), 2)
 
     def test_main_menu_item_and_validation(self):
         clicks = []
@@ -612,6 +623,7 @@ class DesktopUiTests(unittest.TestCase):
         self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"],
                    value={"account_id": "42"})
         self.assertEqual((clicks[0].account_id, clicks[0].chat, clicks[0].message), ("42", None, None))
+        self.assertEqual((clicks[0].menu, clicks[0].window, clicks[0].topic_id), ("main", "", None))
         for arguments in (("sidebar", "x"), ("main", ""), ("main", "x" * 65)):
             with self.assertRaises(ValueError):
                 self.as_plugin(self.a, lambda: ui.add_menu_item(*arguments, print))
@@ -619,6 +631,17 @@ class DesktopUiTests(unittest.TestCase):
             self.as_plugin(self.a, lambda: ui.add_menu_item("main", "x", print, kinds=["user"]))
         with self.assertRaises(ValueError):
             self.as_plugin(self.a, lambda: ui.add_menu_item("chat", "x", print, kinds=["bot"]))
+
+    def test_message_menu_info_has_no_click_handler_and_can_be_removed(self):
+        row = self.as_plugin(self.a, lambda: ui.add_menu_info("message", "Сведения", kinds=["chat"]))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["method"], command["menu"], command["text"], command["kinds"],
+                          command["informational"]), ("ui.menu.add", "message", "Сведения", ["chat"], True))
+        self.assertNotIn(row.id, self.runtime.widget_rules)
+        self.as_plugin(self.a, row.remove)
+        self.assertEqual([item["method"] for item in self.commands_list()], ["ui.menu.remove"])
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.add_menu_info("main", "Сведения"))
 
     def test_profile_menu_carries_profile_account_and_unloads_its_handler(self):
         clicks = []

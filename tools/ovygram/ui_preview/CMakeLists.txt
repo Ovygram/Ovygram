@@ -64,6 +64,7 @@ add_executable(ovygram-ui-preview
     ${src_loc}/ovygram/plugin_install_view.cpp
     ${src_loc}/ovygram/plugin_list_view.cpp
     ${src_loc}/ovygram/plugin_main_menu.cpp
+    ${src_loc}/ovygram/plugin_popup_menu.cpp
     ${src_loc}/ovygram/plugin_ui_tree.cpp
     ${src_loc}/ovygram/plugin_paint.cpp
     ${src_loc}/ovygram/plugin_proxy_view.cpp

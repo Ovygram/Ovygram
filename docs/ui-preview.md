@@ -44,6 +44,8 @@ tools/ovygram/ui-preview --scenario proxies --check
 tools/ovygram/ui-preview --scenario plugin-main-menu --lang ru --click 'Плагины' \
   --screenshot /tmp/plugin-main-menu.png
 tools/ovygram/ui-preview --scenario plugin-main-menu-long --height 360 --check
+tools/ovygram/ui-preview --scenario plugin-message-menu --lang ru --screenshot /tmp/plugin-message-menu.png
+tools/ovygram/ui-preview --scenario plugin-message-menu --lang en --check
 tools/ovygram/ui-preview --scenario install-update --theme light --scale 125 \
   --width 1000 --height 760 --click 'Подробности файла' --screenshot /tmp/file-details.png
 ```

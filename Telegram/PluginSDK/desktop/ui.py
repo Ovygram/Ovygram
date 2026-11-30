@@ -1069,15 +1069,26 @@ def show_dialog(content, title="", width=0, on_close=None, *, footer_action=None
 
 
 @dataclass(frozen=True)
+class MenuMessageRef:
+    chat_id: int
+    message_id: int
+
+
+@dataclass(frozen=True)
 class MenuContext:
     """Where a plugin menu item was clicked.
 
-    account_id is the account of the window. chat is the chat of a "chat" or
-    "message" menu, message the message of a "message" menu, otherwise None."""
+    Message menus include the source window, forum topic and selection at
+    opening. Selected text follows the client's copy restrictions."""
 
     account_id: str
     chat: object = None
     message: object = None
+    menu: str = ""
+    window: str = ""
+    topic_id: int | None = None
+    selected_messages: tuple[MenuMessageRef, ...] = ()
+    selected_text: str = ""
 
 
 _MENUS = ("main", "chat", "profile", "message")
@@ -1094,10 +1105,23 @@ def add_menu_item(menu, text, callback, kinds=None):
     kinds limits a "chat", "profile" or "message" item to these kinds: "user",
     "chat" (basic group), "channel" (also supergroups). The item shows from
     the next time the menu opens. Returns a rule with remove()."""
+    return _add_menu_entry(menu, text, callback, kinds, informational=False)
+
+
+def add_menu_info(menu, text, *, kinds=None):
+    """Adds a read-only informational row to the message context menu."""
+    if menu != "message":
+        from ovygram_i18n import tr
+        raise ValueError(tr("Informational rows require a message menu.",
+                            "Информационные строки доступны в меню сообщения."))
+    return _add_menu_entry(menu, text, None, kinds, informational=True)
+
+
+def _add_menu_entry(menu, text, callback, kinds, *, informational):
     _choice(menu, _MENUS, "menu")
     if not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
         raise ValueError("Текст пункта меню: от 1 до 64 единиц UTF-16.")
-    if not callable(callback):
+    if not informational and not callable(callback):
         raise TypeError("callback должен быть функцией.")
     if kinds is not None:
         if menu == "main":
@@ -1106,6 +1130,10 @@ def add_menu_item(menu, text, callback, kinds=None):
         if not kinds or any(kind not in _CHAT_KINDS for kind in kinds):
             raise ValueError("kinds: непустой список из user, chat, channel.")
 
+    if informational:
+        return WidgetRule(context(), "ui.menu.add", menu=menu, text=text.strip(),
+                          kinds=kinds or [], informational=True)
+
     def clicked(value):
         from .models import chat_from_native, message_from_native
         chat = value.get("chat")
@@ -1113,7 +1141,14 @@ def add_menu_item(menu, text, callback, kinds=None):
         return callback(MenuContext(
             str(value.get("account_id", "")),
             chat_from_native(chat) if chat else None,
-            message_from_native(message) if message else None))
+            message_from_native(message) if message else None,
+            menu=menu,
+            window=str(value.get("window", "")),
+            topic_id=value.get("topic_id") or None,
+            selected_messages=tuple(
+                MenuMessageRef(int(item["chat_id"]), item["message_id"])
+                for item in value.get("selected_messages", ())),
+            selected_text=value.get("selected_text", "")))
 
     return WidgetRule(context(), "ui.menu.add", clicked, menu=menu, text=text.strip(),
                       kinds=kinds or [])

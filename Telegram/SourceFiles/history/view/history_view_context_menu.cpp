@@ -1984,9 +1984,6 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 
 	// Build the full message menu.
 	FillContextMenuItems(result, list, request, hasPollOption);
-#ifdef OVYGRAM_ENABLED
-	Ovygram::FillMessageMenu(result.get(), item);
-#endif // OVYGRAM_ENABLED
 
 	if (item) {
 		const auto media = item->media();
@@ -1998,6 +1995,20 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 			InsertPollVoteRestrictionsLabel(result.get(), item, poll);
 		}
 	}
+
+#ifdef OVYGRAM_ENABLED
+	auto context = Ovygram::MessageMenuContext();
+	if (request.overSelection) {
+		context.selected.reserve(request.selectedItems.size());
+		for (const auto &selected : request.selectedItems) {
+			context.selected.push_back(selected.msgId);
+		}
+		if (context.selected.empty() && !list->hasCopyRestrictionForSelected()) {
+			context.selectedText = request.selectedText.rich.text;
+		}
+	}
+	Ovygram::FillMessageMenu(result.get(), list, item, std::move(context));
+#endif // OVYGRAM_ENABLED
 
 	if (hasPollOption) {
 		const auto raw = result.get();

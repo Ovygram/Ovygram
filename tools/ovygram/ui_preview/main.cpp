@@ -8,6 +8,7 @@
 #include "ovygram/plugin_list_view.h"
 #include "ovygram/plugin_main_menu.h"
 #include "ovygram/plugin_management_view.h"
+#include "ovygram/plugin_popup_menu.h"
 #include "ovygram/plugin_ui_tree.h"
 #include "ovygram/plugin_proxy_view.h"
 #include "ovygram/telemetry_view.h"
@@ -24,6 +25,8 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/menu/menu_item_base.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/separate_panel.h"
 #include "styles/style_layers.h"
@@ -394,6 +397,9 @@ public:
 		} else if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
 			showPluginMainMenu();
 			finishSoon();
+		} else if (_scenario == u"plugin-message-menu"_q) {
+			showPluginMessageMenu();
+			finishSoon();
 		} else if (_scenario == u"proxies"_q) {
 			showProxies();
 			finishSoon();
@@ -431,6 +437,7 @@ protected:
 
 private:
 	void showPluginMainMenu();
+	void showPluginMessageMenu();
 	void showPluginList();
 	void buildPluginList();
 	void showListNotice(QString title, QString body);
@@ -654,6 +661,8 @@ private:
 	QString _installChoice;
 	QString _removalChoice;
 	QString _pluginMainMenuAction;
+	base::unique_qptr<Ui::PopupMenu> _messageMenu;
+	bool _messageMenuActionRan = false;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	bool _telemetryEnabled = true;
 	QProcess _process;
@@ -663,6 +672,21 @@ private:
 	bool _finishQueued = false;
 	bool _exiting = false;
 };
+
+void Preview::showPluginMessageMenu() {
+	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	_messageMenu->deleteOnHide(false);
+	_messageMenu->addAction(Ovygram::Tr(u"Reply", u"Ответить"), [] {}, &st::menuIconReply);
+	_messageMenu->addAction(Ovygram::Tr(u"Copy Text", u"Копировать текст"), [] {}, &st::menuIconCopy);
+	Ovygram::AddPluginPopupMenuRows(_messageMenu.get(), {
+		{ Ovygram::Tr(u"Personal note · Present", u"Личная заметка · Есть"), {} },
+		{ Ovygram::Tr(u"Copy Message ID", u"Скопировать ID сообщения"), [this] {
+			_messageMenuActionRan = true;
+		} },
+	});
+	_captureWindow = _messageMenu.get();
+	_messageMenu->popup(mapToGlobal(QPoint(width() / 3, height() / 4)));
+}
 
 void Preview::showPluginMainMenu() {
 	const auto panel = Ui::CreateChild<Ui::RpWidget>(this);
@@ -1035,6 +1059,23 @@ void Preview::verify() {
 		Check(!ByName(this, first) && !ByName(this, second) && !Scrolls(this)
 			&& _pluginMainMenuAction == second,
 			"Keyboard collapse should hide the rows and restore the sidebar size.");
+	} else if (_scenario == u"plugin-message-menu"_q) {
+		const auto menu = _messageMenu.get();
+		const auto &actions = menu->actions();
+		Check(actions.size() == 5 && actions[2]->isSeparator(),
+			"Plugin rows should be grouped after the native actions.");
+		Check(!actions[3]->isEnabled() && actions[4]->isEnabled(),
+			"The information row should have no action.");
+		menu->menu()->clearSelection();
+		QTest::keyClick(menu, Qt::Key_Down);
+		QTest::keyClick(menu, Qt::Key_Down);
+		QTest::keyClick(menu, Qt::Key_Down);
+		const auto selected = menu->menu()->findSelectedAction();
+		Check(selected && selected->action() == actions[4],
+			"Keyboard navigation should skip the information row.");
+		QTest::keyClick(menu, Qt::Key_Return);
+		QApplication::processEvents();
+		Check(_messageMenuActionRan, "The selected plugin action should run.");
 	} else if (_scenario == u"diagnostics"_q) {
 		const auto toggle = Ovygram::Tr(u"Send usage statistics and diagnostics", u"Отправлять статистику и диагностику");
 		Click(this, toggle);
@@ -1227,7 +1268,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -1250,7 +1291,7 @@ int main(int argc, char **argv) {
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
-			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q }.contains(scenario), "Unknown preview scenario.");
+			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),
 			"Use --plugin with --menu or --setting.");
