@@ -253,6 +253,8 @@ bool Filter::eventFilter(QObject *watched, QEvent *e) {
 	};
 }
 
+QJsonObject EditorState(Ui::InputField *field, const Editor &editor, PeerData *peer);
+
 void WatchField(not_null<Ui::InputField*> field) {
 	field->changes() | rpl::on_next([=] {
 		auto &state = Get();
@@ -266,7 +268,14 @@ void WatchField(not_null<Ui::InputField*> field) {
 			|| !field->rawTextEdit()->hasFocus()) {
 			return;
 		}
-		const auto value = FieldState(field);
+		auto value = FieldState(field);
+		const auto editor = state.editors.find(field.get());
+		if (editor != end(state.editors)) {
+			if (const auto peer = editor->second.peer()) {
+				value.insert(u"snapshot"_q, EditorState(field, editor->second, peer));
+				value.insert(u"window"_q, Widgets::HandleFor(field->window()));
+			}
+		}
 		const auto watchers = state.composeWatchers;
 		for (const auto &[ruleId, installationId] : watchers) {
 			state.send(QJsonObject{
@@ -523,6 +532,16 @@ void RegisterEditor(Ui::InputField *field, QString kind, std::function<PeerData*
 	}
 	Get().editors.emplace(field, Editor{ std::move(kind), std::move(peer), std::move(snapshot), std::move(action) });
 	QObject::connect(field, &QObject::destroyed, [field] { Get().editors.erase(field); });
+}
+
+QJsonObject SnapshotFor(Ui::InputField *field) {
+	if (!field || !field->isVisible() || ProtectedFromPlugins(field)
+		|| ProtectedSurfaceExists() || InstallationUiActive() || Core::App().passcodeLocked()) return {};
+	const auto &editors = Get().editors;
+	if (const auto i = editors.find(field); i != end(editors)) {
+		if (const auto peer = i->second.peer()) return EditorState(field, i->second, peer);
+	}
+	return {};
 }
 
 void ApplyElementRules(QWidget *owner) {

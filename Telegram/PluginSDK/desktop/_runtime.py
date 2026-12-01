@@ -392,7 +392,7 @@ class Runtime:
         if event.get("type") == "element_click":
             self.element_click(event)
             return
-        if event.get("type") in ("widget_click", "widget_available", "key", "compose_changed", "menu_click", "panel_button_click",
+        if event.get("type") in ("widget_click", "widget_available", "key", "compose_changed", "menu_click", "menu_info_open", "panel_button_click",
                                   "native_window", "native_signal", "action", "search_page", "search_closed"):
             self.widget_rule_event(event)
             return

@@ -56,8 +56,12 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/plugin_trust_badge.h
     SourceFiles/ovygram/plugin_actions.cpp
     SourceFiles/ovygram/plugin_actions.h
+    SourceFiles/ovygram/plugin_main_menu.cpp
+    SourceFiles/ovygram/plugin_main_menu.h
     SourceFiles/ovygram/plugin_menus.cpp
     SourceFiles/ovygram/plugin_menus.h
+    SourceFiles/ovygram/plugin_popup_menu.cpp
+    SourceFiles/ovygram/plugin_popup_menu.h
     SourceFiles/ovygram/plugin_panel_buttons.cpp
     SourceFiles/ovygram/plugin_panel_buttons.h
     SourceFiles/ovygram/plugin_native.cpp

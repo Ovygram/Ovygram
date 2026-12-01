@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #ifdef OVYGRAM_ENABLED
 #include "api/api_plugins.h"
 #include "ovygram/plugin_elements.h"
+#include "ovygram/plugin_panel_buttons.h"
 #include <QtCore/QJsonArray>
 #endif
 
@@ -387,6 +388,10 @@ HistoryWidget::HistoryWidget(
 	}))
 , _topShadow(this) {
 #ifdef OVYGRAM_ENABLED
+	Ovygram::RegisterElements({ { "compose.field", _field.data() } });
+	Ovygram::PanelButtons::RegisterHost(this, u"compose"_q, [this] {
+		updateFieldSize();
+	}, _field.data());
 	Ovygram::RegisterEditor(_field.data(), u"message"_q, [this] { return _peer; }, [this] {
 		auto selected = QJsonArray();
 		for (const auto &id : getSelectedItems()) {
@@ -7734,6 +7739,10 @@ void HistoryWidget::moveFieldControls() {
 		left += _sendAs->width();
 	}
 	const auto fieldTop = bottom - fieldHeight() - st::historySendPadding;
+#ifdef OVYGRAM_ENABLED
+	Ovygram::PanelButtons::Place(this, left, buttonsBottom, _attachToggle->height());
+	left += _pluginComposeWidth;
+#endif // OVYGRAM_ENABLED
 	_field->moveToLeft(left, fieldTop);
 	_richDraftPreview->moveToLeft(left, fieldTop);
 	if (_fieldDisabled) {
@@ -7844,6 +7853,14 @@ void HistoryWidget::updateFieldSize() {
 	if (_fieldDisabled) {
 		_fieldDisabled->resize(width(), st::historySendSize.height());
 	}
+#ifdef OVYGRAM_ENABLED
+	const auto pluginPeer = (_fieldDisabled || _field->isHidden() || _voiceRecordBar->isActive())
+		? nullptr : _peer;
+	_pluginComposeWidth = Ovygram::PanelButtons::Prepare(this, pluginPeer,
+		std::min(width() / 3, std::max(0, fieldWidth - style::ConvertScale(100))),
+		_attachToggle->height());
+	fieldWidth -= _pluginComposeWidth;
+#endif // OVYGRAM_ENABLED
 	if (_field->width() != fieldWidth) {
 		_field->resize(fieldWidth, _field->height());
 	}

@@ -2,6 +2,10 @@ using "ui/basic.style";
 using "ui/widgets/widgets.style";
 using "ui/layers/layers.style";
 
+pluginMessageMenuInfo: Menu(menuWithIcons) {
+	itemFgDisabled: windowSubTextFg;
+}
+
 settingsPluginSwitch: Toggle(defaultToggle) {
 	untoggledFg: menuIconFg;
 }
@@ -19,10 +23,14 @@ settingsPluginSelector: Checkbox(defaultBoxCheckbox) {
 	textPosition: point(15px, 1px);
 }
 settingsPluginSelectorMargin: margins(16px, 5px, 16px, 5px);
+settingsPluginSelectorBoxWidth: 296px;
+settingsPluginSelectorValueSkip: 8px;
+settingsPluginSelectorArrow: icon {{ "intro_country_dropdown", windowActiveTextFg }};
 
 settingsPluginCardMargin: margins(16px, 4px, 16px, 8px);
 settingsPluginCardRadius: 10px;
 settingsPluginsLayerWidth: 660px;
+settingsPluginDetailsWidth: 560px;
 settingsPluginTextMargin: margins(16px, 0px, 16px, 8px);
 settingsPluginSectionMargin: margins(16px, 10px, 16px, 8px);
 settingsPluginSectionTitle: FlatLabel(defaultSubsectionTitle) {
@@ -85,17 +93,28 @@ settingsPluginMenuRow: SettingsButton(defaultSettingsButton) {
 	padding: margins(68px, 10px, 16px, 10px);
 	iconLeft: 32px;
 }
-settingsPluginMenuRemove: SettingsButton(settingsPluginMenuRow) {
+settingsPluginMenuDanger: SettingsButton(settingsPluginMenuRow) {
 	textFg: attentionButtonFg;
 	textFgOver: attentionButtonFgOver;
 }
 settingsPluginFileIcon: icon {{ "menu/export", menuIconFg }};
 settingsPluginRegistryIcon: icon {{ "menu/download", menuIconFg }};
-settingsPluginRollbackIcon: icon {{ "menu/restore", menuIconFg }};
+settingsPluginRollbackIcon: icon {{ "info/info_back", menuIconFg }};
+settingsPluginResetIcon: icon {{ "menu/restore", attentionButtonFg }};
 settingsPluginShareIcon: icon {{ "menu/forward", menuIconFg }};
 settingsPluginRemoveIcon: icon {{ "menu/delete", attentionButtonFg }};
 settingsPluginSettingsIcon: icon {{ "menu/settings", menuIconFg }};
 settingsPluginLinkArrow: icon {{ "settings/premium/arrow", menuIconFg }};
+
+pluginMainMenuGroup: SettingsButton(defaultSettingsButton) {
+	style: semiboldTextStyle;
+	padding: margins(61px, 11px, 42px, 9px);
+	iconLeft: 21px;
+}
+pluginMainMenuItem: SettingsButton(defaultSettingsButton) {
+	padding: margins(61px, 8px, 20px, 8px);
+}
+pluginMainMenuArrowInset: 27px;
 settingsPluginLinkMargin: margins(16px, 0px, 16px, 6px);
 settingsPluginLinkTextSkip: 2px;
 settingsPluginLinkRow: SettingsButton(settingsPluginMenuRow) {

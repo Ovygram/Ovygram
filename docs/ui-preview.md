@@ -41,6 +41,13 @@ tools/ovygram/ui-preview --scenario install-multiple --check
 tools/ovygram/ui-preview --scenario install-long --check
 tools/ovygram/ui-preview --scenario long --check
 tools/ovygram/ui-preview --scenario proxies --check
+tools/ovygram/ui-preview --scenario plugin-main-menu --lang ru --click 'Плагины' \
+  --screenshot /tmp/plugin-main-menu.png
+tools/ovygram/ui-preview --scenario plugin-main-menu-long --height 360 --check
+tools/ovygram/ui-preview --scenario plugin-message-menu --lang ru --screenshot /tmp/plugin-message-menu.png
+tools/ovygram/ui-preview --scenario plugin-message-menu --lang en --check
+tools/ovygram/ui-preview --scenario settings-autosave --check
+tools/ovygram/ui-preview --scenario settings-reset --check
 tools/ovygram/ui-preview --scenario install-update --theme light --scale 125 \
   --width 1000 --height 760 --click 'Подробности файла' --screenshot /tmp/file-details.png
 ```
@@ -74,6 +81,19 @@ tools/ovygram/ui-preview --plugin tools/ovygram/examples/note_draft.ovyplugin \
 tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyplugin --screenshot /tmp/plugin-settings.png
 tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyzip --setting open_settings \
   --screenshot /tmp/plugin-window.png
+tools/ovygram/ui-preview --scenario plugin-message-menu --plugin /abs/path/plugin.ovyplugin \
+  --lang ru --screenshot /tmp/plugin-message-menu.png
+tools/ovygram/ui-preview --scenario plugin-message-menu \
+  --plugin tools/ovygram/examples/native_settings.ovyplugin --lang ru \
+  --click 'Настройки чтения' --click 'Режим чтения' --click 'Компактный' \
+  --screenshot /tmp/plugin-reading-mode.png
+tools/ovygram/ui-preview --scenario plugin-message-menu \
+  --plugin tools/ovygram/examples/native_settings.ovyplugin --lang en \
+  --click 'Reading preferences' --click 'Advanced' --click 'Show message details' \
+  --screenshot /tmp/plugin-reading-details.png
+tools/ovygram/ui-preview --scenario settings-reset \
+  --plugin tools/ovygram/examples/lifecycle.ovyplugin --lang ru \
+  --click 'Сбросить настройки' --screenshot /tmp/plugin-settings-reset.png
 ```
 
 Без `--menu` и `--setting` открывается поверхность, которую плагин показывает
@@ -81,6 +101,11 @@ tools/ovygram/ui-preview --plugin /abs/path/plugin.ovyzip --setting open_setting
 пункт главного меню по подписи, а `--setting` — действие `Button` или `Link`
 по ключу. Можно открыть `Section`, `Dialog` и `Window` и проверить их
 локальные обработчики. `Section` в предпросмотре показан в отдельной панели.
+`--scenario plugin-message-menu` с `--plugin` применяет правила плагина к
+меню вымышленного сообщения в личном чате. `--click` вызывает действие по
+подписи с этим сообщением в `MenuContext`. Повторяйте `--click` для перехода
+через несколько окон и выбора значения. Для динамических строк и списков
+проверьте появление результата, закрытие и повторное открытие окна.
 Для способов открытия, связанных с реальным чатом, добавьте вызов того же
 построителя из тестового пункта главного меню.
 

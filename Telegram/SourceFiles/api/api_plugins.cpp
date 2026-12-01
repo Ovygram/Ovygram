@@ -616,6 +616,12 @@ void PluginClient::receive(const QByteArray &request) {
 				|| method.startsWith(u"widgets."_q) || method.startsWith(u"compose."_q)
 				|| method.startsWith(u"actions."_q)
 				|| method == u"python_ui"_q)) {
+			if (method == u"python_ui"_q) {
+				fail(id, u"PLUGIN_UI_SUSPENDED"_q, Ovygram::Tr(
+					u"Plugin UI access is suspended during installation."_q,
+					u"Во время установки интерфейс недоступен для плагинов."_q));
+				return;
+			}
 			throw std::runtime_error("Plugin UI access is suspended during installation.");
 		}
 		if (method == u"ui.close_plugin"_q) {

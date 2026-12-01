@@ -14,6 +14,7 @@ namespace Ovygram::Widgets {
 // changes: widget tree, handles, selector rules, keys and properties.
 
 void SetEventSender(std::function<void(QJsonObject)> send);
+void RegisterPlacementContext(QWidget *widget, std::function<QJsonObject()> describe);
 
 // Fire-and-forget "ui.widgets.*" and "ui.keys.*" commands.
 void Handle(const QJsonObject &command);

@@ -1,0 +1,52 @@
+#pragma once
+
+#include "ui/style/style_core_types.h"
+
+#include <QtCore/QString>
+
+#include <vector>
+
+class QAction;
+
+namespace Ui {
+class PopupMenu;
+} // namespace Ui
+
+namespace Ovygram {
+
+struct PluginPopupMenuAnchor {
+	QString action;
+	bool after = false;
+};
+
+struct PluginPopupMenuRow {
+	QString text;
+	Fn<void()> activate;
+	PluginPopupMenuAnchor anchor;
+	Fn<void(QAction*)> ready;
+	std::vector<std::pair<QString, Fn<void()>>> submenu;
+};
+
+struct PluginPopupMenuEdit {
+	QString action;
+	QString text;
+	Fn<void()> activate;
+	PluginPopupMenuAnchor anchor;
+	bool hide = false;
+};
+
+void AddNamedPopupMenuAction(
+	not_null<Ui::PopupMenu*> menu,
+	const QString &id,
+	const QString &text,
+	Fn<void()> activate,
+	const style::icon *icon);
+
+// Apply edits before insertions, while the popup is still being built.
+// Rows without an action are informational and skipped by menu navigation.
+void ApplyPluginPopupMenuRules(
+	not_null<Ui::PopupMenu*> menu,
+	std::vector<PluginPopupMenuRow> rows,
+	std::vector<PluginPopupMenuEdit> edits = {});
+
+} // namespace Ovygram

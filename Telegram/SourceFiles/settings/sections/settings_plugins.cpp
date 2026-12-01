@@ -21,9 +21,12 @@
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_layers.h"
+#include "styles/style_plugin_management.h"
 #include "styles/style_settings.h"
 
 #include <QtCore/QCoreApplication>
+
+#include <utility>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -190,22 +193,23 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
 		QString installationId,
-		QString name);
+		QString name, QString focusField);
 
 	[[nodiscard]] Type id() const override;
 	[[nodiscard]] rpl::producer<QString> title() override;
 	[[nodiscard]] rpl::producer<> sectionShowBack() override;
-	[[nodiscard]] static Type Id(QString installationId, QString name);
+	[[nodiscard]] static Type Id(QString installationId, QString name, QString focusField = {});
 
 private:
 	void refresh();
 	void operate(const QString &action, bool keepData = false);
 	void installUpdate();
-	void addSettings(const QJsonArray &fields);
+	Fn<void()> addSettings(const QJsonArray &fields);
 	void pollWhileInstalling(const QJsonObject &snapshot);
 
 	const QString _installationId;
 	const QString _name;
+	QString _focusField;
 	const not_null<Ui::VerticalLayout*> _content;
 	rpl::variable<QString> _notice;
 	rpl::event_stream<> _back;
@@ -213,8 +217,8 @@ private:
 };
 
 struct DetailsFactory final : AbstractSectionFactory {
-	DetailsFactory(QString installationId, QString name)
-	: installationId(std::move(installationId)), name(std::move(name)) {
+	DetailsFactory(QString installationId, QString name, QString focusField)
+	: installationId(std::move(installationId)), name(std::move(name)), focusField(std::move(focusField)) {
 	}
 
 	object_ptr<AbstractSection> create(
@@ -222,21 +226,24 @@ struct DetailsFactory final : AbstractSectionFactory {
 			not_null<Window::SessionController*> controller,
 			not_null<Ui::ScrollArea*> scroll,
 			rpl::producer<Container> containerValue) const override {
-		return object_ptr<PluginDetails>(parent, controller, installationId, name);
+		return object_ptr<PluginDetails>(parent, controller, installationId, name, focusField);
 	}
 
 	const QString installationId;
 	const QString name;
+	const QString focusField;
 };
 
 PluginDetails::PluginDetails(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
 	QString installationId,
-	QString name)
+	QString name,
+	QString focusField)
 : AbstractSection(parent, controller)
 , _installationId(std::move(installationId))
 , _name(std::move(name))
+, _focusField(std::move(focusField))
 , _content(Ui::CreateChild<Ui::VerticalLayout>(this)) {
 	Ovygram::ProtectSurface(this);
 	setNavigationAnchor(_content);
@@ -244,8 +251,9 @@ PluginDetails::PluginDetails(
 	refresh();
 }
 
-Type PluginDetails::Id(QString installationId, QString name) {
-	return std::make_shared<DetailsFactory>(std::move(installationId), std::move(name));
+Type PluginDetails::Id(QString installationId, QString name, QString focusField) {
+	return std::make_shared<DetailsFactory>(
+		std::move(installationId), std::move(name), std::move(focusField));
 }
 
 Type PluginDetails::id() const {
@@ -299,13 +307,14 @@ void PluginDetails::refresh() {
 	}
 	pollWhileInstalling(snapshot);
 
+	auto resetSettings = Fn<void()>();
 	if (plugin.value(u"loaded"_q).toBool()) {
 		const auto fields = Request({
 			{ u"action"_q, u"settings"_q },
 			{ u"installation_id"_q, _installationId },
 		}, _notice);
 		if (fields.isArray() && !fields.toArray().isEmpty()) {
-			addSettings(fields.toArray());
+			resetSettings = addSettings(fields.toArray());
 		}
 	}
 
@@ -313,6 +322,7 @@ void PluginDetails::refresh() {
 		[this] { installUpdate(); },
 		[this](QString action) { operate(action); },
 		[this] { SharePlugin(controller(), _installationId, _notice); },
+		std::move(resetSettings),
 		[this] {
 			ConfirmRemove(controller(), crl::guard(this, [this](bool keepData) {
 				operate(u"remove"_q, keepData);
@@ -361,8 +371,8 @@ void PluginDetails::installUpdate() {
 		}));
 }
 
-void PluginDetails::addSettings(const QJsonArray &fields) {
-	Ovygram::AddPluginSettings(_content, fields,
+Fn<void()> PluginDetails::addSettings(const QJsonArray &fields) {
+	return Ovygram::AddPluginSettings(_content, fields,
 		[this](QJsonValue actionId, bool link) {
 			if (link) {
 				const auto installationId = _installationId;
@@ -404,15 +414,54 @@ void PluginDetails::addSettings(const QJsonArray &fields) {
 				{ u"installation_id"_q, _installationId },
 				{ u"action_id"_q, actionId } }, _notice);
 			QTimer::singleShot(0, this, [this] { refresh(); });
-		},
-		[this](QJsonObject values) {
-			if (!Request({
-				{ u"action"_q, u"save_settings"_q },
-				{ u"installation_id"_q, _installationId },
-				{ u"values"_q, values },
-			}, _notice).isUndefined()) {
-				_notice = Ovygram::Tr(u"Settings saved."_q, u"Настройки сохранены."_q);
-			}
+		}, {
+			.save = [weak = QPointer<PluginDetails>(this)](QString key, QJsonValue value, QString request) {
+				if (!weak) return false;
+				const auto result = Request({
+					{ u"action"_q, u"save_setting_field"_q },
+					{ u"installation_id"_q, weak->_installationId },
+					{ u"key"_q, key }, { u"value"_q, value }, { u"request"_q, request },
+				}, weak->_notice);
+				if (result.isUndefined()) {
+					weak->controller()->window().showToast(weak->_notice.current());
+					return false;
+				}
+				return true;
+			},
+			.reset = [weak = QPointer<PluginDetails>(this)] {
+				if (!weak) return false;
+				const auto result = Request({
+					{ u"action"_q, u"reset_settings"_q },
+					{ u"installation_id"_q, weak->_installationId },
+				}, weak->_notice);
+				if (result.isUndefined()) {
+					weak->controller()->window().showToast(weak->_notice.current());
+					return false;
+				}
+				weak->_notice = QString();
+				QTimer::singleShot(0, weak.data(), [weak] { if (weak) weak->refresh(); });
+				return true;
+			},
+			.open = [weak = QPointer<PluginDetails>(this)](auto build) {
+				if (!weak) return;
+				weak->controller()->window().show(Box([build = std::move(build)](not_null<Ui::GenericBox*> box) {
+					Ovygram::ProtectSurface(box);
+					build(box);
+				}), Ui::LayerOption::KeepOther);
+			},
+			.startOptions = [weak = QPointer<PluginDetails>(this)](QString key) {
+				return weak ? Request({
+					{ u"action"_q, u"setting_options_start"_q },
+					{ u"installation_id"_q, weak->_installationId }, { u"key"_q, key },
+				}, weak->_notice).toString() : QString();
+			},
+			.pollOptions = [weak = QPointer<PluginDetails>(this)](QString key, QString request) {
+				return weak ? Request({
+					{ u"action"_q, u"setting_options_poll"_q },
+					{ u"installation_id"_q, weak->_installationId }, { u"key"_q, key }, { u"request"_q, request },
+				}, weak->_notice).toObject() : QJsonObject();
+			},
+			.focusField = std::exchange(_focusField, QString()),
 		});
 }
 
@@ -601,9 +650,28 @@ Type PluginsId() {
 	return Plugins::Id();
 }
 
-bool IsPluginsSection(const Type &type) {
-	return type == Plugins::Id()
-		|| dynamic_cast<const DetailsFactory*>(type.get()) != nullptr;
+void ShowPluginSettings(
+		not_null<Window::SessionController*> controller,
+		const QString &installationId,
+		const QString &field) {
+	auto notice = rpl::variable<QString>();
+	const auto result = Request({ { u"action"_q, u"snapshot"_q } }, notice);
+	for (const auto &value : result.toObject().value(u"plugins"_q).toArray()) {
+		const auto plugin = value.toObject();
+		if (plugin.value(u"installation_id"_q).toString() == installationId
+			&& plugin.value(u"loaded"_q).toBool()) {
+			controller->showSettings(PluginDetails::Id(
+				installationId, Ovygram::I18n::PluginName(plugin), field));
+			return;
+		}
+	}
+}
+
+int PluginsLayerWidth(const Type &type) {
+	if (dynamic_cast<const DetailsFactory*>(type.get())) {
+		return st::settingsPluginDetailsWidth;
+	}
+	return (type == Plugins::Id()) ? st::settingsPluginsLayerWidth : 0;
 }
 
 } // namespace Settings

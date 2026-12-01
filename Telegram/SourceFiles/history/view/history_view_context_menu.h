@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/unique_qptr.h"
 #include "history/view/history_view_element.h"
+#include "ui/style/style_core_types.h"
 
 namespace Data {
 class Session;
@@ -58,6 +59,13 @@ struct ContextMenuRequest {
 base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 	not_null<ListWidget*> list,
 	const ContextMenuRequest &request);
+
+void AddMessageMenuAction(
+	not_null<Ui::PopupMenu*> menu,
+	const QString &id,
+	const QString &text,
+	Fn<void()> activate,
+	const style::icon *icon);
 
 void InsertPollHiddenResultsLabel(not_null<Ui::PopupMenu*> menu);
 void InsertPollVoteRestrictionsLabel(

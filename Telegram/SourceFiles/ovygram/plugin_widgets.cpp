@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 #include <typeinfo>
 #include <vector>
 
@@ -52,6 +53,7 @@ struct Rule {
 	QString action; // "hide", "click" or "available".
 	QString position;
 	bool replace = false;
+	bool contextual = false;
 	std::vector<QPointer<QWidget>> hidden; // Hidden by this rule, to restore.
 };
 
@@ -72,6 +74,7 @@ struct State {
 	std::map<quint64, QPointer<QWidget>> handles;
 	quint64 nextHandle = 0;
 	std::map<QString, Rule> rules; // Rule ID -> rule.
+	std::map<QWidget*, std::function<QJsonObject()>> placementContexts;
 	std::map<QString, KeyRule> keys; // Rule ID -> key rule.
 	std::function<void(QJsonObject)> send;
 	std::unique_ptr<Filter> filter;
@@ -321,7 +324,7 @@ void ReportMountTargets(QWidget *widget) {
 		const auto positions = Positions(weak);
 		if (positions.isEmpty()) return;
 		auto &state = Get();
-		auto matches = std::vector<std::pair<QString, QString>>();
+		auto matches = std::vector<std::tuple<QString, QString, bool>>();
 		for (const auto &[id, rule] : state.rules) {
 			if (rule.action != u"available"_q || !positions.contains(rule.position)
 				|| !Matches(weak, rule.selector)) {
@@ -333,13 +336,24 @@ void ReportMountTargets(QWidget *widget) {
 				if (w->property("_ovygram_inserted").toBool()) { owned = true; break; }
 			}
 			if (owned || !state.send) continue;
-			matches.emplace_back(rule.installationId, id);
+			matches.emplace_back(rule.installationId, id, rule.contextual);
 		}
-		for (const auto &[owner, id] : matches) {
+		for (const auto &[owner, id, contextual] : matches) {
 			if (!weak || !state.send || ProtectedFromPlugins(weak)) return;
+			auto value = QJsonValue(HandleFor(weak));
+			if (contextual) {
+				const auto provider = state.placementContexts.find(weak.data());
+				auto context = (provider == end(state.placementContexts))
+					? QJsonObject()
+					: provider->second();
+				context.insert(u"handle"_q, value);
+				context.insert(u"window"_q, HandleFor(weak->window()));
+				context.insert(u"name"_q, weak->objectName());
+				value = std::move(context);
+			}
 			state.send(QJsonObject{
 				{ u"installation_id"_q, owner }, { u"type"_q, u"widget_available"_q },
-				{ u"rule_id"_q, id }, { u"value"_q, HandleFor(weak) },
+				{ u"rule_id"_q, id }, { u"value"_q, value },
 			});
 		}
 	}, Qt::QueuedConnection);
@@ -556,6 +570,13 @@ QWidget *Resolve(const QJsonValue &handle) {
 	return i->second.data();
 }
 
+void RegisterPlacementContext(QWidget *widget, std::function<QJsonObject()> describe) {
+	Get().placementContexts[widget] = std::move(describe);
+	QObject::connect(widget, &QObject::destroyed, [widget] {
+		Get().placementContexts.erase(widget);
+	});
+}
+
 void SetEventSender(std::function<void(QJsonObject)> send) {
 	Get().send = std::move(send);
 }
@@ -587,6 +608,7 @@ void Handle(const QJsonObject &command) {
 			.action = action,
 			.position = position,
 			.replace = command.value(u"replace"_q).toBool(),
+			.contextual = command.value(u"contextual"_q).toBool(),
 		};
 		// A replaced rule may have hidden widgets the new one doesn't.
 		auto previous = std::vector<QPointer<QWidget>>();

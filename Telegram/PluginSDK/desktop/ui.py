@@ -5,9 +5,12 @@ on_plugin_load, a hook or a background task. The client builds the widgets
 on the main thread, and widget callbacks always run on the main thread.
 """
 
+import inspect
 import re
 import uuid
 from dataclasses import dataclass
+
+from ovygram_i18n import tr
 
 from ._runtime import context
 
@@ -704,19 +707,36 @@ class WidgetRule:
             runtime.submit_ui(self.owner, "ui.widgets.unrule", rule_id=self.id)
 
 
+@dataclass(frozen=True)
+class PlacementContext:
+    handle: str
+    name: str
+    window: str
+    account_id: str
+    chat: object = None
+    topic_id: int | None = None
+
+
 class Placement(WidgetRule):
     """Keep one independent surface per live target matching the selector."""
 
-    def __init__(self, factory, position="inside", **selector):
+    def __init__(self, factory, position="inside", *, with_context=False, **selector):
         if not callable(factory):
             raise TypeError("factory должна создавать содержимое для указанного элемента.")
         _choice(position, ("inside", "before", "after"), "position")
         self._mounted = {}
 
-        def available(handle):
+        def available(value):
+            handle = _handle(value)
             if self.removed or (handle in self._mounted and not self._mounted[handle].closed):
                 return
-            content = factory(handle)
+            if with_context:
+                context_value = _menu_context("", value)
+                content = factory(PlacementContext(handle, value.get("name", ""),
+                                                   context_value.window, context_value.account_id,
+                                                   context_value.chat, context_value.topic_id))
+            else:
+                content = factory(handle)
             if self.removed:
                 return
             surface = None
@@ -734,7 +754,8 @@ class Placement(WidgetRule):
                 raise
 
         super().__init__(context(), "ui.widgets.rule", available,
-                         action="available", position=position, selector=_selector(selector))
+                         action="available", position=position, selector=_selector(selector),
+                         **({"contextual": True} if with_context else {}))
 
     def remove(self):
         super().remove()
@@ -1068,23 +1089,50 @@ def show_dialog(content, title="", width=0, on_close=None, *, footer_action=None
     return Dialog(content, title, width, on_close=on_close, footer_action=footer_action).show()
 
 
+def open_settings(*, window=None, field=""):
+    """Open this plugin installation's settings, optionally at a declared field."""
+    if not isinstance(field, str) or len(field) > 128:
+        raise ValueError(tr("Invalid settings field.", "Некорректное поле настройки."))
+    owner = context()
+    owner.manager.runtime.submit_ui(owner, "ui.settings.open",
+                                    window=_handle(window) if window else "", field=field)
+
+
+@dataclass(frozen=True)
+class MenuMessageRef:
+    chat_id: int
+    message_id: int
+
+
 @dataclass(frozen=True)
 class MenuContext:
     """Where a plugin menu item was clicked.
 
-    account_id is the account of the window. chat is the chat of a "chat" or
-    "message" menu, message the message of a "message" menu, otherwise None."""
+    Message menus include the source window, forum topic and selection at
+    opening. Selected text follows the client's copy restrictions."""
 
     account_id: str
     chat: object = None
     message: object = None
+    menu: str = ""
+    window: str = ""
+    topic_id: int | None = None
+    selected_messages: tuple[MenuMessageRef, ...] = ()
+    selected_text: str = ""
 
 
-_MENUS = ("main", "chat", "profile", "message")
+_MENUS = ("main", "chat", "profile", "message", "send")
 _CHAT_KINDS = ("user", "chat", "channel")
+MESSAGE_MENU_ACTIONS = ("reply", "copy_text", "copy_link", "forward", "edit", "pin")
+POPUP_MENU_ACTIONS = {
+    "message": MESSAGE_MENU_ACTIONS,
+    "send": ("silent", "schedule", "when_online"),
+    "chat": ("open_profile", "pin", "edit_contact"),
+    "profile": ("edit_contact",),
+}
 
 
-def add_menu_item(menu, text, callback, kinds=None):
+def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None):
     """Adds an item to a Telegram menu, after its own items.
 
     menu is "main" (the side menu), "chat" (the chat's "⋮" menu and its
@@ -1094,30 +1142,133 @@ def add_menu_item(menu, text, callback, kinds=None):
     kinds limits a "chat", "profile" or "message" item to these kinds: "user",
     "chat" (basic group), "channel" (also supergroups). The item shows from
     the next time the menu opens. Returns a rule with remove()."""
-    _choice(menu, _MENUS, "menu")
-    if not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
-        raise ValueError("Текст пункта меню: от 1 до 64 единиц UTF-16.")
     if not callable(callback):
         raise TypeError("callback должен быть функцией.")
-    if kinds is not None:
-        if menu == "main":
-            raise ValueError("kinds применим только к меню chat, profile и message.")
-        kinds = list(kinds)
-        if not kinds or any(kind not in _CHAT_KINDS for kind in kinds):
-            raise ValueError("kinds: непустой список из user, chat, channel.")
+    return _add_menu_entry(menu, text, callback, kinds, **_menu_anchor(menu, before, after))
+
+
+def add_menu_info(menu, text, *, kinds=None, before=None, after=None, on_open=None):
+    """Adds a read-only row to a popup. on_open may return its text asynchronously."""
+    if menu not in ("message", "chat", "profile", "send"):
+        raise ValueError(tr("Informational rows require a popup menu.",
+                            "Информационные строки доступны во всплывающих меню."))
+    placement = _menu_anchor(menu, before, after)
+    if on_open is None:
+        return _add_menu_entry(menu, text, None, kinds, informational=True, **placement)
+    if not callable(on_open):
+        raise TypeError(tr("on_open must be callable.", "on_open должен быть функцией."))
+
+    async def opened(value):
+        result = on_open(_menu_context(menu, value))
+        if inspect.isawaitable(result):
+            result = await result
+        if result is None or registration.removed or not registration.owner.active:
+            return
+        if not isinstance(result, str) or not result.strip() or len(result.strip().encode("utf-16-le")) > 128:
+            raise ValueError(tr("Menu text must have 1 to 64 UTF-16 units.",
+                                "Текст меню должен содержать от 1 до 64 единиц UTF-16."))
+        registration.owner.manager.runtime.submit_ui(
+            registration.owner, "ui.menu.info", rule_id=registration.id,
+            request=value["request"], text=result.strip())
+
+    registration = _add_menu_entry(menu, text, opened, kinds, informational=True,
+                                   dynamic=True, **placement)
+    return registration
+
+
+def modify_menu_item(menu, action, *, hide=False, text=None, before=None, after=None,
+                     on_click=None, kinds=None):
+    """Change a native popup action. Applies on the next opening."""
+    if not isinstance(menu, str) or action not in POPUP_MENU_ACTIONS.get(menu, ()):
+        raise ValueError(tr("Unknown native popup menu action.",
+                            "Неизвестный штатный пункт всплывающего меню."))
+    placement = _menu_anchor(menu, before, after)
+    has_changes = text is not None or on_click is not None or bool(placement)
+    if (type(hide) is not bool or placement.get("anchor") == action
+            or (on_click is not None and not callable(on_click))
+            or hide == has_changes):
+        raise ValueError(tr("Choose hiding or specify changes to the menu action.",
+                            "Выбери скрытие или укажи изменения пункта меню."))
+    return _add_menu_entry(menu, text, on_click, kinds, target=action, hide=hide,
+                           **placement)
+
+
+def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None):
+    """Add a native submenu containing (label, callback) pairs."""
+    actions = tuple(actions)
+    if (menu not in ("message", "chat", "profile", "send") or not 1 <= len(actions) <= 16
+            or any(not isinstance(item, (tuple, list)) or len(item) != 2
+                   or not isinstance(item[0], str) or not item[0].strip()
+                   or len(item[0].strip().encode("utf-16-le")) > 128
+                   or not callable(item[1]) for item in actions)):
+        raise ValueError(tr("A submenu needs 1 to 16 valid actions.",
+                            "Подменю должно содержать от 1 до 16 допустимых действий."))
 
     def clicked(value):
-        from .models import chat_from_native, message_from_native
-        chat = value.get("chat")
-        message = value.get("message")
-        return callback(MenuContext(
-            str(value.get("account_id", "")),
-            chat_from_native(chat) if chat else None,
-            message_from_native(message) if message else None))
+        index = value.get("submenu_index")
+        if type(index) is int and 0 <= index < len(actions):
+            return actions[index][1](_menu_context(menu, value))
 
-    return WidgetRule(context(), "ui.menu.add", clicked, menu=menu, text=text.strip(),
-                      kinds=kinds or [])
+    return _add_menu_entry(menu, text, clicked, kinds, submenu=[item[0].strip() for item in actions],
+                           **_menu_anchor(menu, before, after))
 
+
+def _menu_anchor(menu, before, after):
+    if before is None and after is None:
+        return {}
+    anchor = before if after is None else after
+    if not isinstance(menu, str) or (before is not None and after is not None) \
+            or anchor not in POPUP_MENU_ACTIONS.get(menu, ()):
+        raise ValueError(tr("Use one native popup action as before or after.",
+                            "Укажи один штатный пункт всплывающего меню в before или after."))
+    return {"anchor": anchor, "after": after is not None}
+
+
+def _add_menu_entry(menu, text, callback, kinds, **rule):
+    _choice(menu, _MENUS, "menu")
+    if text is None and "target" in rule:
+        text = ""
+    elif not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
+        raise ValueError(tr("Menu text must have 1 to 64 UTF-16 units.",
+                            "Текст меню должен содержать от 1 до 64 единиц UTF-16."))
+    if kinds is not None:
+        if menu == "main":
+            raise ValueError(tr("kinds requires a chat, profile, message or send menu.",
+                                "kinds применим к меню chat, profile, message и send."))
+        kinds = list(kinds)
+        if not kinds or any(kind not in _CHAT_KINDS for kind in kinds):
+            raise ValueError(tr("kinds needs one or more of user, chat and channel.",
+                                "kinds должен содержать хотя бы один тип из user, chat и channel."))
+
+    if callback is None:
+        return WidgetRule(context(), "ui.menu.add", menu=menu, text=text.strip(),
+                          kinds=kinds or [], **rule)
+
+    def clicked(value):
+        return callback(_menu_context(menu, value))
+
+    if "target" in rule:
+        rule["replace"] = True
+    raw = rule.get("dynamic") or rule.get("submenu")
+    return WidgetRule(context(), "ui.menu.add", callback if raw else clicked,
+                      menu=menu, text=text.strip(), kinds=kinds or [], **rule)
+
+
+def _menu_context(menu, value):
+    from .models import chat_from_native, message_from_native
+    chat = value.get("chat")
+    message = value.get("message")
+    return MenuContext(
+        str(value.get("account_id", "")),
+        chat_from_native(chat) if chat else None,
+        message_from_native(message) if message else None,
+        menu=menu,
+        window=str(value.get("window", "")),
+        topic_id=value.get("topic_id") or None,
+        selected_messages=tuple(
+            MenuMessageRef(int(item["chat_id"]), item["message_id"])
+            for item in value.get("selected_messages", ())),
+        selected_text=value.get("selected_text", ""))
 
 @dataclass(frozen=True)
 class PanelContext:
@@ -1127,6 +1278,8 @@ class PanelContext:
     chat: object
     panel: str
     handle: str = ""
+    window: str = ""
+    snapshot: dict | None = None
 
 
 def _panel_parameters(panel, text, tooltip, width, priority, enabled, visible, chat, kinds):
@@ -1192,7 +1345,8 @@ class PanelButton(WidgetRule):
                 return
             if parameters["kinds"] and target.kind not in parameters["kinds"]:
                 return
-            return callback(PanelContext(account_id, target, self.panel, str(value.get("handle", ""))))
+            return callback(PanelContext(account_id, target, self.panel, str(value.get("handle", "")),
+                                         str(value.get("window", "")), value.get("snapshot")))
 
         super().__init__(context(), "ui.panel.add", clicked, **self._parameters)
 

@@ -420,7 +420,7 @@ void TopBarWidget::showPeerMenu() {
 		return;
 	}
 	const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
-	Window::FillDialogsEntryMenu(_controller, _activeChat, addAction);
+	Window::FillDialogsEntryMenu(_controller, _activeChat, addAction, _menu.get());
 	if (_menu->empty()) {
 		closeMenu();
 	} else if (_narrowRatio > 0.) {

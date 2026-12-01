@@ -29,6 +29,7 @@ void ApplyElementRules(QWidget *owner);
 void RegisterEditor(Ui::InputField *field, QString kind,
 	std::function<PeerData*()> peer, std::function<QJsonObject()> snapshot,
 	std::function<bool(const QJsonObject&)> action);
+[[nodiscard]] QJsonObject SnapshotFor(Ui::InputField *field);
 
 // Called by PluginUi.
 namespace Elements {

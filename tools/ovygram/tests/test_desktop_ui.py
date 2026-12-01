@@ -386,6 +386,55 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual({item["object_id"] for item in self.commands_list() if item["method"] == "ui.close"},
                          {item["object_id"] for item in shown})
 
+    def test_contextual_placement_and_settings_link_use_the_source_window(self):
+        observed = []
+        def factory(target):
+            observed.append(target)
+            return ui.Button("Настройки", on_click=lambda: ui.open_settings(window=target.window, field="mode"))
+        rule = self.as_plugin(self.a, lambda: ui.Placement(
+            factory, name="profile.before_media", with_context=True))
+        self.assertIs(self.commands_list()[-1]["contextual"], True)
+        self.event(installation_id=self.a, type="widget_available", rule_id=rule.id, value={
+            "handle": "5", "window": "12", "account_id": "42", "chat": self.native_chat(),
+            "name": "profile.before_media", "topic_id": 6})
+        target = observed[0]
+        self.assertEqual((target.chat.id, target.window, target.topic_id), (777, "12", 6))
+        self.assertEqual(self.commands_list()[-1]["target"], "5")
+        self.as_plugin(self.a, lambda: ui.open_settings(window=target.window, field="mode"))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["method"], command["window"], command["field"]),
+                         ("ui.settings.open", "12", "mode"))
+
+    def test_dynamic_menu_info_returns_text_for_the_request(self):
+        async def load(ctx):
+            self.assertEqual(ctx.menu, "send")
+            return f"Тема {ctx.topic_id}"
+        row = self.as_plugin(self.a, lambda: ui.add_menu_info(
+            "send", "Загрузка", after="silent", on_open=load))
+        self.assertIs(self.commands_list()[-1]["dynamic"], True)
+        self.event(installation_id=self.a, type="menu_info_open", rule_id=row.id,
+                   value={"account_id": "42", "topic_id": 7, "request": "10"})
+        command = self.commands.get(timeout=2)
+        self.assertEqual((command["method"], command["request"], command["text"]),
+                         ("ui.menu.info", "10", "Тема 7"))
+
+    def test_menu_submenu_routes_only_the_selected_action_with_source_context(self):
+        observed = []
+        submenu = self.as_plugin(self.a, lambda: ui.add_menu_submenu("send", "Options", [
+            ("First", lambda context: observed.append(("first", context))),
+            ("Second", lambda context: observed.append(("second", context))),
+        ], after="schedule"))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["submenu"], command["anchor"], command["after"]),
+                         (["First", "Second"], "schedule", True))
+        context = {"account_id": "42", "window": "7", "topic_id": 11, "chat": self.native_chat()}
+        for owner, index in ((self.b, 0), (self.a, True), (self.a, 2), (self.a, 1)):
+            self.event(installation_id=owner, type="menu_click", rule_id=submenu.id,
+                       value=dict(context, submenu_index=index))
+        [(action, source)] = observed
+        self.assertEqual((action, source.account_id, source.window, source.chat.id, source.topic_id),
+                         ("second", "42", "7", 777, 11))
+
     def test_list_visibility_rules_use_chat_scope_and_remove_by_rule(self):
         from desktop import lists
         from desktop.models import chat_from_native
@@ -594,16 +643,27 @@ class DesktopUiTests(unittest.TestCase):
         self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"], value={
             "account_id": "42", "chat": self.native_chat(),
             "message": {"account_id": "42", "id": "9", "chat_id": "777", "text": "привет",
-                        "date": 0, "outgoing": False}})
+                        "date": 0, "outgoing": False},
+            "window": "12", "topic_id": 4,
+            "selected_messages": [{"chat_id": "777", "message_id": 9},
+                                  {"chat_id": "778", "message_id": 9}]})
         self.assertEqual(len(clicks), 1)
         menu = clicks[0]
         self.assertEqual((menu.account_id, menu.chat.id, menu.message.id, menu.message.text),
                          ("42", 777, 9, "привет"))
+        self.assertEqual((menu.menu, menu.window, menu.topic_id, menu.selected_text),
+                         ("message", "12", 4, ""))
+        self.assertEqual(menu.selected_messages, (ui.MenuMessageRef(777, 9), ui.MenuMessageRef(778, 9)))
+        self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"], value={
+            "account_id": "42", "window": "37", "topic_id": 0, "selected_text": "привет 👋"})
+        self.assertEqual((clicks[1].window, clicks[1].topic_id, clicks[1].selected_text),
+                         ("37", None, "привет 👋"))
+        self.assertEqual(clicks[1].selected_messages, ())
         self.as_plugin(self.a, item.remove)
         self.assertEqual([item["method"] for item in self.commands_list()], ["ui.menu.remove"])
         self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"],
                    value={"account_id": "42"})
-        self.assertEqual(len(clicks), 1)
+        self.assertEqual(len(clicks), 2)
 
     def test_main_menu_item_and_validation(self):
         clicks = []
@@ -612,6 +672,7 @@ class DesktopUiTests(unittest.TestCase):
         self.event(installation_id=self.a, type="menu_click", rule_id=command["rule_id"],
                    value={"account_id": "42"})
         self.assertEqual((clicks[0].account_id, clicks[0].chat, clicks[0].message), ("42", None, None))
+        self.assertEqual((clicks[0].menu, clicks[0].window, clicks[0].topic_id), ("main", "", None))
         for arguments in (("sidebar", "x"), ("main", ""), ("main", "x" * 65)):
             with self.assertRaises(ValueError):
                 self.as_plugin(self.a, lambda: ui.add_menu_item(*arguments, print))
@@ -619,6 +680,53 @@ class DesktopUiTests(unittest.TestCase):
             self.as_plugin(self.a, lambda: ui.add_menu_item("main", "x", print, kinds=["user"]))
         with self.assertRaises(ValueError):
             self.as_plugin(self.a, lambda: ui.add_menu_item("chat", "x", print, kinds=["bot"]))
+
+    def test_message_menu_info_has_no_click_handler_and_can_be_removed(self):
+        row = self.as_plugin(self.a, lambda: ui.add_menu_info("message", "Сведения", kinds=["chat"]))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["method"], command["menu"], command["text"], command["kinds"],
+                          command["informational"]), ("ui.menu.add", "message", "Сведения", ["chat"], True))
+        self.assertNotIn(row.id, self.runtime.widget_rules)
+        self.as_plugin(self.a, row.remove)
+        self.assertEqual([item["method"] for item in self.commands_list()], ["ui.menu.remove"])
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.add_menu_info("main", "Сведения"))
+
+    def test_message_menu_edits_and_anchor_commands(self):
+        clicks = []
+        self.as_plugin(self.a, lambda: ui.add_menu_info("message", "Note", after="copy_text"))
+        self.as_plugin(self.a, lambda: ui.add_menu_item("message", "Copy", print, before="reply"))
+        self.as_plugin(self.a, lambda: ui.modify_menu_item("message", "forward", hide=True))
+        edit = self.as_plugin(self.a, lambda: ui.modify_menu_item(
+            "message", "reply", text="Reply from template", before="copy_text",
+            on_click=clicks.append, kinds=["user"]))
+        info, item, hidden, replacement = self.commands_list()
+        self.assertEqual((info["anchor"], info["after"], info["informational"]), ("copy_text", True, True))
+        self.assertEqual((item["anchor"], item["after"]), ("reply", False))
+        self.assertEqual((hidden["target"], hidden["hide"], hidden["text"]), ("forward", True, ""))
+        self.assertNotIn(hidden["rule_id"], self.runtime.widget_rules)
+        self.assertEqual((replacement["target"], replacement["text"], replacement["anchor"],
+                          replacement["after"], replacement["replace"], replacement["kinds"]),
+                         ("reply", "Reply from template", "copy_text", False, True, ["user"]))
+        value = {"account_id": "42", "window": "33", "chat": self.native_chat()}
+        self.event(installation_id=self.a, type="menu_click", rule_id=edit.id, value=value)
+        self.assertEqual((clicks[0].menu, clicks[0].window, clicks[0].chat.id), ("message", "33", 777))
+        self.as_plugin(self.a, edit.remove)
+        self.assertEqual(self.commands_list()[-1]["method"], "ui.menu.remove")
+        self.event(installation_id=self.a, type="menu_click", rule_id=edit.id, value=value)
+        self.assertEqual(len(clicks), 1)
+
+    def test_invalid_message_menu_edits(self):
+        for menu, action, changes in (("profile", "reply", {"hide": True}),
+                                     ("message", "unknown", {"hide": True}),
+                                     ("message", "reply", {}),
+                                     ("message", "reply", {"hide": True, "text": "Reply"}),
+                                     ("message", "reply", {"before": "reply"}),
+                                     ("message", "reply", {"before": "forward", "after": "edit"})):
+            with self.assertRaises(ValueError):
+                self.as_plugin(self.a, lambda: ui.modify_menu_item(menu, action, **changes))
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.add_menu_item("main", "Copy", print, after="reply"))
 
     def test_profile_menu_carries_profile_account_and_unloads_its_handler(self):
         clicks = []

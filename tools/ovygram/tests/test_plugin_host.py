@@ -269,9 +269,11 @@ class PluginHostTests(unittest.TestCase):
         manager.enable(identity)
         self.assertEqual(manager.hook_mask, 1 << 3)
         self.assertEqual(manager.settings(identity), [
-            {"key": "flag", "text": "Flag", "kind": "switch", "value": False}])
-        manager.save_settings(identity, {"flag": True})
+            {"key": "flag", "text": "Flag", "kind": "switch", "value": False, "default": False}])
+        manager.save_setting_field(identity, "flag", True)
         self.assertIs(manager.settings(identity)[0]["value"], True)
+        manager.reset_settings(identity)
+        self.assertIs(manager.settings(identity)[0]["value"], False)
         reply = json.loads(manager.dispatch(json.dumps({"action": "native_hook", "request": {
             "point": "before_updates", "account_id": "1",
             # updatesTooLong#e317af7e

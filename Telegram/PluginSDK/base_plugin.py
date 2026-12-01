@@ -14,6 +14,10 @@ class BasePlugin:
     def create_settings(self):
         return []
 
+    def on_settings_changed(self, key, value):
+        """Called after a field was saved from the native settings page."""
+        pass
+
     def get_setting(self, key, default=None):
         return self._desktop_context.get(key, default)
 

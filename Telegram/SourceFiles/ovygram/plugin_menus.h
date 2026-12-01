@@ -1,11 +1,15 @@
 #pragma once
 
+#include "data/data_msg_id.h"
+
 #include <QtCore/QJsonObject>
 
 #include <functional>
+#include <vector>
 
 class PeerData;
 class HistoryItem;
+class QWidget;
 
 namespace Main {
 class Session;
@@ -39,8 +43,24 @@ void FillChatMenu(PeerData *peer, const Ui::Menu::MenuCallback &addAction);
 // The profile's own menu, distinct from the chat menu.
 void FillProfileMenu(PeerData *peer, const Ui::Menu::MenuCallback &addAction);
 
-// The message context menu in a chat.
-void FillMessageMenu(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+struct MessageMenuContext {
+	std::vector<FullMsgId> selected;
+	QString selectedText;
+};
+
+// The message context menu in either history implementation. The source is
+// the history widget that owns the popup, even when the popup has focus.
+void FillMessageMenu(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<QWidget*> source,
+	HistoryItem *item,
+	MessageMenuContext context);
+
+void FillPeerPopupMenu(
+	not_null<Ui::PopupMenu*> menu,
+	PeerData *peer,
+	const QString &location,
+	qint64 topicId = 0);
 
 // Called by PluginUi.
 namespace Menus {

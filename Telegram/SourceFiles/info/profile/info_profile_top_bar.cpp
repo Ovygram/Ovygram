@@ -3347,7 +3347,8 @@ void TopBar::fillTopBarMenu(
 				: Dialogs::Key{ peer->owner().history(peer) }),
 			.section = Dialogs::EntryState::Section::Profile,
 		},
-		addAction);
+		addAction,
+		_peerMenu.get());
 }
 
 void TopBar::updateVideoUserpic() {

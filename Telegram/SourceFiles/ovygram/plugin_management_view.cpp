@@ -8,13 +8,17 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/fields/password_input.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"
+#include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "styles/style_layers.h"
 #include "styles/style_plugin_management.h"
 
 #include <algorithm>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <vector>
 
 namespace Ovygram {
@@ -411,6 +415,7 @@ void AddPluginManagement(
 		Fn<void()> updateFile,
 		Fn<void(QString)> operate,
 		Fn<void()> share,
+		Fn<void()> resetSettings,
 		Fn<void()> remove) {
 	AddDetailsSection(layout, Tr(u"Plugin management"_q, u"Управление плагином"_q));
 	AddMenuAction(layout, Tr(u"Update from file"_q, u"Обновить из файла"_q), st::settingsPluginFileIcon,
@@ -438,19 +443,52 @@ void AddPluginManagement(
 		color.setAlphaF(st::settingsPluginDividerAlpha);
 		QPainter(divider).fillRect(divider->rect(), color);
 	}, divider->lifetime());
+	if (resetSettings) {
+		AddMenuAction(layout, Tr(u"Reset settings"_q, u"Сбросить настройки"_q), st::settingsPluginResetIcon,
+			std::move(resetSettings), st::settingsPluginMenuDanger);
+	}
 	AddMenuAction(layout, Tr(u"Remove plugin"_q, u"Удалить плагин"_q), st::settingsPluginRemoveIcon,
-		std::move(remove), st::settingsPluginMenuRemove);
+		std::move(remove), st::settingsPluginMenuDanger);
 	Ui::AddSkip(layout);
 }
 
-void AddPluginSettings(
+namespace {
+
+using SettingsValues = std::shared_ptr<rpl::variable<QJsonObject>>;
+
+void SeedSettingsValues(const QJsonArray &fields, QJsonObject &to) {
+	for (const auto &value : fields) {
+		const auto field = value.toObject();
+		const auto kind = field.value(u"kind"_q).toString();
+		if (kind == u"page"_q) {
+			SeedSettingsValues(field.value(u"fields"_q).toArray(), to);
+		} else if (field.contains(u"value"_q)) {
+			to.insert(field.value(u"key"_q).toString(), field.value(u"value"_q));
+		}
+	}
+}
+
+bool MeetsCondition(const QJsonObject &values, const QJsonArray &condition) {
+	return condition.isEmpty()
+		|| (condition.size() == 2 && values.value(condition[0].toString()) == condition[1]);
+}
+
+bool HasSetting(const QJsonArray &fields, const QString &key) {
+	for (const auto &value : fields) {
+		const auto field = value.toObject();
+		if (field.value(u"key"_q).toString() == key
+			|| HasSetting(field.value(u"fields"_q).toArray(), key)) return true;
+	}
+	return false;
+}
+
+void BuildPluginSettings(
 		not_null<Ui::VerticalLayout*> layout,
 		const QJsonArray &fields,
 		Fn<void(QJsonValue, bool)> activate,
-		Fn<void(QJsonObject)> save) {
-	AddDetailsSection(layout, Tr(u"Plugin settings"_q, u"Настройки плагина"_q));
+		PluginSettingsEditor editor,
+		SettingsValues committed) {
 
-	auto values = std::vector<std::pair<QString, Fn<QJsonValue()>>>();
 	auto seenKeys = std::vector<QString>();
 	const auto acceptKey = [&](const QString &key) {
 		if (key.isEmpty() || std::find(begin(seenKeys), end(seenKeys), key) != end(seenKeys)) {
@@ -463,7 +501,6 @@ void AddPluginSettings(
 		const auto field = value.toObject();
 		const auto kind = field.value(u"kind"_q).toString();
 		const auto text = field.value(u"text"_q).toString();
-		const auto initial = field.value(u"value"_q);
 		const auto key = field.value(u"key"_q).toString();
 		if (kind == u"header"_q) {
 			AddPluginLabel(layout, text, st::settingsPluginSettingHint,
@@ -481,56 +518,297 @@ void AddPluginSettings(
 				const auto button = AddAction(layout, text, std::move(callback));
 				button->setAllowTextLines();
 			}
-		} else if (kind == u"switch"_q) {
-			if (!acceptKey(key)) continue;
-			const auto button = layout->add(object_ptr<Ui::SettingsButton>(
-				layout,
-				rpl::single(text),
-				st::settingsPluginSettingRow
-			))->toggleOn(rpl::single(initial.toBool()));
-			button->setAllowTextLines();
-			values.emplace_back(key, [=] { return QJsonValue(button->toggled()); });
-		} else if (kind == u"selector"_q) {
-			if (!acceptKey(key)) continue;
-			AddPluginLabel(layout, text, st::settingsPluginSettingHint,
-				st::settingsPluginSectionMargin);
-			const auto group = std::make_shared<Ui::RadiobuttonGroup>(initial.toInt());
-			auto index = 0;
-			for (const auto &item : field.value(u"items"_q).toArray()) {
-				layout->add(
-					object_ptr<Ui::Radiobutton>(
-						layout,
-						group,
-						index++,
-						item.toString(),
-						st::settingsPluginSelector),
-					st::settingsPluginSelectorMargin);
+		} else if (kind == u"page"_q) {
+			if (!editor.open || !acceptKey(key)) continue;
+			const auto page = field.value(u"fields"_q).toArray();
+			const auto open = [=] {
+				editor.open([=](not_null<Ui::GenericBox*> box) {
+					box->setTitle(rpl::single(text));
+					box->addButton(rpl::single(Tr(u"Back"_q, u"Назад"_q)), [=] { box->closeBox(); });
+					BuildPluginSettings(box->verticalLayout(), page, activate, editor, committed);
+				});
+			};
+			const auto button = AddAction(layout, text, open);
+			if (!editor.focusField.isEmpty()
+				&& (editor.focusField == key || HasSetting(page, editor.focusField))) {
+				QTimer::singleShot(0, button.get(), open);
 			}
-			values.emplace_back(key, [=] { return QJsonValue(group->current()); });
-		} else if (kind == u"input"_q) {
-			if (!acceptKey(key)) continue;
-			const auto side = st::settingsPluginTextMargin.left();
-			const auto input = layout->add(
-				object_ptr<Ui::InputField>(
-					layout,
-					st::defaultInputField,
-					Ui::InputField::Mode::SingleLine,
-					rpl::single(text),
-					TextWithTags{ initial.toString() }),
-				style::margins(side, style::ConvertScale(2), side, style::ConvertScale(8)));
-			values.emplace_back(key, [=] { return QJsonValue(input->getLastText()); });
+		} else if (field.contains(u"value"_q)) {
+			if (!editor.save || !acceptKey(key)) continue;
+			using Wrap = Ui::SlideWrap<Ui::VerticalLayout>;
+			const auto wrap = layout->add(object_ptr<Wrap>(
+				layout, object_ptr<Ui::VerticalLayout>(layout)));
+			const auto row = wrap->entity();
+			const auto visible = field.value(u"visible_when"_q).toArray();
+			const auto enabled = field.value(u"enabled_when"_q).toArray();
+			committed->value() | rpl::on_next([=](const QJsonObject &values) {
+				wrap->toggle(MeetsCondition(values, visible), anim::type::instant);
+				row->setEnabled(MeetsCondition(values, enabled));
+			}, wrap->lifetime());
+			const auto commit = [=](QJsonValue value, QString request = {}) {
+				if (!MeetsCondition(committed->current(), visible)
+					|| !MeetsCondition(committed->current(), enabled)
+					|| !editor.save(key, value, request)) return false;
+				auto values = committed->current();
+				values.insert(key, value);
+				*committed = std::move(values);
+				return true;
+			};
+			if (kind == u"switch"_q || kind == u"auto_switch"_q) {
+				const auto button = AddAction(row, text, [=] {
+					commit(!committed->current().value(key).toBool());
+				});
+				button->toggleOn(committed->value() | rpl::map([=](const QJsonObject &values) {
+					return values.value(key).toBool();
+				}), true)->setAllowTextLines();
+			} else if (kind == u"input"_q || kind == u"saved_input"_q) {
+				const auto line = row->add(object_ptr<Ui::RpWidget>(row), st::settingsPluginTextMargin);
+				const auto input = Ui::CreateChild<Ui::MaskedInputField>(
+					line, st::defaultInputField, rpl::single(text), committed->current().value(key).toString());
+				if (field.value(u"masked"_q).toBool()) input->setEchoMode(QLineEdit::Password);
+				input->setAccessibleName(text);
+				if (editor.focusField == key) {
+					QTimer::singleShot(0, input, [=] {
+						if (input->isVisible() && input->isEnabled()) input->setFocusFast();
+					});
+				}
+				const auto saveInput = [=] {
+					const auto value = input->text();
+					if (value == committed->current().value(key).toString() || commit(value)) {
+						input->hideError();
+					} else {
+						input->showErrorNoFocus();
+					}
+				};
+				const auto manual = field.value(u"save_on"_q).toString() == u"button"_q;
+				const auto button = manual ? Ui::CreateChild<Ui::SettingsButton>(
+					line, rpl::single(Tr(u"Save"_q, u"Сохранить"_q)), st::settingsPluginSave) : nullptr;
+				if (button) {
+					button->setClickedCallback(saveInput);
+				} else {
+					QObject::connect(input, &Ui::MaskedInputField::blurred, input, saveInput);
+					QObject::connect(input, &Ui::MaskedInputField::submitted, input, saveInput);
+				}
+				const auto size = st::settingsPluginTextMargin.left();
+				line->widthValue() | rpl::on_next([=](int width) {
+					if (width <= 0) return;
+					const auto buttonWidth = button ? button->fullTextWidth() + 2 * size : 0;
+					const auto gap = button ? size / 2 : 0;
+					input->resizeToWidth(std::max(1, width - buttonWidth - gap));
+					input->moveToLeft(0, 0, width);
+					if (button) {
+						button->resizeToWidth(buttonWidth);
+						button->moveToRight(0, std::max(0, input->height() - button->height()), width);
+					}
+					line->resize(width, button ? std::max(input->height(), button->height()) : input->height());
+				}, line->lifetime());
+			} else if (kind == u"selector"_q) {
+				AddPluginLabel(row, text, st::settingsPluginSettingHint, st::settingsPluginSectionMargin);
+				const auto group = std::make_shared<Ui::RadiobuttonGroup>(committed->current().value(key).toInt());
+				auto index = 0;
+				for (const auto &item : field.value(u"items"_q).toArray()) {
+					row->add(object_ptr<Ui::Radiobutton>(row, group, index++, item.toString(),
+						st::settingsPluginSelector), st::settingsPluginSelectorMargin);
+				}
+				group->setChangedCallback([=, weak = std::weak_ptr(group)](int index) {
+					const auto previous = committed->current().value(key).toInt();
+					if (index != previous && !commit(index)) {
+						if (const auto strong = weak.lock()) strong->setValue(previous);
+					}
+				});
+			} else if (editor.open && (kind == u"popup_selector"_q || kind == u"multi_selector"_q)) {
+				const auto options = std::make_shared<rpl::variable<QJsonArray>>(
+					field.value(u"options"_q).toArray());
+				const auto multi = kind == u"multi_selector"_q;
+				const auto dynamic = field.value(u"dynamic"_q).toBool();
+				const auto choose = [=](not_null<Ui::GenericBox*> box) {
+					box->setTitle(rpl::single(text));
+					if (!multi) box->setWidth(st::settingsPluginSelectorBoxWidth);
+					box->setMaxHeight(style::ConvertScale(500));
+					box->addButton(rpl::single(multi
+						? Tr(u"Done"_q, u"Готово"_q)
+						: Tr(u"Cancel"_q, u"Отмена"_q)), [=] { box->closeBox(); });
+					const auto fill = [=](const QJsonArray &choices, const QString &request) {
+						const auto content = box->verticalLayout();
+						if (choices.isEmpty()) {
+							AddPluginLabel(content, Tr(u"No options"_q, u"Нет вариантов"_q),
+								st::settingsPluginSettingHint, st::settingsPluginTextMargin);
+							return;
+						}
+						*options = choices;
+						const auto value = committed->current().value(key);
+						const auto selected = value.toArray();
+						auto labels = QStringList();
+						auto ids = QStringList();
+						for (const auto &choice : choices) {
+							const auto option = choice.toArray();
+							ids.push_back(option[0].toString());
+							labels.push_back(option[1].toString());
+						}
+						const auto group = std::make_shared<Ui::RadiobuttonGroup>(ids.indexOf(value.toString()));
+						const auto filter = labels.size() > 8
+							? box->addRow(object_ptr<Ui::InputField>(content, st::defaultInputField,
+								Ui::InputField::Mode::SingleLine,
+								rpl::single(Tr(u"Search"_q, u"Поиск"_q))), st::settingsPluginTextMargin)
+							: nullptr;
+						for (auto i = 0; i < labels.size(); ++i) {
+							auto widget = object_ptr<Ui::RpWidget>(nullptr);
+							if (multi) {
+								auto check = object_ptr<Ui::Checkbox>(content, labels[i],
+									selected.contains(ids[i]), st::settingsPluginSelector);
+								const auto checkbox = check.data();
+								checkbox->checkedChanges() | rpl::on_next([=, id = ids[i]](bool checked) {
+									auto values = QJsonArray();
+									for (const auto &option : committed->current().value(key).toArray()) {
+										const auto value = option.toString();
+										if (value != id && ids.contains(value)) values.append(value);
+									}
+									if (checked) values.append(id);
+									if (!commit(values, request)) {
+										checkbox->setChecked(!checked, Ui::Checkbox::NotifyAboutChange::DontNotify);
+									}
+								}, checkbox->lifetime());
+								widget = std::move(check);
+							} else {
+								auto radio = object_ptr<Ui::Radiobutton>(content, group, i, labels[i], st::settingsPluginSelector);
+								radio->setAllowTextLines(2);
+								widget = std::move(radio);
+							}
+							const auto option = box->addRow(object_ptr<Ui::SlideWrap<>>(content,
+								std::move(widget)), st::settingsPluginSelectorMargin);
+							if (filter) {
+								filter->changes() | rpl::on_next([=, label = labels[i]] {
+									option->toggle(label.contains(filter->getLastText(), Qt::CaseInsensitive),
+										anim::type::instant);
+								}, option->lifetime());
+							}
+						}
+						const auto weak = QPointer<Ui::GenericBox>(box.get());
+						if (!multi) {
+							group->setChangedCallback([=](int index) {
+								if (index >= 0 && index < ids.size() && commit(ids[index], request) && weak) weak->closeBox();
+							});
+						}
+					};
+					if (!dynamic) {
+						fill(options->current(), {});
+						return;
+					}
+					if (!editor.startOptions || !editor.pollOptions) return;
+					const auto content = box->verticalLayout();
+					const auto status = AddPluginLabel(content, QString(), st::settingsPluginSettingHint,
+						st::settingsPluginTextMargin);
+					using RetryWrap = Ui::SlideWrap<Ui::VerticalLayout>;
+					const auto retry = content->add(object_ptr<RetryWrap>(
+						content, object_ptr<Ui::VerticalLayout>(content)));
+					const auto timer = new QTimer(box.get());
+					timer->setInterval(100);
+					struct LoadState { QString request; int attempts = 0; };
+					const auto pending = box->lifetime().make_state<LoadState>();
+					const auto fail = [=] {
+						timer->stop();
+						status->setText(Tr(u"Could not load options"_q, u"Не удалось загрузить варианты"_q));
+						retry->toggle(true, anim::type::instant);
+					};
+					const auto start = [=] {
+						retry->toggle(false, anim::type::instant);
+						status->setText(Tr(u"Loading…"_q, u"Загрузка…"_q));
+						pending->attempts = 0;
+						pending->request = editor.startOptions(key);
+						if (pending->request.isEmpty()) fail();
+						else timer->start();
+					};
+					QObject::connect(timer, &QTimer::timeout, box.get(), [=] {
+						if (++pending->attempts > 120) return fail();
+						const auto result = editor.pollOptions(key, pending->request);
+						if (result.value(u"loading"_q).toBool()) return;
+						if (!result.value(u"options"_q).isArray()) return fail();
+						timer->stop();
+						status->setText(QString());
+						fill(result.value(u"options"_q).toArray(), pending->request);
+					});
+					AddAction(retry->entity(), Tr(u"Retry"_q, u"Повторить"_q), start);
+					start();
+				};
+				const auto button = AddAction(row, text, [=] { editor.open(choose); });
+				if (editor.focusField == key) {
+					QTimer::singleShot(0, button.get(), [=] {
+						if (button->isVisible() && button->isEnabled()) button->setFocus();
+					});
+				}
+				const auto label = Ui::CreateChild<Ui::FlatLabel>(button, button->st().rightLabel);
+				label->setAttribute(Qt::WA_TransparentForMouseEvents);
+				label->show();
+				const auto arrow = Ui::CreateChild<Ui::RpWidget>(button.get());
+				arrow->setAttribute(Qt::WA_TransparentForMouseEvents);
+				arrow->resize(st::settingsPluginSelectorArrow.size());
+				arrow->show();
+				arrow->paintRequest() | rpl::on_next([=] {
+					auto painter = QPainter(arrow);
+					st::settingsPluginSelectorArrow.paint(painter, 0, 0, arrow->width());
+				}, arrow->lifetime());
+				auto summary = rpl::combine(committed->value(), options->value()) | rpl::map([=](
+						const QJsonObject &values, const QJsonArray &choices) {
+						const auto selected = values.value(key);
+						if (multi) {
+							return Tr(u"%1 selected"_q, u"Выбрано %1"_q).arg(selected.toArray().size());
+						}
+						for (const auto &value : choices) {
+							const auto option = value.toArray();
+							if (option[0] == selected) return option[1].toString();
+						}
+						return selected.toString().isEmpty()
+							? Tr(u"Choose"_q, u"Выбрать"_q)
+							: selected.toString();
+					});
+				rpl::combine(button->sizeValue(), std::move(summary)) | rpl::on_next([=](QSize size, const QString &value) {
+					if (size.width() <= 0) return;
+					const auto gap = st::settingsPluginSelectorValueSkip;
+					const auto inset = button->st().padding.right();
+					const auto labelInset = inset + arrow->width() + gap;
+					label->setText(value);
+					label->resizeToWidth(std::clamp(label->textMaxWidth(), 1, std::max(1, size.width() / 2 - labelInset)));
+					auto padding = button->st().padding;
+					padding.setRight(labelInset + label->width() + gap);
+					button->setPaddingOverride(padding);
+					label->moveToRight(labelInset, (size.height() - label->height()) / 2, size.width());
+					arrow->moveToRight(inset, (size.height() - arrow->height()) / 2, size.width());
+				}, label->lifetime());
+			}
 		}
 	}
-	if (values.empty()) {
-		return;
-	}
-	AddAction(layout, Tr(u"Save settings"_q, u"Сохранить настройки"_q), [save = std::move(save), values = std::move(values)] {
-		auto object = QJsonObject();
-		for (const auto &[key, value] : values) {
-			object.insert(key, value());
-		}
-		save(std::move(object));
-	}, st::settingsPluginSave);
+}
+
+void ConfirmSettingsReset(not_null<Ui::GenericBox*> box, Fn<bool()> reset) {
+	box->setTitle(rpl::single(Tr(u"Reset settings?"_q, u"Сбросить настройки?"_q)));
+	box->addRow(object_ptr<Ui::FlatLabel>(box, Tr(
+		u"This plugin’s settings will return to their default values."_q,
+		u"Настройки этого плагина вернутся к значениям по умолчанию."_q), st::boxLabel));
+	box->addButton(rpl::single(Tr(u"Reset"_q, u"Сбросить"_q)), [=] {
+		if (reset()) box->closeBox();
+	}, st::settingsPluginDialogDanger);
+	box->addButton(rpl::single(Tr(u"Cancel"_q, u"Отмена"_q)), [=] { box->closeBox(); });
+}
+
+} // namespace
+
+Fn<void()> AddPluginSettings(
+		not_null<Ui::VerticalLayout*> layout,
+		const QJsonArray &fields,
+		Fn<void(QJsonValue, bool)> activate,
+		PluginSettingsEditor editor) {
+	AddDetailsSection(layout, Tr(u"Plugin settings"_q, u"Настройки плагина"_q));
+	auto initial = QJsonObject();
+	SeedSettingsValues(fields, initial);
+	const auto canReset = !initial.isEmpty() && editor.reset && editor.open;
+	BuildPluginSettings(layout, fields, std::move(activate), editor,
+		std::make_shared<rpl::variable<QJsonObject>>(std::move(initial)));
+	if (!canReset) return {};
+	return [open = std::move(editor.open), reset = std::move(editor.reset)] {
+		open([=](not_null<Ui::GenericBox*> box) {
+			ConfirmSettingsReset(box, reset);
+		});
+	};
 }
 
 void BuildPluginRemovalBox(

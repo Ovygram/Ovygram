@@ -24,6 +24,8 @@
 #include "core/application.h"
 #include "data/data_peer.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
+#include "settings/sections/settings_plugins.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
 #include "ui/rp_widget.h"
@@ -39,6 +41,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
@@ -241,7 +244,22 @@ void PluginUi::handle(const QJsonObject &command) {
 			throw std::runtime_error("Surface belongs to another installation.");
 		}
 	}
-	if (method == u"ui.show"_q) {
+	if (method == u"ui.settings.open"_q) {
+		QTimer::singleShot(0, this, [command] {
+			if (Core::App().passcodeLocked() || InstallationUiActive()) return;
+			const auto handle = command.value(u"window"_q).toString();
+			const auto widget = handle.isEmpty() ? nullptr : Widgets::Resolve(handle);
+			const auto &windows = Core::App().windowStack();
+			for (auto i = windows.rbegin(); i != windows.rend(); ++i) {
+				const auto controller = (*i)->sessionController();
+				if (controller && (handle.isEmpty() || (widget && (*i)->widget()->window() == widget->window()))) {
+					Settings::ShowPluginSettings(controller,
+						command.value(u"installation_id"_q).toString(), command.value(u"field"_q).toString());
+					break;
+				}
+			}
+		});
+	} else if (method == u"ui.show"_q) {
 		show(command);
 	} else if (method == u"ui.update"_q) {
 		update(command);

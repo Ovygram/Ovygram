@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_inner_widget.h"
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/plugin_menus.h"
+#endif // OVYGRAM_ENABLED
+
 #include "api/api_polls.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
@@ -3082,7 +3086,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			: nullptr;
 		if (editItem) {
 			const auto editItemId = editItem->fullId();
-			_menu->addAction(tr::lng_context_edit_msg(tr::now), [=] {
+			HistoryView::AddMessageMenuAction(_menu.get(), u"edit"_q, tr::lng_context_edit_msg(tr::now), [=] {
 				if (const auto item = session->data().message(editItemId)) {
 					const auto selection = getSelectedTextRange(item);
 					if (!selection.empty()) {
@@ -3118,9 +3122,16 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		if (pinItem->canPin()) {
 			const auto isPinned = pinItem->isPinned();
 			const auto pinItemId = pinItem->fullId();
-			_menu->addAction(isPinned ? tr::lng_context_unpin_msg(tr::now) : tr::lng_context_pin_msg(tr::now), crl::guard(controller, [=] {
-				Window::ToggleMessagePinned(controller, pinItemId, !isPinned);
-			}), isPinned ? &st::menuIconUnpin : &st::menuIconPin);
+			HistoryView::AddMessageMenuAction(
+				_menu.get(),
+				u"pin"_q,
+				(isPinned
+					? tr::lng_context_unpin_msg(tr::now)
+					: tr::lng_context_pin_msg(tr::now)),
+				crl::guard(controller, [=] {
+					Window::ToggleMessagePinned(controller, pinItemId, !isPinned);
+				}),
+				isPinned ? &st::menuIconUnpin : &st::menuIconPin);
 		}
 		if (canViewMessageStats(item)) {
 			const auto channel = _peer->asChannel();
@@ -3372,7 +3383,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					Ui::Text::FixAmpersandInAction);
 			const auto replyToItem = selected.item ? selected.item : item;
 			const auto itemId = replyToItem->fullId();
-			_menu->addAction(std::move(text), [=] {
+			HistoryView::AddMessageMenuAction(_menu.get(), u"reply"_q, text, [=] {
 				_widget->replyToMessage({
 					.messageId = itemId,
 					.quote = selected.highlight.quote,
@@ -3484,14 +3495,8 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				addDocumentActions(lnkDocument, item);
 			}
 		}
-		if (item
-			&& item->hasDirectLink()
-			&& isUponSelected != 2
-			&& isUponSelected != -2
-			&& !IsAnchoredEphemeral(item)) {
-			_menu->addAction(item->history()->peer->isMegagroup() ? tr::lng_context_copy_message_link(tr::now) : tr::lng_context_copy_post_link(tr::now), [=] {
-				HistoryView::CopyPostLink(controller, itemId, HistoryView::Context::History);
-			}, &st::menuIconLink);
+		if (item && isUponSelected != 2 && isUponSelected != -2) {
+			HistoryView::AddPostLinkAction(_menu.get(), controller, item, HistoryView::Context::History);
 		}
 		if (isUponSelected > 1) {
 			if (selectedState.count > 0 && selectedState.canForwardCount == selectedState.count) {
@@ -3525,7 +3530,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			const auto blockSender = item->history()->peer->isRepliesChat();
 			if (isUponSelected != -2) {
 				if (item->allowsForward() && !IsAnchoredEphemeral(item)) {
-					_menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
+					HistoryView::AddMessageMenuAction(_menu.get(), u"forward"_q, tr::lng_context_forward_msg(tr::now), [=] {
 						forwardItem(itemId);
 					}, &st::menuIconForward);
 				}
@@ -3732,7 +3737,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					const auto hasRestriction = hasCopyRestriction(item);
 					if (!hasRestriction
 						&& (view->hasVisibleText() || mediaHasTextForCopy)) {
-						_menu->addAction(
+						HistoryView::AddMessageMenuAction(
+							_menu.get(),
+							u"copy_text"_q,
 							tr::lng_context_copy_text(tr::now),
 							[=] { copyContextText(itemId); },
 							&st::menuIconCopy);
@@ -3771,14 +3778,8 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					QGuiApplication::clipboard()->setText(text);
 				},
 				&st::menuIconCopy);
-		} else if (item
-			&& item->hasDirectLink()
-			&& isUponSelected != 2
-			&& isUponSelected != -2
-			&& !IsAnchoredEphemeral(item)) {
-			_menu->addAction(item->history()->peer->isMegagroup() ? tr::lng_context_copy_message_link(tr::now) : tr::lng_context_copy_post_link(tr::now), [=] {
-				HistoryView::CopyPostLink(controller, itemId, HistoryView::Context::History);
-			}, &st::menuIconLink);
+		} else if (item && isUponSelected != 2 && isUponSelected != -2) {
+			HistoryView::AddPostLinkAction(_menu.get(), controller, item, HistoryView::Context::History);
 		}
 		if (sponsored) {
 			const auto hasAbout = ranges::any_of(
@@ -3838,7 +3839,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				|| item->isEphemeral())) {
 			if (isUponSelected != -2) {
 				if (canForward) {
-					_menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
+					HistoryView::AddMessageMenuAction(_menu.get(), u"forward"_q, tr::lng_context_forward_msg(tr::now), [=] {
 						forwardAsGroup(itemId);
 					}, &st::menuIconForward);
 				}
@@ -3926,6 +3927,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			_menu->st().menu,
 			Menu::RateTranscribeCallbackFactory(rateTranscriptionItem)));
 	}
+
+#ifdef OVYGRAM_ENABLED
+	Ovygram::FillMessageMenu(_menu.get(), this, _dragStateItem, {
+		.selected = (isUponSelected == 2) ? getSelectedItems() : MessageIdsList(),
+		.selectedText = (isUponSelected == 1 && !hasCopyRestrictionForSelected())
+			? getSelectedText().rich.text
+			: QString(),
+	});
+#endif // OVYGRAM_ENABLED
 
 	if (!pollOptionLink.isEmpty() && leaderOrSelf && !_menu->empty()) {
 		const auto pollItemId = leaderOrSelf->fullId();

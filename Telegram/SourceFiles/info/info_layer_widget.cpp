@@ -26,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef OVYGRAM_ENABLED
 #include "settings/sections/settings_plugins.h"
-#include "styles/style_plugin_management.h"
 #endif
 
 namespace Info {
@@ -225,9 +224,10 @@ void LayerWidget::parentResized() {
 		auto desiredWidth = st::infoDesiredWidth;
 #ifdef OVYGRAM_ENABLED
 		const auto section = _contentWrap->controller()->section();
-		if (section.type() == Section::Type::Settings
-			&& ::Settings::IsPluginsSection(section.settingsType())) {
-			desiredWidth = st::settingsPluginsLayerWidth;
+		if (section.type() == Section::Type::Settings) {
+			if (const auto width = ::Settings::PluginsLayerWidth(section.settingsType())) {
+				desiredWidth = width;
+			}
 		}
 #endif
 		auto newWidth = std::min(

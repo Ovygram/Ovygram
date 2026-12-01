@@ -143,6 +143,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/plugin_menus.h"
+#include "ovygram/plugin_popup_menu.h"
 #endif // OVYGRAM_ENABLED
 
 #include <QAction>
@@ -291,11 +292,15 @@ public:
 	Filler(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &addAction);
+		const PeerMenuCallback &addAction,
+		Ui::PopupMenu *popup = nullptr);
 	void fill();
 
 private:
 	using Section = Dialogs::EntryState::Section;
+
+	void addNamed(const QString &id, const QString &text,
+		Fn<void()> activate, const style::icon *icon);
 
 	void fillChatsListActions();
 	void fillCommunityChatsListActions();
@@ -372,6 +377,7 @@ private:
 	Data::Folder *_folder = nullptr;
 	Data::SavedSublist *_sublist = nullptr;
 	const PeerMenuCallback &_addAction;
+	Ui::PopupMenu *_popup = nullptr;
 
 };
 
@@ -507,7 +513,8 @@ void TogglePinnedThread(
 Filler::Filler(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction)
+	const PeerMenuCallback &addAction,
+	Ui::PopupMenu *popup)
 : _controller(controller)
 , _request(request)
 , _thread(request.key.thread())
@@ -515,7 +522,19 @@ Filler::Filler(
 , _peer(request.key.peer())
 , _folder(request.key.folder())
 , _sublist(request.key.sublist())
-, _addAction(addAction) {
+, _addAction(addAction)
+, _popup(popup) {
+}
+
+void Filler::addNamed(const QString &id, const QString &text,
+		Fn<void()> activate, const style::icon *icon) {
+#ifdef OVYGRAM_ENABLED
+	if (_popup) {
+		Ovygram::AddNamedPopupMenuAction(_popup, id, text, std::move(activate), icon);
+		return;
+	}
+#endif // OVYGRAM_ENABLED
+	_addAction(text, std::move(activate), icon);
 }
 
 void Filler::addHidePromotion() {
@@ -585,7 +604,8 @@ void Filler::addTogglePin() {
 			TogglePinnedThread(controller, strong, filterId, nullptr);
 		}
 	};
-	_addAction(
+	addNamed(
+		u"pin"_q,
 		pinText(),
 		pinToggle,
 		(entry->isPinnedDialog(filterId)
@@ -653,7 +673,7 @@ void Filler::addInfo() {
 		: (channel && channel->isCommunity())
 		? tr::lng_context_view_community(tr::now)
 		: tr::lng_context_view_channel(tr::now);
-	_addAction(text, [=] {
+	addNamed(u"open_profile"_q, text, [=] {
 		if (const auto strong = weak.get()) {
 			if (base::IsCtrlPressed()) {
 				controller->uiShow()->showBox(
@@ -1191,7 +1211,8 @@ void Filler::addEditContact() {
 		}
 		controller->show(Box(EditContactBox, controller, user));
 	};
-	_addAction(
+	addNamed(
+		u"edit_contact"_q,
 		tr::lng_info_edit_contact(tr::now),
 		edit,
 		&st::menuIconEdit);
@@ -4421,10 +4442,16 @@ Fn<void()> DeleteSublistHandler(
 void FillDialogsEntryMenu(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &callback) {
-	Filler(controller, request, callback).fill();
+		const PeerMenuCallback &callback,
+		Ui::PopupMenu *popup) {
+	Filler(controller, request, callback, popup).fill();
 #ifdef OVYGRAM_ENABLED
-	if (request.section == Dialogs::EntryState::Section::Profile) {
+	const auto profile = request.section == Dialogs::EntryState::Section::Profile;
+	if (popup) {
+		const auto topic = request.key.topic();
+		Ovygram::FillPeerPopupMenu(popup, request.key.peer(),
+			profile ? u"profile"_q : u"chat"_q, topic ? topic->rootId().bare : 0);
+	} else if (profile) {
 		Ovygram::FillProfileMenu(request.key.peer(), callback);
 	} else {
 		Ovygram::FillChatMenu(request.key.peer(), callback);

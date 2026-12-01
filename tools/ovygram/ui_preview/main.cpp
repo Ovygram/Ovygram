@@ -6,7 +6,9 @@
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install_view.h"
 #include "ovygram/plugin_list_view.h"
+#include "ovygram/plugin_main_menu.h"
 #include "ovygram/plugin_management_view.h"
+#include "ovygram/plugin_popup_menu.h"
 #include "ovygram/plugin_ui_tree.h"
 #include "ovygram/plugin_proxy_view.h"
 #include "ovygram/telemetry_view.h"
@@ -23,9 +25,12 @@
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/menu/menu_item_base.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/separate_panel.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
 
 #include <QtCore/QCommandLineParser>
@@ -43,6 +48,7 @@
 #include <QtGui/QPainter>
 #include <QtTest/QTest>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QTextEdit>
 
 #include <algorithm>
@@ -349,12 +355,97 @@ void Click(QWidget *root, const QString &name) {
 	QApplication::processEvents();
 }
 
+void VerifySettingsAutosave() {
+	auto saves = QStringList();
+	auto layout = Ui::VerticalLayout(nullptr);
+	const auto basicInput = QJsonObject{
+		{ u"kind"_q, u"input"_q }, { u"key"_q, u"auto"_q },
+		{ u"text"_q, Ovygram::Tr(u"Autosave", u"Автосохранение") },
+		{ u"value"_q, u"initial"_q },
+	};
+	auto maskedInput = basicInput;
+	maskedInput.insert(u"kind"_q, u"saved_input"_q);
+	maskedInput.insert(u"key"_q, u"masked"_q);
+	maskedInput.insert(u"masked"_q, true);
+	auto manualInput = basicInput;
+	manualInput.insert(u"key"_q, u"manual"_q);
+	manualInput.insert(u"save_on"_q, u"button"_q);
+	const auto toggle = Ovygram::Tr(u"Enable feature", u"Включить функцию");
+	const auto choice = Ovygram::Tr(u"Second option", u"Второй вариант");
+	const auto fields = QJsonArray{ basicInput, maskedInput, manualInput, QJsonObject{
+		{ u"kind"_q, u"switch"_q }, { u"key"_q, u"switch"_q },
+		{ u"text"_q, toggle }, { u"value"_q, false },
+	}, QJsonObject{
+		{ u"kind"_q, u"selector"_q }, { u"key"_q, u"selector"_q },
+		{ u"text"_q, Ovygram::Tr(u"Options", u"Варианты") }, { u"value"_q, 0 },
+		{ u"items"_q, QJsonArray{ Ovygram::Tr(u"First option", u"Первый вариант"), choice } },
+	} };
+	Ovygram::AddPluginSettings(&layout, fields, [](QJsonValue, bool) {},
+		{ .save = [&](QString key, QJsonValue value, QString) {
+			saves.push_back(key + u'=' + value.toVariant().toString());
+			return value != QJsonValue(u"retry"_q) || saves.count(u"auto=retry"_q) > 1;
+		} });
+	layout.resizeToWidth(440);
+	layout.show();
+	layout.activateWindow();
+	QApplication::processEvents();
+	const auto inputs = layout.findChildren<QLineEdit*>();
+	Check(inputs.size() == 3, "Expected three settings inputs.");
+	const auto automatic = inputs[0];
+	const auto masked = inputs[1];
+	const auto manual = inputs[2];
+	const auto save = Ovygram::Tr(u"Save", u"Сохранить");
+	Check(!ByName(automatic->parentWidget(), save) && !ByName(masked->parentWidget(), save)
+		&& ByName(manual->parentWidget(), save)
+		&& !ByName(&layout, Ovygram::Tr(u"Save settings", u"Сохранить настройки"))
+		&& masked->echoMode() == QLineEdit::Password, "Fields should autosave and preserve masking.");
+	const auto edit = [](QLineEdit *input, const char *value) {
+		input->setFocus();
+		Check(input->hasFocus(), "Expected the settings field to have focus.");
+		input->selectAll();
+		QTest::keyClicks(input, value);
+	};
+	edit(automatic, "blur");
+	Check(saves.isEmpty(), "Typing alone must not save the setting.");
+	masked->setFocus();
+	Check(saves == QStringList{ u"auto=blur"_q }, "Blurring the field must save once.");
+	edit(automatic, "retry");
+	QTest::keyClick(automatic, Qt::Key_Return);
+	Check(saves.size() == 2 && automatic->text() == u"retry"_q,
+		"A rejected Enter save should preserve the text.");
+	QTest::keyClick(automatic, Qt::Key_Return);
+	masked->setFocus();
+	Check(saves == QStringList{ u"auto=blur"_q, u"auto=retry"_q, u"auto=retry"_q },
+		"Enter should retry and save once without repeating on blur.");
+	edit(masked, "updated");
+	QTest::keyClick(masked, Qt::Key_Return);
+	Check(saves.size() == 4 && saves.back() == u"masked=updated"_q, "Masked text should autosave.");
+	Click(&layout, toggle);
+	Check(saves.size() == 5 && saves.back() == u"switch=true"_q, "Switch must save immediately.");
+	Click(&layout, choice);
+	Check(saves.size() == 6 && saves.back() == u"selector=1"_q, "Selector must save immediately.");
+	edit(manual, "manual");
+	QTest::keyClick(manual, Qt::Key_Return);
+	automatic->setFocus();
+	Check(saves.size() == 6, "A manual field should wait for its button.");
+	Click(&layout, save);
+	Check(saves.size() == 7 && saves.back() == u"manual=manual"_q, "The button must save the manual field.");
+}
+
+QString PluginSubscriptionsName() {
+	return Ovygram::Tr(u"VLESS · Subscriptions", u"VLESS · Подписки");
+}
+
+QString PluginMcpName() {
+	return Ovygram::Tr(u"Ovygram MCP Server", u"MCP-сервер Ovygram");
+}
+
 class Preview final : public Ui::RpWidget {
 public:
-	Preview(QString scenario, QString output, QString action, bool check)
+	Preview(QString scenario, QString output, QStringList actions, bool check)
 	: _scenario(std::move(scenario))
 	, _output(std::move(output))
-	, _action(std::move(action))
+	, _actions(std::move(actions))
 	, _check(check)
 	, _layers(this, [] { return std::shared_ptr<Ui::Show>(); }) {
 		setWindowTitle(u"Ovygram — предпросмотр"_q);
@@ -381,6 +472,12 @@ public:
 			const QString &python, const QString &dependencies) {
 		if (!plugin.isEmpty()) {
 			startPlugin(plugin, menu, setting, python, dependencies);
+		} else if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
+			showPluginMainMenu();
+			finishSoon();
+		} else if (_scenario == u"plugin-message-menu"_q) {
+			showPluginMessageMenu();
+			finishSoon();
 		} else if (_scenario == u"proxies"_q) {
 			showProxies();
 			finishSoon();
@@ -405,7 +502,16 @@ public:
 			const auto enabled = _scenario != u"stopped"_q;
 			sample.insert(u"enabled"_q, enabled);
 			sample.insert(u"loaded"_q, enabled);
-			showDetails(std::move(sample), enabled ? SampleSettings(_scenario == u"long"_q) : QJsonArray());
+			auto fields = enabled ? SampleSettings(_scenario == u"long"_q) : QJsonArray();
+			if (_scenario == u"settings-reset"_q) {
+				sample.insert(u"previous"_q, true);
+				fields.append(QJsonObject{
+					{ u"kind"_q, u"switch"_q }, { u"key"_q, u"indicator"_q },
+					{ u"text"_q, Ovygram::Tr(u"Show indicator", u"Показывать индикатор") },
+					{ u"value"_q, true }, { u"default"_q, false },
+				});
+			}
+			showDetails(std::move(sample), std::move(fields));
 			finishSoon();
 		}
 	}
@@ -417,6 +523,8 @@ protected:
 	void resizeEvent(QResizeEvent *) override { _layers.setGeometry(rect()); }
 
 private:
+	void showPluginMainMenu();
+	void showPluginMessageMenu(const QJsonObject &sample = {});
 	void showPluginList();
 	void buildPluginList();
 	void showListNotice(QString title, QString body);
@@ -432,7 +540,7 @@ private:
 		_plugin = std::move(plugin);
 		_fields = std::move(fields);
 		auto layer = object_ptr<SettingsLayer>(&_layers, Ovygram::I18n::PluginName(_plugin),
-			st::settingsPluginsLayerWidth);
+			st::settingsPluginDetailsWidth);
 		if (_list) {
 			layer->setBackCallback([this] {
 				QTimer::singleShot(0, this, [this] { showPluginList(); });
@@ -458,8 +566,9 @@ private:
 			});
 		};
 		Ovygram::AddPluginDetailsCard(layout, _plugin, false, update);
+		auto resetSettings = Fn<void()>();
 		if (_plugin.value(u"loaded"_q).toBool() && !_fields.isEmpty()) {
-			Ovygram::AddPluginSettings(layout, _fields,
+			resetSettings = Ovygram::AddPluginSettings(layout, _fields,
 				[this](QJsonValue action, bool) {
 					if (_process.state() == QProcess::Running) {
 						write({ { u"kind"_q, u"setting"_q }, { u"action_id"_q, action } });
@@ -467,15 +576,53 @@ private:
 						showSampleSettings();
 					}
 				},
-				[this](QJsonObject values) {
-					if (_process.state() == QProcess::Running) {
-						write({ { u"kind"_q, u"save"_q }, { u"values"_q, values } });
-					}
+				{
+					.save = [this](QString key, QJsonValue value, QString request) {
+						if (_process.state() == QProcess::Running) {
+							write({ { u"kind"_q, u"save_field"_q }, { u"key"_q, key },
+								{ u"value"_q, value }, { u"request"_q, request } });
+						}
+						return true;
+					},
+					.reset = [this] {
+						if (_process.state() == QProcess::Running) {
+							write({ { u"kind"_q, u"reset_settings"_q } });
+						} else {
+							QTimer::singleShot(0, this, [this] {
+								if (!_details) return;
+								for (auto i = 0; i < _fields.size(); ++i) {
+									auto field = _fields[i].toObject();
+									if (!field.contains(u"default"_q)) continue;
+									field.insert(u"value"_q, field.value(u"default"_q));
+									_fields.replace(i, field);
+								}
+								buildDetails();
+							});
+						}
+						return true;
+					},
+					.open = [this](auto build) {
+						_layers.showBox(Box(std::move(build)), Ui::LayerOption::KeepOther, anim::type::instant);
+					},
+					.startOptions = [this](QString key) {
+						if (_process.state() != QProcess::Running) return QString();
+						const auto request = QString::number(++_settingsOptionSequence);
+						write({ { u"kind"_q, u"start_options"_q }, { u"key"_q, key }, { u"request"_q, request } });
+						return request;
+					},
+					.pollOptions = [this](QString, QString request) {
+						const auto i = _settingsOptions.find(request);
+						if (i == end(_settingsOptions)) return QJsonObject{ { u"loading"_q, true } };
+						const auto result = i->second;
+						_settingsOptions.erase(i);
+						return result;
+					},
+					.focusField = std::exchange(_settingsFocusField, QString()),
 				});
 		}
 		Ovygram::AddPluginManagement(layout, _plugin,
 			[this] { showInstaller(InstallInfo(u"install-update"_q)); },
-			[](QString) {}, [] {}, [this] { showRemoval(); });
+			[](QString) {}, [] {}, std::move(resetSettings), [this] { showRemoval(); });
 		_details->parentResized();
 	}
 
@@ -614,6 +761,7 @@ private:
 	void showPluginSurface(const QJsonObject &command);
 	void write(const QJsonObject &event);
 	void finishSoon();
+	void runPreviewAction(int index);
 	void verify();
 	void finish();
 
@@ -625,7 +773,7 @@ private:
 	};
 	const QString _scenario;
 	const QString _output;
-	const QString _action;
+	const QStringList _actions;
 	const bool _check;
 	Ui::LayerStackWidget _layers;
 	QPointer<SettingsLayer> _details;
@@ -639,6 +787,13 @@ private:
 	QJsonArray _fields;
 	QString _installChoice;
 	QString _removalChoice;
+	QString _pluginMainMenuAction;
+	base::unique_qptr<Ui::PopupMenu> _messageMenu;
+	std::map<QString, QPointer<QAction>> _messageInfo;
+	std::map<QString, QJsonObject> _settingsOptions;
+	int _settingsOptionSequence = 0;
+	QString _settingsFocusField;
+	QStringList _messageMenuActivations;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	bool _telemetryEnabled = true;
 	QProcess _process;
@@ -648,6 +803,128 @@ private:
 	bool _finishQueued = false;
 	bool _exiting = false;
 };
+
+void Preview::showPluginMessageMenu(const QJsonObject &sample) {
+	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	_messageMenu->deleteOnHide(false);
+	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"reply"_q,
+		Ovygram::Tr(u"Reply", u"Ответить"), [this] {
+			_messageMenuActivations.push_back(u"native_reply"_q);
+		}, &st::menuIconReply);
+	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"copy_text"_q,
+		Ovygram::Tr(u"Copy Text", u"Копировать текст"), [this] {
+			_messageMenuActivations.push_back(u"native_copy"_q);
+		}, &st::menuIconCopy);
+	_messageMenu->addSeparator();
+	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"forward"_q,
+		Ovygram::Tr(u"Forward", u"Переслать"), [] {}, &st::menuIconForward);
+	if (!sample.isEmpty()) {
+		auto rows = std::vector<Ovygram::PluginPopupMenuRow>();
+		auto edits = std::vector<Ovygram::PluginPopupMenuEdit>();
+		const auto context = sample.value(u"context"_q);
+		for (const auto &value : sample.value(u"rules"_q).toArray()) {
+			const auto rule = value.toObject();
+			const auto target = rule.value(u"target"_q).toString();
+			const auto text = rule.value(u"text"_q).toString();
+			const auto anchor = Ovygram::PluginPopupMenuAnchor{
+				rule.value(u"anchor"_q).toString(), rule.value(u"after"_q).toBool() };
+			auto activate = Fn<void()>();
+			const auto submenu = rule.value(u"submenu"_q).toArray();
+			if (target.isEmpty() ? (!rule.value(u"informational"_q).toBool() && submenu.isEmpty())
+					: rule.value(u"replace"_q).toBool()) {
+				activate = [this, context, id = rule.value(u"rule_id"_q)] {
+					write({ { u"type"_q, u"menu_click"_q }, { u"rule_id"_q, id }, { u"value"_q, context } });
+				};
+			}
+			if (target.isEmpty()) {
+				auto row = Ovygram::PluginPopupMenuRow{ text, std::move(activate), anchor };
+				for (auto i = 0; i < submenu.size(); ++i) {
+					row.submenu.emplace_back(submenu[i].toString(), [this, context, id = rule.value(u"rule_id"_q), i] {
+						auto data = context.toObject();
+						data.insert(u"submenu_index"_q, i);
+						write({ { u"type"_q, u"menu_click"_q }, { u"rule_id"_q, id }, { u"value"_q, data } });
+					});
+				}
+				if (rule.value(u"dynamic"_q).toBool()) {
+					row.ready = [this, context, id = rule.value(u"rule_id"_q)](QAction *action) {
+						_messageInfo[id.toString()] = action;
+						auto data = context.toObject();
+						data.insert(u"request"_q, id);
+						write({ { u"type"_q, u"menu_info_open"_q }, { u"rule_id"_q, id }, { u"value"_q, data } });
+					};
+				}
+				rows.push_back(std::move(row));
+			} else {
+				edits.push_back({ target, text, std::move(activate), anchor, rule.value(u"hide"_q).toBool() });
+			}
+		}
+		Ovygram::ApplyPluginPopupMenuRules(_messageMenu.get(), std::move(rows), std::move(edits));
+	} else {
+		Ovygram::ApplyPluginPopupMenuRules(_messageMenu.get(), {
+			{ .text = Ovygram::Tr(u"Personal note · Present", u"Личная заметка · Есть"),
+				.anchor = { u"copy_text"_q, true } },
+			{ .text = Ovygram::Tr(u"Copy Message ID", u"Скопировать ID сообщения"),
+				.activate = [this] { _messageMenuActivations.push_back(u"copy_id"_q); },
+				.anchor = { u"copy_text"_q, true } },
+			{ .text = Ovygram::Tr(u"Find in Saved Messages", u"Поиск в Избранном"),
+				.activate = [] {}, .anchor = { u"pin"_q, true } },
+		}, {
+			{ .action = u"copy_text"_q, .text = Ovygram::Tr(u"Copy to Clipboard", u"Скопировать в буфер"),
+				.anchor = { u"reply"_q, false } },
+			{ .action = u"reply"_q, .text = Ovygram::Tr(u"Reply from Template", u"Ответить по шаблону"),
+				.activate = [this] { _messageMenuActivations.push_back(u"plugin_reply"_q); } },
+			{ .action = u"forward"_q, .hide = true },
+		});
+	}
+	_captureWindow = _messageMenu.get();
+	_messageMenu->popup(mapToGlobal(QPoint(width() / 3, height() / 4)));
+}
+
+void Preview::showPluginMainMenu() {
+	const auto panel = Ui::CreateChild<Ui::RpWidget>(this);
+	panel->paintOn([=](QPainter &p) { p.fillRect(panel->rect(), st::mainMenuBg); });
+	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(panel, st::defaultSolidScroll);
+	const auto menu = scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(scroll)).data();
+	const auto addSampleRow = [&](QString text, const style::icon &icon) {
+		const auto button = menu->add(object_ptr<Ui::SettingsButton>(
+			menu, rpl::single(std::move(text)), st::pluginMainMenuGroup));
+		const auto image = Ui::CreateChild<Ui::RpWidget>(button);
+		image->setAttribute(Qt::WA_TransparentForMouseEvents);
+		image->resize(icon.size());
+		image->paintOn([icon = &icon](QPainter &p) { icon->paint(p, 0, 0, icon->width()); });
+		button->sizeValue() | rpl::on_next([=](QSize size) {
+			image->moveToLeft(st::pluginMainMenuGroup.iconLeft, (size.height() - image->height()) / 2);
+		}, image->lifetime());
+	};
+	addSampleRow(Ovygram::Tr(u"Saved Messages", u"Избранное"), st::menuIconSavedMessages);
+	addSampleRow(Ovygram::Tr(u"Settings", u"Настройки"), st::menuIconSettings);
+	addSampleRow(Ovygram::Tr(u"Night Mode", u"Ночной режим"), st::menuIconNightMode);
+
+	auto actions = std::vector<Ovygram::PluginMainMenuAction>{
+		{ PluginSubscriptionsName(), [=, this] { _pluginMainMenuAction = PluginSubscriptionsName(); } },
+		{ PluginMcpName(), [=, this] { _pluginMainMenuAction = PluginMcpName(); } },
+	};
+	if (_scenario == u"plugin-main-menu-long"_q) {
+		for (auto i = 1; i <= 12; ++i) {
+			actions.push_back({
+				Ovygram::Tr(u"Example plugin action %1", u"Пример пункта меню плагина %1").arg(i),
+				[] {},
+			});
+		}
+	}
+	Ovygram::AddPluginMainMenuGroup(menu, std::move(actions));
+	const auto width = style::ConvertScale(274);
+	const auto inset = style::ConvertScale(8);
+	rpl::combine(sizeValue(), menu->heightValue()) | rpl::on_next([=](QSize available, int content) {
+		const auto height = std::min(available.height(), content + 2 * inset);
+		panel->setGeometry((available.width() - width) / 2, 0, width, height);
+		scroll->setGeometry(0, inset, width, std::max(height - 2 * inset, 1));
+	}, panel->lifetime());
+	menu->resizeToWidth(width);
+	scroll->show();
+	panel->show();
+	_captureWindow = panel;
+}
 
 void Preview::showListNotice(QString title, QString body) {
 	_layers.showBox(Box([=](not_null<Ui::GenericBox*> box) {
@@ -785,7 +1062,7 @@ void Preview::startPlugin(
 	});
 	connect(&_process, &QProcess::finished, this, [this](int code) {
 		if (_exiting) return;
-		if (code || (!_details && _surfaces.empty())) {
+		if (code || (!_details && !_messageMenu && _surfaces.empty())) {
 			qCritical("The plugin host left the preview.");
 			exitLater(1);
 		}
@@ -793,10 +1070,10 @@ void Preview::startPlugin(
 	_process.start(python, {
 		u"-B"_q, QString::fromUtf8(OVYGRAM_PREVIEW_PYTHON),
 		QFileInfo(plugin).absoluteFilePath(), menu, setting, dependencies,
-		Ovygram::I18n::Language()
+		Ovygram::I18n::Language(), _scenario
 	});
 	QTimer::singleShot(10000, this, [this] {
-		if (!_exiting && !_details && _surfaces.empty()) {
+		if (!_exiting && !_details && !_messageMenu && _surfaces.empty()) {
 			qCritical("No plugin window opened. Check the menu or settings key.");
 			exitLater(1);
 		}
@@ -808,13 +1085,29 @@ void Preview::handlePlugin(const QJsonObject &command) {
 	const auto id = command.value(u"object_id"_q).toString();
 	if (method == u"preview.settings"_q) {
 		if (!_details && _surfaces.empty()) {
+			_settingsFocusField = command.value(u"focus_field"_q).toString();
 			showDetails(command.value(u"plugin"_q).toObject(), command.value(u"fields"_q).toArray());
 			finishSoon();
 		}
+	} else if (method == u"preview.settings_reset"_q) {
+		if (_details) {
+			_fields = command.value(u"fields"_q).toArray();
+			buildDetails();
+		}
+	} else if (method == u"preview.message_menu"_q) {
+		showPluginMessageMenu(command);
+		finishSoon();
 	} else if (method == u"preview.error"_q) {
 		throw std::runtime_error(command.value(u"message"_q).toString().toStdString());
 	} else if (method == u"ui.clipboard"_q) {
 		QGuiApplication::clipboard()->setText(command.value(u"text"_q).toString());
+	} else if (method == u"ui.menu.info"_q) {
+		const auto row = _messageInfo.find(command.value(u"request"_q).toString());
+		if (row != end(_messageInfo) && row->second && _messageMenu && _messageMenu->isVisible()) {
+			row->second->setText(command.value(u"text"_q).toString());
+		}
+	} else if (method == u"preview.setting_options"_q) {
+		_settingsOptions[command.value(u"request"_q).toString()] = command.value(u"result"_q).toObject();
 	} else if (method == u"ui.show"_q) {
 		showPluginSurface(command);
 		finishSoon();
@@ -922,29 +1215,121 @@ void Preview::showPluginSurface(const QJsonObject &command) {
 }
 
 void Preview::finishSoon() {
-	if (_finishQueued || (_output.isEmpty() && !_check && _action.isEmpty())) {
+	if (_finishQueued || (_output.isEmpty() && !_check && _actions.isEmpty())) {
 		return;
 	}
 	_finishQueued = true;
-	QTimer::singleShot(80, this, [this] {
-		try {
-			if (!_action.isEmpty()) {
-				Click(_captureWindow ? _captureWindow.data() : this, _action);
+	QTimer::singleShot(80, this, [this] { runPreviewAction(0); });
+}
+
+void Preview::runPreviewAction(int index) {
+	try {
+		if (index < _actions.size()) {
+			const auto &action = _actions[index];
+			if (_messageMenu && _captureWindow == _messageMenu.get()) {
+				const auto &items = _messageMenu->actions();
+				const auto found = std::find_if(begin(items), end(items), [&](const auto &item) {
+					return item->isEnabled() && !item->isSeparator() && item->text() == action;
+				});
+				Check(found != end(items), "Expected popup action is not enabled.");
+				_messageMenu->menu()->itemForAction(*found)->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+				_captureWindow.clear();
+			} else {
+				Click(_captureWindow ? _captureWindow.data() : this, action);
 			}
-			if (_check && _process.state() != QProcess::Running) {
-				verify();
-			}
-			QTimer::singleShot(_process.state() == QProcess::Running ? 350 : 220,
-				this, [this] { finish(); });
-		} catch (const std::exception &error) {
-			qCritical("%s", error.what());
-			exitLater(1);
+			QTimer::singleShot(350, this, [=, this] { runPreviewAction(index + 1); });
+			return;
 		}
-	});
+		if (_check && _process.state() != QProcess::Running) {
+			verify();
+		}
+		QTimer::singleShot(350, this, [this] { finish(); });
+	} catch (const std::exception &error) {
+		qCritical("%s", error.what());
+		exitLater(1);
+	}
 }
 
 void Preview::verify() {
-	if (_scenario == u"diagnostics"_q) {
+	if (_scenario == u"settings-autosave"_q) {
+		VerifySettingsAutosave();
+	} else if (_scenario == u"settings-reset"_q) {
+		const auto label = Ovygram::Tr(u"Show indicator", u"Показывать индикатор");
+		const auto open = Ovygram::Tr(u"Reset settings", u"Сбросить настройки");
+		const auto isOn = [&] {
+			const auto toggle = dynamic_cast<Ui::SettingsButton*>(ByName(_details, label));
+			Check(toggle != nullptr, "The setting to reset is missing.");
+			return toggle->toggled();
+		};
+		Check(isOn(), "The sample should start with a changed value.");
+		Click(_details, open);
+		Click(const_cast<Ui::LayerWidget*>(_layers.topShownLayer()), Ovygram::Tr(u"Cancel", u"Отмена"));
+		_layers.finishAnimating();
+		Check(isOn(), "Cancel must preserve settings.");
+		Click(_details, open);
+		Click(const_cast<Ui::LayerWidget*>(_layers.topShownLayer()), Ovygram::Tr(u"Reset", u"Сбросить"));
+		_layers.finishAnimating();
+		QApplication::processEvents();
+		Check(!isOn(), "Confirming reset must display the default.");
+	} else if (_scenario == u"plugin-main-menu"_q || _scenario == u"plugin-main-menu-long"_q) {
+		auto empty = Ui::VerticalLayout(this);
+		Ovygram::AddPluginMainMenuGroup(&empty, {});
+		Check(empty.count() == 0, "An empty plugin menu should be omitted.");
+
+		const auto title = Ovygram::Tr(u"Plugins", u"Плагины");
+		const auto first = PluginSubscriptionsName();
+		const auto second = PluginMcpName();
+		const auto header = dynamic_cast<Ui::SettingsButton*>(ByName(this, title));
+		Check(header && !ByName(this, first) && !ByName(this, second), "Menu should start collapsed.");
+		Click(this, title);
+		QTest::qWait(st::slideWrapDuration + 30);
+		const auto firstButton = ByName(this, first);
+		const auto secondButton = ByName(this, second);
+		Check(firstButton && secondButton && firstButton->y() < secondButton->y(),
+			"Plugin actions should appear in registration order.");
+		Check(_pluginMainMenuAction.isEmpty(), "Expanding the group should not run a plugin action.");
+		if (_scenario == u"plugin-main-menu-long"_q) {
+			Check(Scrolls(this), "A long plugin menu should scroll.");
+		}
+		Click(this, first);
+		Check(_pluginMainMenuAction == first, "The first plugin action should run.");
+		Click(this, second);
+		Check(_pluginMainMenuAction == second, "The second plugin action should run.");
+		header->setSynteticOver(true);
+		QTest::keyClick(header, Qt::Key_Space);
+		QTest::qWait(st::slideWrapDuration + 30);
+		Check(!ByName(this, first) && !ByName(this, second) && !Scrolls(this)
+			&& _pluginMainMenuAction == second,
+			"Keyboard collapse should hide the rows and restore the sidebar size.");
+	} else if (_scenario == u"plugin-message-menu"_q) {
+		const auto menu = _messageMenu.get();
+		const auto &actions = menu->actions();
+		Check(actions.size() == 6 && actions[4]->isSeparator(),
+			"A hidden action should disappear and a missing anchor should append the new row.");
+		Check(actions[0]->text() == Ovygram::Tr(u"Copy to Clipboard", u"Скопировать в буфер")
+			&& actions[3]->text() == Ovygram::Tr(u"Reply from Template", u"Ответить по шаблону"),
+			"Native actions should be renamed and moved.");
+		Check(!actions[1]->isEnabled() && actions[2]->isEnabled(),
+			"Rows should retain registration order at the same anchor.");
+		for (auto i = 0; i != actions.size(); ++i) {
+			Check(menu->menu()->itemForAction(actions[i])->index() == i,
+				"Menu indices must agree with the rendered order.");
+		}
+		actions[0]->trigger();
+		actions[3]->trigger();
+		QApplication::processEvents();
+		Check(_messageMenuActivations == QStringList{ u"native_copy"_q, u"plugin_reply"_q },
+			"Moving should keep the native action and replacement should use the plugin callback.");
+		menu->menu()->clearSelection();
+		QTest::keyClick(menu, Qt::Key_Down);
+		QTest::keyClick(menu, Qt::Key_Down);
+		const auto selected = menu->menu()->findSelectedAction();
+		Check(selected && selected->action() == actions[2],
+			"Keyboard navigation should skip the information row.");
+		QTest::keyClick(menu, Qt::Key_Return);
+		QApplication::processEvents();
+		Check(_messageMenuActivations.back() == u"copy_id"_q, "The selected plugin action should run.");
+	} else if (_scenario == u"diagnostics"_q) {
 		const auto toggle = Ovygram::Tr(u"Send usage statistics and diagnostics", u"Отправлять статистику и диагностику");
 		Click(this, toggle);
 		Check(!_telemetryEnabled, "Diagnostics toggle did not disable telemetry.");
@@ -1070,7 +1455,7 @@ void Preview::verify() {
 			Click(this, Ovygram::Tr(u"Install", u"Установить"));
 			Check(_installChoice == u"install"_q, "Fresh install chose the wrong action.");
 		}
-		if (_action.isEmpty()) {
+		if (_actions.isEmpty()) {
 			const auto fileDetails = Ovygram::Tr(u"File details", u"Подробности файла");
 			Click(this, fileDetails);
 			Check(ByName(this, u"ID: proxy_tunnel_windows"_q), "File details didn't expand.");
@@ -1136,7 +1521,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -1159,7 +1544,8 @@ int main(int argc, char **argv) {
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
-			u"diagnostics"_q }.contains(scenario), "Unknown preview scenario.");
+			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
+			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),
 			"Use --plugin with --menu or --setting.");
@@ -1181,7 +1567,7 @@ int main(int argc, char **argv) {
 		style::StartManager(scale);
 		ApplyPalette(parser.value(u"palette"_q));
 		Ui::Emoji::Init();
-		auto preview = Preview(scenario, parser.value(u"screenshot"_q), parser.value(u"click"_q), parser.isSet(u"check"_q));
+		auto preview = Preview(scenario, parser.value(u"screenshot"_q), parser.values(u"click"_q), parser.isSet(u"check"_q));
 		preview.resize(std::clamp(parser.value(u"width"_q).toInt(), 420, 2400),
 			std::clamp(parser.value(u"height"_q).toInt(), 360, 1800));
 		preview.show();
