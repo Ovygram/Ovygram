@@ -871,6 +871,7 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 	data.match([&](const MTPDpeerSettings &data) {
 		const auto wasSettings = _barSettings.current();
 		const auto wasPaysPerMessage = paysPerMessage();
+		const auto wasRegistration = _barDetails ? _barDetails->registrationDate : 0;
 		const auto wasBotInviter = botInviter();
 		const auto wasBotOwner = botOwner();
 		if (!data.vbusiness_bot_id()
@@ -937,7 +938,9 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 				: Flag())
 			| (data.vbot_inviter_id() ? Flag::HasBotInviter : Flag()));
 		if (_barSettings.current() == wasSettings
-			&& (wasBotInviter != botInviter() || wasBotOwner != botOwner())) {
+			&& (wasBotInviter != botInviter()
+				|| wasBotOwner != botOwner()
+				|| wasRegistration != (_barDetails ? _barDetails->registrationDate : 0))) {
 			session().changes().peerUpdated(this, UpdateFlag::BarSettings);
 		}
 		if (wasPaysPerMessage != paysPerMessage()) {
@@ -981,6 +984,7 @@ void PeerData::clearPaysPerMessage() {
 			if (details->businessBot
 				|| details->requestChatDate
 				|| !details->phoneCountryCode.isEmpty()
+				|| details->registrationDate
 				|| details->botInviter
 				|| details->botOwner) {
 				details->paysPerMessage = 0;

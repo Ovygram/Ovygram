@@ -3,6 +3,7 @@
 #include "base/unique_qptr.h"
 #include "base/concurrent_timer.h"
 #include "ovygram/auto_update_view.h"
+#include "ovygram/details_view.h"
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install_view.h"
 #include "ovygram/plugin_list_view.h"
@@ -29,6 +30,7 @@
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/separate_panel.h"
+#include "ui/wrap/slide_wrap.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
@@ -478,6 +480,12 @@ public:
 		} else if (_scenario == u"plugin-message-menu"_q) {
 			showPluginMessageMenu();
 			finishSoon();
+		} else if (_scenario.startsWith(u"profile-info-"_q)) {
+			showProfileInfo();
+			finishSoon();
+		} else if (_scenario.startsWith(u"message-info"_q)) {
+			showMessageInfoMenu();
+			finishSoon();
 		} else if (_scenario == u"proxies"_q) {
 			showProxies();
 			finishSoon();
@@ -525,6 +533,8 @@ protected:
 private:
 	void showPluginMainMenu();
 	void showPluginMessageMenu(const QJsonObject &sample = {});
+	void showProfileInfo();
+	void showMessageInfoMenu();
 	void showPluginList();
 	void buildPluginList();
 	void showListNotice(QString title, QString body);
@@ -788,6 +798,7 @@ private:
 	QString _installChoice;
 	QString _removalChoice;
 	QString _pluginMainMenuAction;
+	rpl::variable<QDate> _registration = QDate(2024, 11, 1);
 	base::unique_qptr<Ui::PopupMenu> _messageMenu;
 	std::map<QString, QPointer<QAction>> _messageInfo;
 	std::map<QString, QJsonObject> _settingsOptions;
@@ -803,6 +814,56 @@ private:
 	bool _finishQueued = false;
 	bool _exiting = false;
 };
+
+void Preview::showProfileInfo() {
+	using Kind = Ovygram::ProfilePeerKind;
+	const auto user = _scenario == u"profile-info-user"_q;
+	const auto group = _scenario == u"profile-info-group"_q;
+	const auto title = user
+		? Ovygram::Tr(u"Anna Petrova", u"Анна Петрова")
+		: group
+		? Ovygram::Tr(u"Book club", u"Книжный клуб")
+		: Ovygram::Tr(u"City news", u"Новости города");
+	auto layer = object_ptr<SettingsLayer>(
+		&_layers, title, st::boxWideWidth, false);
+	const auto layout = layer->content();
+	layout->add(Ovygram::MakeProfileInfo(
+		layout,
+		user ? Kind::User : group ? Kind::Group : Kind::Channel,
+		u"7201594321"_q,
+		user ? _registration.value() : rpl::producer<QDate>()));
+	_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+}
+
+void Preview::showMessageInfoMenu() {
+	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	_messageMenu->deleteOnHide(false);
+	_messageMenu->addAction(Ovygram::Tr(u"Reply", u"Ответить"), [] {}, &st::menuIconReply);
+	Ovygram::AddMessageInfoMenuItem(_messageMenu.get(), [this] {
+		const auto allowed = _scenario != u"message-info-protected"_q;
+		auto info = Ovygram::MessageInfo{
+			.rows = {
+				{ Ovygram::Tr(u"Message ID", u"ID сообщения"), u"1842"_q },
+				{ Ovygram::Tr(u"Chat", u"Чат"), Ovygram::Tr(u"Book club", u"Книжный клуб") },
+				{ Ovygram::Tr(u"Chat ID", u"ID чата"), u"2510567320"_q },
+				{ Ovygram::Tr(u"Sender", u"Отправитель"), Ovygram::Tr(u"Anna Petrova", u"Анна Петрова") },
+				{ Ovygram::Tr(u"Sender ID", u"ID отправителя"), u"7201594321"_q },
+				{ Ovygram::Tr(u"Sent", u"Отправлено"), u"2026-11-26 18:42:07 UTC"_q },
+				{ Ovygram::Tr(u"Edited", u"Изменено"), u"2026-11-26 18:44:21 UTC"_q },
+				{ Ovygram::Tr(u"Reply to message ID", u"ID сообщения в ответе"), u"1837"_q },
+				{ Ovygram::Tr(u"Reactions", u"Реакции"), u"5"_q },
+			},
+			.text = allowed ? Ovygram::Tr(
+				u"We’re meeting upstairs on Saturday at 16:00. Bring a book you’d like to recommend to the group.",
+				u"Встречаемся в субботу в 16:00 на втором этаже. Принесите книгу, которую хотели бы порекомендовать участникам клуба.") : QString(),
+			.allowCopy = allowed,
+		};
+		_layers.showBox(Box(Ovygram::BuildMessageInfoBox, std::move(info)),
+			Ui::LayerOption::KeepOther, anim::type::instant);
+	});
+	_captureWindow = _messageMenu.get();
+	_messageMenu->popup(mapToGlobal(QPoint(width() / 3, height() / 4)));
+}
 
 void Preview::showPluginMessageMenu(const QJsonObject &sample) {
 	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
@@ -1329,6 +1390,64 @@ void Preview::verify() {
 		QTest::keyClick(menu, Qt::Key_Return);
 		QApplication::processEvents();
 		Check(_messageMenuActivations.back() == u"copy_id"_q, "The selected plugin action should run.");
+	} else if (_scenario.startsWith(u"profile-info-"_q)) {
+		const auto user = _scenario == u"profile-info-user"_q;
+		const auto caption = user
+			? Ovygram::Tr(u"User ID", u"ID пользователя")
+			: _scenario == u"profile-info-group"_q
+			? Ovygram::Tr(u"Group ID", u"ID группы")
+			: Ovygram::Tr(u"Channel ID", u"ID канала");
+		const auto id = ByName(this, u"7201594321"_q);
+		Check(ByName(this, caption) && id, "Profile ID is missing.");
+		const auto position = id->rect().center();
+		auto event = QContextMenuEvent(QContextMenuEvent::Mouse, position, id->mapToGlobal(position));
+		QApplication::sendEvent(id, &event);
+		const auto popup = dynamic_cast<Ui::PopupMenu*>(QApplication::activePopupWidget());
+		Check(popup && popup->actions().size() == 1
+			&& popup->actions().front()->text() == Ovygram::Tr(u"Copy ID", u"Скопировать ID"),
+			"The ID context menu is missing.");
+		QTest::keyClick(popup, Qt::Key_Down);
+		QTest::keyClick(popup, Qt::Key_Return);
+		QApplication::processEvents();
+		Check(QGuiApplication::clipboard()->text() == u"7201594321"_q, "Profile ID was not copied.");
+		const auto registration = Ovygram::Tr(u"Registration month", u"Месяц регистрации");
+		Check(bool(ByName(this, registration)) == user, "Registration row is shown for the wrong peer type.");
+		if (user) {
+			const auto month = Ovygram::Tr(u"November 2024", u"ноябрь 2024");
+			Check(ByName(this, month), "Registration month is missing.");
+			_registration = QDate();
+			Check(ByName(this, Ovygram::Tr(u"Unavailable", u"Нет данных")), "Missing registration month state is absent.");
+			_registration = QDate(2024, 11, 1);
+		}
+	} else if (_scenario.startsWith(u"message-info"_q)) {
+		if (_captureWindow == _messageMenu.get()) {
+			_messageMenu->menu()->clearSelection();
+			QTest::keyClick(_messageMenu.get(), Qt::Key_Up);
+			QTest::keyClick(_messageMenu.get(), Qt::Key_Return);
+			QApplication::processEvents();
+			_captureWindow.clear();
+		}
+		Check(ByName(this, Ovygram::Tr(u"Message information", u"Информация о сообщении")),
+			"The Information menu item did not open message details.");
+		Check(ByName(this, u"1842"_q), "Message ID is missing.");
+		const auto copy = Ovygram::Tr(u"Copy details", u"Скопировать сведения");
+		if (_scenario == u"message-info-protected"_q) {
+			Check(!ByName(this, copy) && !ByName(this, Ovygram::Tr(u"Message text", u"Текст сообщения")),
+				"Protected message exposes content or a copy action.");
+		} else {
+			Click(this, copy);
+			const auto text = QGuiApplication::clipboard()->text();
+			Check(text.contains(u"1842"_q) && text.contains(u"18:42:07"_q) && text.contains(u"16:00"_q),
+				"Copy details did not include metadata and message text.");
+			if (height() == 360) {
+				Check(Scrolls(this), "Message details should scroll in a short window.");
+			}
+		}
+		if (_output.isEmpty()) {
+			Click(this, Ovygram::Tr(u"Close", u"Закрыть"));
+			_layers.finishAnimating();
+			Check(!_layers.topShownLayer(), "Message information did not close.");
+		}
 	} else if (_scenario == u"diagnostics"_q) {
 		const auto toggle = Ovygram::Tr(u"Send usage statistics and diagnostics", u"Отправлять статистику и диагностику");
 		Click(this, toggle);
@@ -1521,7 +1640,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -1545,6 +1664,7 @@ int main(int argc, char **argv) {
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
+			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"message-info"_q, u"message-info-protected"_q,
 			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_inner_widget.h"
 
 #ifdef OVYGRAM_ENABLED
+#include "ovygram/message_info.h"
 #include "ovygram/plugin_menus.h"
 #endif // OVYGRAM_ENABLED
 
@@ -3929,6 +3930,13 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	}
 
 #ifdef OVYGRAM_ENABLED
+	if (_dragStateItem && selectedState.count <= 1) {
+		Ovygram::AddMessageInfoAction(
+			_menu,
+			_controller,
+			_dragStateItem,
+			!hasCopyRestriction(_dragStateItem));
+	}
 	Ovygram::FillMessageMenu(_menu.get(), this, _dragStateItem, {
 		.selected = (isUponSelected == 2) ? getSelectedItems() : MessageIdsList(),
 		.selectedText = (isUponSelected == 1 && !hasCopyRestrictionForSelected())

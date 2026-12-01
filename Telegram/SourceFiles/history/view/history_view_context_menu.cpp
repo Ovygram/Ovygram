@@ -121,6 +121,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 #ifdef OVYGRAM_ENABLED
+#include "ovygram/message_info.h"
 #include "ovygram/plugin_menus.h"
 #include "ovygram/plugin_popup_menu.h"
 #endif // OVYGRAM_ENABLED
@@ -2021,6 +2022,13 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 	}
 
 #ifdef OVYGRAM_ENABLED
+	if (item && request.selectedItems.size() <= 1) {
+		Ovygram::AddMessageInfoAction(
+			result,
+			list->controller(),
+			item,
+			!list->hasCopyRestriction(item));
+	}
 	auto context = Ovygram::MessageMenuContext();
 	if (request.overSelection) {
 		context.selected.reserve(request.selectedItems.size());

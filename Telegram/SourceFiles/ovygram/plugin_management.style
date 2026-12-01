@@ -32,6 +32,14 @@ settingsPluginCardRadius: 10px;
 settingsPluginsLayerWidth: 660px;
 settingsPluginDetailsWidth: 560px;
 settingsPluginTextMargin: margins(16px, 0px, 16px, 8px);
+ovygramProfileInfoPadding: margins(28px, 9px, 25px, 7px);
+ovygramMessageInfoCellPadding: margins(9px, 5px, 9px, 5px);
+ovygramMessageInfoValue: FlatLabel(defaultFlatLabel) {
+	minWidth: 1px;
+}
+ovygramMessageInfoCaption: FlatLabel(ovygramMessageInfoValue) {
+	textFg: windowSubTextFg;
+}
 settingsPluginSectionMargin: margins(16px, 10px, 16px, 8px);
 settingsPluginSectionTitle: FlatLabel(defaultSubsectionTitle) {
 	minWidth: 1px;

@@ -116,6 +116,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h" // settingsButtonRightSkip.
 #include "styles/style_window.h" // mainMenuToggleFourStrokes.
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/details_view.h"
+#endif // OVYGRAM_ENABLED
+
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
 
@@ -1905,6 +1909,39 @@ BlockPart DetailsFiller::makeInfo() {
 			SetupAboutPeerIdDrag(about.text, _peer);
 		}
 	}
+#ifdef OVYGRAM_ENABLED
+	if (!_topic && !_sublist) {
+		const auto peer = _peer;
+		const auto user = peer->asUser();
+		const auto kind = user
+			? Ovygram::ProfilePeerKind::User
+			: peer->isBroadcast()
+			? Ovygram::ProfilePeerKind::Channel
+			: Ovygram::ProfilePeerKind::Group;
+		auto registration = rpl::producer<QDate>();
+		if (user) {
+			if (!user->barSettings()) {
+				user->session().api().requestPeerSettings(user);
+			}
+			registration = user->session().changes().peerFlagsValue(
+				user,
+				Data::PeerUpdate::Flag::BarSettings
+			) | rpl::map([=] {
+				return QDate(user->registrationYear(), user->registrationMonth(), 1);
+			}) | rpl::distinct_until_changed();
+		}
+		const auto id = ShowPeerIdBelowAbout.value()
+			? QString()
+			: QString::number(peer->id.value & PeerId::kChatTypeMask);
+		if (!id.isEmpty() || registration) {
+			tracker.track(result->add(Ovygram::MakeProfileInfo(
+				result,
+				kind,
+				id,
+				std::move(registration))));
+		}
+	}
+#endif // OVYGRAM_ENABLED
 	raw->toggleOn(tracker.atLeastOneShownValue());
 	raw->finishAnimating();
 

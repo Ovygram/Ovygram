@@ -46,6 +46,12 @@ tools/ovygram/ui-preview --scenario plugin-main-menu --lang ru --click 'Плаг
 tools/ovygram/ui-preview --scenario plugin-main-menu-long --height 360 --check
 tools/ovygram/ui-preview --scenario plugin-message-menu --lang ru --screenshot /tmp/plugin-message-menu.png
 tools/ovygram/ui-preview --scenario plugin-message-menu --lang en --check
+tools/ovygram/ui-preview --scenario profile-info-user --lang ru --check --screenshot /tmp/profile-info.png
+tools/ovygram/ui-preview --scenario profile-info-group --lang en --check
+tools/ovygram/ui-preview --scenario profile-info-channel --lang en --check
+tools/ovygram/ui-preview --scenario message-info --lang ru --click 'Информация' \
+  --check --screenshot /tmp/message-info.png
+tools/ovygram/ui-preview --scenario message-info-protected --lang en --click 'Information' --check
 tools/ovygram/ui-preview --scenario settings-autosave --check
 tools/ovygram/ui-preview --scenario settings-reset --check
 tools/ovygram/ui-preview --scenario install-update --theme light --scale 125 \
