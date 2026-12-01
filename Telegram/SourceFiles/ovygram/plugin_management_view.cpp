@@ -340,7 +340,9 @@ void AddRowIcon(
 	widget->setAttribute(Qt::WA_TransparentForMouseEvents);
 	widget->resize(icon.size());
 	widget->show();
-	button->sizeValue() | rpl::on_next([=, left = st.iconLeft](QSize size) {
+	const auto left = st.iconLeft
+		+ (st::settingsPluginRowIconWidth - widget->width()) / 2;
+	button->sizeValue() | rpl::on_next([=](QSize size) {
 		widget->moveToLeft(left, (size.height() - widget->height()) / 2, size.width());
 	}, widget->lifetime());
 	widget->paintRequest() | rpl::on_next([=, &icon] {

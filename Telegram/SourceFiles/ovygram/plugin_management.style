@@ -89,6 +89,7 @@ settingsPluginCardRemove: SettingsButton(settingsPluginCardAction) {
 	textFg: attentionButtonFg;
 	textFgOver: attentionButtonFgOver;
 }
+settingsPluginRowIconWidth: 24px;
 settingsPluginMenuRow: SettingsButton(defaultSettingsButton) {
 	padding: margins(68px, 10px, 16px, 10px);
 	iconLeft: 32px;
