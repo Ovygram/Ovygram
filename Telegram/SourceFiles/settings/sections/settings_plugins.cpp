@@ -423,7 +423,7 @@ Fn<void()> PluginDetails::addSettings(const QJsonArray &fields) {
 					{ u"key"_q, key }, { u"value"_q, value }, { u"request"_q, request },
 				}, weak->_notice);
 				if (result.isUndefined()) {
-					weak->controller()->window().showToast(weak->_notice);
+					weak->controller()->window().showToast(weak->_notice.current());
 					return false;
 				}
 				return true;
@@ -435,7 +435,7 @@ Fn<void()> PluginDetails::addSettings(const QJsonArray &fields) {
 					{ u"installation_id"_q, weak->_installationId },
 				}, weak->_notice);
 				if (result.isUndefined()) {
-					weak->controller()->window().showToast(weak->_notice);
+					weak->controller()->window().showToast(weak->_notice.current());
 					return false;
 				}
 				weak->_notice = QString();
