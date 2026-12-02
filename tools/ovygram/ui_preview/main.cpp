@@ -826,6 +826,12 @@ private:
 	bool _exiting = false;
 };
 
+QString DraftChatReplyText() {
+	return Ovygram::Tr(
+		u"Who can make the reading list? Please include the books we picked on Saturday.",
+		u"Кто сможет собрать список книг? Добавьте, пожалуйста, книги, которые мы выбрали в субботу.");
+}
+
 void PaintDraftChat(QPainter &p, const QRect &screen, const QRect &chat, int composerTop) {
 	using Ovygram::Tr;
 	const auto px = [](int value) { return style::ConvertScale(value); };
@@ -910,7 +916,7 @@ void PaintDraftChat(QPainter &p, const QRect &screen, const QRect &chat, int com
 	const auto messages = std::array{
 		Message{ Tr(u"Lena", u"Лена"), Tr(u"See you at the café by the park on Saturday at 4?", u"Встречаемся в субботу в 16:00 в кофейне у парка?"), u"18:36"_q },
 		Message{ {}, Tr(u"Yes, I booked a table by the window.", u"Да, я забронировала стол у окна."), u"18:38"_q, true },
-		Message{ Tr(u"Lena", u"Лена"), Tr(u"Who can make the reading list?", u"Кто сможет собрать список книг?"), u"18:41"_q },
+		Message{ Tr(u"Lena", u"Лена"), DraftChatReplyText(), u"18:41"_q },
 		Message{ Tr(u"Anton", u"Антон"), Tr(u"I’ll be there on time and bring my book.", u"Я буду к началу и принесу свою книгу."), u"18:44"_q },
 	};
 	const auto side = Ovygram::FloatingComposerMargins(chat.width()).left();
@@ -949,7 +955,7 @@ void Preview::showStackedDrafts() {
 	const auto sample = Tr(u"I’ll put the reading list together.", u"Я соберу список книг к пятнице.");
 	const auto reply = Ovygram::DraftReplyPreview{
 		.name = Tr(u"Lena", u"Лена"),
-		.text = Tr(u"Who can make the reading list?", u"Кто сможет собрать список книг?"),
+		.text = DraftChatReplyText(),
 	};
 	_draftRows = Ui::CreateChild<Ovygram::StackedDraftsView>(raw,
 		Ovygram::StackedDraftsView::Style{
@@ -959,7 +965,6 @@ void Preview::showStackedDrafts() {
 				return Ui::CreateChild<Ui::IconButton>(parent, st::ovygramDraftPreviewSend);
 			},
 			.sendPadding = style::ConvertScale(8),
-			.replyHeight = style::ConvertScale(48),
 		}, Ovygram::StackedDraftsView::Actions{
 			.changed = [](quint64, const TextWithTags &) {},
 			.send = [this](quint64 id) { _draftRows->remove(id); },
@@ -1010,8 +1015,7 @@ void Preview::showStackedDrafts() {
 		row->setGeometry(chat.left() + margins.left(), raw->height() - margins.bottom() - height,
 			width, height);
 		_draftRows->resizeToWidth(width);
-		const auto gap = std::min(margins.top(), _draftRows->height());
-		_draftRows->move(chat.left() + margins.left(), row->y() - gap - _draftRows->height());
+		_draftRows->move(chat.left() + margins.left(), row->y() - _draftRows->height());
 		raw->update();
 	};
 	raw->paintOn([=, this](QPainter &p) {
@@ -1050,8 +1054,21 @@ void Preview::verifyStackedDrafts() {
 	const auto expanded = _draftRows->height();
 	Check(initial <= growing && growing < middle && middle < expanded,
 		"The composer did not grow through intermediate heights.");
-	const auto reply = Ovygram::Tr(u"Who can make the reading list?", u"Кто сможет собрать список книг?");
-	Check(ByName(_draftRows, reply), "The moved draft lost its reply.");
+	const auto first = _draftRows->field(id - 1)->parentWidget();
+	const auto second = moved->parentWidget();
+	const auto gap = [this](QWidget *upper, QWidget *lower) {
+		return lower->mapTo(this, QPoint()).y() - upper->mapTo(this, QPoint(0, upper->height())).y();
+	};
+	Check(gap(first, second) >= style::ConvertScale(8)
+		&& gap(second, _primaryDraft->parentWidget()) >= style::ConvertScale(8),
+		"The draft panels are touching.");
+	const auto reply = DraftChatReplyText();
+	const auto quote = ByName(second, reply);
+	Check(quote && quote->geometry().bottom() < moved->y(),
+		"The complete reply text does not fit above the draft field.");
+	const auto font = st::ovygramDraftReplyText.style.font;
+	Check(font->width(reply) <= quote->width() || quote->height() > font->height,
+		"The reply does not wrap when it is wider than the panel.");
 	const auto edited = Ovygram::Tr(u"I’ll update the list.", u"Я обновлю список.");
 	moved->setTextWithTags({ edited });
 	Check(moved->getTextWithTags().text == edited && !_primaryDraft->hasText(),

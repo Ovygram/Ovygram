@@ -8528,9 +8528,8 @@ void HistoryWidget::updateControlsGeometry() {
 		drafts->resizeToWidth(std::max(0, width - draftMargins.left() - draftMargins.right()));
 		const auto barHeight = (editingMessage() || replyTo() || readyToForward()
 			|| _previewDrawPreview || _suggestOptions) ? st::historyReplyHeight : 0;
-		const auto gap = std::min(margins.top(), drafts->height());
 		drafts->moveToLeft(draftMargins.left(), _field->y() - st::historySendPadding
-			- barHeight - gap - drafts->height());
+			- barHeight - drafts->height());
 		drafts->setVisible(!margins.isNull());
 	}
 #endif // OVYGRAM_ENABLED
@@ -8899,8 +8898,7 @@ void HistoryWidget::updateHistoryGeometry(
 		}
 #ifdef OVYGRAM_ENABLED
 		const auto margins = composerMargins();
-		newScrollHeight -= margins.bottom() + stackedDraftsHeight()
-			+ std::min(margins.top(), stackedDraftsHeight());
+		newScrollHeight -= margins.bottom() + stackedDraftsHeight();
 #endif // OVYGRAM_ENABLED
 	}
 	if (newScrollHeight <= 0) {

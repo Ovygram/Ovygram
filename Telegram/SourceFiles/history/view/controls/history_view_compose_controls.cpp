@@ -5352,9 +5352,8 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		const auto draftMargins = Ovygram::FloatingComposerMargins(size.width());
 		drafts->resizeToWidth(std::max(0, size.width() - draftMargins.left() - draftMargins.right()));
 		const auto header = _header->isDisplayed() ? _header->height() : 0;
-		const auto gap = std::min(margins.top(), drafts->height());
 		drafts->moveToLeft(draftMargins.left(), fieldTop - _st.padding.top()
-			- header - gap - drafts->height());
+			- header - drafts->height());
 	}
 #endif // OVYGRAM_ENABLED
 
@@ -6131,7 +6130,6 @@ void ComposeControls::updateHeight() {
 	const auto height = (_header->isDisplayed() ? _header->height() : 0)
 #ifdef OVYGRAM_ENABLED
 		+ margins.bottom() + stackedDraftsHeight()
-		+ std::min(margins.top(), stackedDraftsHeight())
 #endif // OVYGRAM_ENABLED
 		+ _st.padding.top()
 		+ composeFieldHeight()

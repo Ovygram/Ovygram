@@ -53,6 +53,13 @@ ovygramDraftPreviewField: InputField(defaultInputField) {
 	border: 0px;
 	borderActive: 0px;
 }
+ovygramDraftReplyText: FlatLabel(defaultFlatLabel) {
+	minWidth: 1px;
+}
+ovygramDraftReplyName: FlatLabel(ovygramDraftReplyText) {
+	style: semiboldTextStyle;
+	textFg: windowActiveTextFg;
+}
 ovygramMessageInfoCellPadding: margins(9px, 5px, 9px, 5px);
 ovygramMessageInfoValue: FlatLabel(defaultFlatLabel) {
 	minWidth: 1px;

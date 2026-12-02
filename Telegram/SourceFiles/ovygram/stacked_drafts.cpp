@@ -77,7 +77,6 @@ StackedDrafts::StackedDrafts(
 		return Ui::CreateChild<Ui::SendButton>(parent, st::historySend);
 	},
 	.sendPadding = st::historySendPadding,
-	.replyHeight = st::historyReplyHeight,
 }, StackedDraftsView::Actions{
 	.initField = [=](not_null<Ui::InputField*> field) {
 		InitMessageField(controller, field, [=](not_null<DocumentData*> document) {
@@ -169,8 +168,8 @@ DraftReplyPreview StackedDrafts::preview(const FullReplyTo &reply) const {
 	return {
 		.name = item ? item->author()->name() : Tr(u"Reply", u"Ответ"),
 		.text = !reply.quote.text.isEmpty()
-			? TextUtilities::SingleLine(reply.quote.text)
-			: item ? TextUtilities::SingleLine(item->originalText().text)
+			? reply.quote.text
+			: item ? item->originalText().text
 			: Tr(u"Message", u"Сообщение"),
 	};
 }

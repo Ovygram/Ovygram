@@ -11,6 +11,7 @@
 #include "ui/effects/animations.h"
 #include "ui/wrap/vertical_layout.h"
 #include "styles/style_basic.h"
+#include "styles/style_plugin_management.h"
 #include "styles/style_widgets.h"
 
 #include <QtWidgets/QApplication>
@@ -24,7 +25,7 @@ void AddStackedDraftMenuItem(not_null<Ui::PopupMenu*> menu, Fn<void()> add) {
 QMargins FloatingComposerMargins(int width) {
 	const auto side = std::max(style::ConvertScale(14),
 		(width - style::ConvertScale(920)) / 2);
-	return QMargins(side, style::ConvertScale(9), side, style::ConvertScale(13));
+	return QMargins(side, 0, side, style::ConvertScale(13));
 }
 
 void PaintFloatingComposer(QPainter &p, const QRect &bounds, QColor background) {
@@ -58,8 +59,8 @@ public:
 	, _send(style.createSend(this))
 	, _discard(Ui::CreateChild<Ui::IconButton>(this, *_style.close))
 	, _clear(Ui::CreateChild<Ui::IconButton>(this, *_style.close))
-	, _name(Ui::CreateChild<Ui::FlatLabel>(this, st::defaultFlatLabel))
-	, _preview(Ui::CreateChild<Ui::FlatLabel>(this, st::defaultSubTextLabel)) {
+	, _name(Ui::CreateChild<Ui::FlatLabel>(this, st::ovygramDraftReplyName))
+	, _preview(Ui::CreateChild<Ui::FlatLabel>(this, st::ovygramDraftReplyText)) {
 		setObjectName(u"compose.stackedDraft"_q);
 		_send->setAccessibleName(Tr(u"Send draft", u"Отправить черновик"));
 		_discard->setAccessibleName(Tr(u"Delete draft", u"Удалить черновик"));
@@ -86,27 +87,27 @@ public:
 		_send->setDisabled(text.text.trimmed().isEmpty());
 		setReply({});
 		paintOn([this](QPainter &p) {
+			PaintFloatingComposer(p, rect(), st::historyComposeAreaBg->c);
 			if (_hasReply) {
-				const auto left = _discard->width();
-				const auto bounds = QRect(left, _style.sendPadding,
-					width() - left - _clear->width(),
-					_style.replyHeight - 2 * _style.sendPadding);
 				auto background = st::windowActiveTextFg->c;
 				background.setAlphaF(0.10);
-				p.fillRect(bounds, background);
-				p.fillRect(QRect(bounds.topLeft(), QSize(st::lineWidth * 2,
-					bounds.height())), st::windowActiveTextFg->c);
+				p.fillRect(myrtlrect(_replyBounds), background);
+				const auto accent = QRect(_replyBounds.topLeft(),
+					QSize(st::lineWidth * 2, _replyBounds.height()));
+				p.fillRect(myrtlrect(accent), st::windowActiveTextFg->c);
 			}
 		});
 	}
 
-	void setReply(DraftReplyPreview reply) {
-		_reply = std::move(reply);
-		_hasReply = !_reply.name.isEmpty() || !_reply.text.isEmpty();
+	void setReply(const DraftReplyPreview &reply) {
+		_hasReply = !reply.name.isEmpty() || !reply.text.isEmpty();
+		_name->setText(reply.name);
+		_preview->setText(reply.text);
 		_name->setVisible(_hasReply);
 		_preview->setVisible(_hasReply);
 		_clear->setVisible(_hasReply);
 		resizeToWidth(width(), true);
+		update();
 	}
 
 	const not_null<Ui::InputField*> field;
@@ -116,22 +117,26 @@ protected:
 		_resizing = true;
 		const auto inset = _style.sendPadding;
 		const auto left = _discard->width() + inset;
-		const auto header = _hasReply ? _style.replyHeight : 0;
+		auto header = 0;
+		if (_hasReply) {
+			const auto padding = style::ConvertScale(7);
+			const auto available = std::max(1, width - left - _clear->width() - inset);
+			_name->resizeToWidth(available);
+			_preview->resizeToWidth(available);
+			const auto nameTop = inset + padding;
+			const auto textTop = nameTop + _name->height() + style::ConvertScale(2);
+			header = textTop + _preview->height() + padding;
+			_replyBounds = QRect(left - padding, inset,
+				available + 2 * padding, header - inset);
+			_name->moveToLeft(left, nameTop, width);
+			_preview->moveToLeft(left, textTop, width);
+			_clear->moveToRight(0, inset, width);
+		}
 		field->resizeToWidth(std::max(1, width - left - _send->width() - inset));
 		const auto height = header + field->height() + 2 * inset;
 		field->moveToLeft(left, header + inset, width);
 		_discard->moveToLeft(0, height - _discard->height(), width);
 		_send->moveToRight(inset, height - _send->height(), width);
-		if (_hasReply) {
-			_clear->moveToRight(0, 0, width);
-			const auto available = std::max(1, width - left - _clear->width() - inset);
-			_name->setText(_name->st().style.font->elided(_reply.name, available));
-			_preview->setText(_preview->st().style.font->elided(_reply.text, available));
-			_name->resizeToWidth(available);
-			_preview->resizeToWidth(available);
-			_name->moveToLeft(left, inset, width);
-			_preview->moveToLeft(left, inset + _name->st().style.font->height, width);
-		}
 		_resizing = false;
 		return height;
 	}
@@ -143,7 +148,7 @@ private:
 	const not_null<Ui::IconButton*> _clear;
 	const not_null<Ui::FlatLabel*> _name;
 	const not_null<Ui::FlatLabel*> _preview;
-	DraftReplyPreview _reply;
+	QRect _replyBounds;
 	bool _hasReply = false;
 	bool _resizing = false;
 };
@@ -163,7 +168,7 @@ public:
 
 	void start(int initialHeight, anim::type animated) {
 		if (animated == anim::type::instant) return;
-		const auto from = std::clamp(initialHeight / double(std::max(1, row->height())), 0., 1.);
+		const auto from = std::clamp(initialHeight / double(fullHeight()), 0., 1.);
 		animate(from);
 	}
 
@@ -195,9 +200,14 @@ private:
 	}
 
 	int placeRow() {
-		const auto visible = anim::interpolate(0, row->height(), _animation.value(_target));
-		row->move(0, visible - row->height());
+		const auto total = fullHeight();
+		const auto visible = anim::interpolate(0, total, _animation.value(_target));
+		row->move(0, visible - total);
 		return visible;
+	}
+
+	int fullHeight() const {
+		return row->height() + style::ConvertScale(10);
 	}
 
 	void updateHeight() {
@@ -217,7 +227,6 @@ StackedDraftsView::StackedDraftsView(QWidget *parent, Style style, Actions actio
 , _layout(_scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(_scroll)).data()) {
 	resize(width(), 0);
 	_layout->heightValue() | rpl::skip(1) | rpl::on_next([this] { updateSize(); }, lifetime());
-	_scroll->scrolls() | rpl::on_next([this] { update(); }, lifetime());
 }
 
 StackedDraftsView::~StackedDraftsView() {
@@ -225,11 +234,11 @@ StackedDraftsView::~StackedDraftsView() {
 }
 
 void StackedDraftsView::add(quint64 id, const TextWithTags &text,
-		DraftReplyPreview reply, anim::type animated, int initialHeight) {
+		const DraftReplyPreview &reply, anim::type animated, int initialHeight) {
 	if (_rows.contains(id)) return;
 	auto child = object_ptr<Row>(_layout, _style, _actions, id, text);
 	const auto row = child.data();
-	row->setReply(std::move(reply));
+	row->setReply(reply);
 	auto slide = object_ptr<Reveal>(_layout, std::move(child));
 	const auto wrap = slide.data();
 	wrap->resizeToWidth(width());
@@ -256,9 +265,9 @@ void StackedDraftsView::reset() {
 	_layout->clear();
 }
 
-void StackedDraftsView::setReply(quint64 id, DraftReplyPreview reply) {
+void StackedDraftsView::setReply(quint64 id, const DraftReplyPreview &reply) {
 	if (const auto it = _rows.find(id); it != end(_rows)) {
-		it->second->row->setReply(std::move(reply));
+		it->second->row->setReply(reply);
 	}
 }
 
@@ -309,24 +318,9 @@ void StackedDraftsView::resizeEvent(QResizeEvent *event) {
 	if (atEnd) _scroll->scrollToY(_scroll->scrollTopMax());
 }
 
-void StackedDraftsView::paintEvent(QPaintEvent *) {
-	QPainter p(this);
-	PaintFloatingComposer(p, rect(), st::historyComposeAreaBg->c);
-	auto divider = st::windowSubTextFg->c;
-	divider.setAlphaF(0.15);
-	const auto inset = style::ConvertScale(18);
-	for (auto i = 1; i < _layout->count(); ++i) {
-		const auto y = _layout->widgetAt(i)->y() - _scroll->scrollTop();
-		if (y > st::lineWidth && y < height() - st::lineWidth) {
-			p.fillRect(inset, y, width() - 2 * inset, st::lineWidth, divider);
-		}
-	}
-}
-
 void StackedDraftsView::updateSize() {
 	if (!_resizing) {
 		resize(width(), std::min(_limit, _layout->height()));
-		update();
 	}
 }
 

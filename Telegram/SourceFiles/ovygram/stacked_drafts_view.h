@@ -37,7 +37,6 @@ public:
 		const style::IconButton *close = nullptr;
 		Fn<Ui::AbstractButton*(QWidget*)> createSend;
 		int sendPadding = 0;
-		int replyHeight = 0;
 	};
 	struct Actions {
 		Fn<void(not_null<Ui::InputField*>)> initField;
@@ -51,11 +50,11 @@ public:
 	StackedDraftsView(QWidget *parent, Style style, Actions actions);
 	~StackedDraftsView();
 
-	void add(quint64 id, const TextWithTags &text, DraftReplyPreview reply,
+	void add(quint64 id, const TextWithTags &text, const DraftReplyPreview &reply,
 		anim::type animated, int initialHeight = 0);
 	void remove(quint64 id);
 	void reset();
-	void setReply(quint64 id, DraftReplyPreview reply);
+	void setReply(quint64 id, const DraftReplyPreview &reply);
 	void setHeightLimit(int limit);
 	void trackPrimary(not_null<Ui::InputField*> field);
 	[[nodiscard]] quint64 focusedDraft() const;
@@ -64,7 +63,6 @@ public:
 protected:
 	int resizeGetHeight(int width) override;
 	void resizeEvent(QResizeEvent *event) override;
-	void paintEvent(QPaintEvent *event) override;
 
 private:
 	class Row;
