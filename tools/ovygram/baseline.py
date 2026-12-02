@@ -309,6 +309,7 @@ def main():
                 ('20261030.294.1', 'cmake version 4.4.5'): '20261103.298.1',
                 ('20261103.298.1', 'cmake version 4.4.5'): '20261030.294.1',
                 ('20261116.315.1', 'cmake version 4.5.0'): '20261103.298.1',
+                ('20261129.326.1', 'cmake version 4.5.0'): '20261123.321.1',
             }
             fallback_image = compatible_images.get(
                 (toolchain['image_version'], toolchain.get('cmake_version')))

@@ -258,7 +258,7 @@ class BaselineTests(unittest.TestCase):
     def dependency_cache_fixture(self, toolchain=None):
         source = self.root / 'TBuild/tdesktop'
         recipe = source / 'Telegram/build/prepare/prepare.py'
-        recipe.parent.mkdir(parents=True)
+        recipe.parent.mkdir(parents=True, exist_ok=True)
         recipe.write_text('pinned recipe')
         if toolchain is None:
             toolchain = dict(image='fixture', image_version='image', msvc='14.44',
@@ -300,18 +300,23 @@ class BaselineTests(unittest.TestCase):
         self.restore_dependencies(f'{identity}-foundation')
         self.assertEqual(library.read_bytes(), b'release library fixture')
 
-    def test_november_16_image_accepts_november_3_release_snapshot(self):
-        toolchain = dict(image='win25-vs2026', image_version='20261103.298.1',
-                         msvc='14.44.35207', sdk='10.0.26100.0\\',
-                         python_version='Python 3.12.10', cmake_version='cmake version 4.4.5')
-        identity = baseline.release_cache_identity(self.dependency_cache_fixture(toolchain))
-        baseline.write_json(self.root / 'reports/toolchain.json', {
-            **toolchain, 'image_version': '20261116.315.1', 'cmake_version': 'cmake version 4.5.0',
-        })
-        with patch.object(dependency_cache, 'restore', return_value=True) as restore:
-            self.restore_dependencies(f'{identity}-foundation')
-        restore.assert_called_once_with(
-            self.root.resolve(), 'foundation', identity, preserve_local=False)
+    def test_newer_runner_can_restore_the_compatible_release_snapshot(self):
+        for cached_image, cached_cmake, runner_image in (
+                ('20261103.298.1', '4.4.5', '20261116.315.1'),
+                ('20261123.321.1', '4.5.0', '20261129.326.1')):
+            with self.subTest(runner_image=runner_image):
+                toolchain = dict(image='win25-vs2026', image_version=cached_image,
+                                 msvc='14.44.35207', sdk='10.0.26100.0\\',
+                                 python_version='Python 3.12.10',
+                                 cmake_version=f'cmake version {cached_cmake}')
+                identity = baseline.release_cache_identity(self.dependency_cache_fixture(toolchain))
+                baseline.write_json(self.root / 'reports/toolchain.json', {
+                    **toolchain, 'image_version': runner_image, 'cmake_version': 'cmake version 4.5.0',
+                })
+                with patch.object(dependency_cache, 'restore', return_value=True) as restore:
+                    self.restore_dependencies(f'{identity}-foundation')
+                restore.assert_called_once_with(
+                    self.root.resolve(), 'foundation', identity, preserve_local=False)
 
     def test_v743_seed_requires_the_original_runner_workspace_and_toolchain(self):
         toolchain = dict(image='win25-vs2026', msvc='14.44.35207',
