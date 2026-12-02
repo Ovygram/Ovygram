@@ -419,7 +419,7 @@ public:
 		std::shared_ptr<const Iv::RichPage> page,
 		const MTPInputRichMessage &richMessage,
 		SendAction action);
-	void sendMessage(
+	bool sendMessage(
 		MessageToSend &&message,
 		std::optional<MsgId> localMessageId = std::nullopt);
 	void sendBotStart(

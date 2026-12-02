@@ -151,6 +151,10 @@ struct VoiceToSend;
 class BotKeyboard;
 class HistoryInner;
 
+namespace Ovygram {
+class StackedDrafts;
+} // namespace Ovygram
+
 class HistoryWidget final
 	: public Window::AbstractSectionWidget
 	, private HistoryView::CornerButtonsDelegate {
@@ -439,6 +443,12 @@ private:
 	void setupSendMenu(
 		not_null<Ui::RpWidget*> button,
 		Fn<void(SendMenu::Action, SendMenu::Details)> action);
+#ifdef OVYGRAM_ENABLED
+	[[nodiscard]] bool canStackDraft() const;
+	void stackDraft();
+	[[nodiscard]] int stackedDraftsHeight() const;
+	[[nodiscard]] QMargins composerMargins() const;
+#endif // OVYGRAM_ENABLED
 
 	void updateFieldSubmitSettings();
 	bool clearMaybeSendStart();
@@ -979,6 +989,7 @@ private:
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 #ifdef OVYGRAM_ENABLED
 	int _pluginComposeWidth = 0;
+	std::unique_ptr<Ovygram::StackedDrafts> _stackedDrafts;
 #endif // OVYGRAM_ENABLED
 	std::unique_ptr<Ui::RpWidget> _sendRestriction;
 	using CharactersLimitLabel = HistoryView::Controls::CharactersLimitLabel;

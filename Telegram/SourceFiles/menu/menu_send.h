@@ -82,7 +82,8 @@ void SetupMenuAndShortcuts(
 	Fn<Details()> details,
 	Fn<void(Action, Details)> action,
 	const style::PopupMenu *stOverride = nullptr,
-	const style::ComposeIcons *iconsOverride = nullptr);
+	const style::ComposeIcons *iconsOverride = nullptr,
+	Fn<void(not_null<Ui::PopupMenu*>)> addActions = nullptr);
 
 void SetupUnreadMentionsMenu(
 	not_null<Ui::RpWidget*> button,

@@ -1,4 +1,5 @@
 #include "base/integration.h"
+#include "base/event_filter.h"
 #include "base/parse_helper.h"
 #include "base/unique_qptr.h"
 #include "base/concurrent_timer.h"
@@ -12,6 +13,7 @@
 #include "ovygram/plugin_popup_menu.h"
 #include "ovygram/plugin_ui_tree.h"
 #include "ovygram/plugin_proxy_view.h"
+#include "ovygram/stacked_drafts_view.h"
 #include "ovygram/telemetry_view.h"
 #include "plugin_list.h"
 #include "ui/effects/animations.h"
@@ -483,6 +485,9 @@ public:
 		} else if (_scenario.startsWith(u"profile-info-"_q)) {
 			showProfileInfo();
 			finishSoon();
+		} else if (_scenario == u"stacked-drafts"_q) {
+			showStackedDrafts();
+			finishSoon();
 		} else if (_scenario.startsWith(u"message-info"_q)) {
 			showMessageInfoMenu();
 			finishSoon();
@@ -535,6 +540,8 @@ private:
 	void showPluginMessageMenu(const QJsonObject &sample = {});
 	void showProfileInfo();
 	void showMessageInfoMenu();
+	void showStackedDrafts();
+	void verifyStackedDrafts();
 	void showPluginList();
 	void buildPluginList();
 	void showListNotice(QString title, QString body);
@@ -799,6 +806,10 @@ private:
 	QString _removalChoice;
 	QString _pluginMainMenuAction;
 	rpl::variable<QDate> _registration = QDate(2024, 11, 1);
+	QPointer<Ovygram::StackedDraftsView> _draftRows;
+	QPointer<Ui::InputField> _primaryDraft;
+	QPointer<Ui::IconButton> _primaryDraftSend;
+	quint64 _nextDraft = 1;
 	base::unique_qptr<Ui::PopupMenu> _messageMenu;
 	std::map<QString, QPointer<QAction>> _messageInfo;
 	std::map<QString, QJsonObject> _settingsOptions;
@@ -814,6 +825,260 @@ private:
 	bool _finishQueued = false;
 	bool _exiting = false;
 };
+
+void PaintDraftChat(QPainter &p, const QRect &screen, const QRect &chat, int composerTop) {
+	using Ovygram::Tr;
+	const auto px = [](int value) { return style::ConvertScale(value); };
+	p.setRenderHint(QPainter::Antialiasing);
+	const auto top = px(38);
+	const auto header = px(58);
+	p.fillRect(screen, st::dialogsBg->c);
+	p.fillRect(0, 0, screen.width(), top, st::windowBg->c);
+	p.setPen(st::windowBoldFg->c);
+	p.setFont(st::semiboldFont->f);
+	p.drawText(QRect(px(17), 0, screen.width() - px(34), top),
+		Qt::AlignVCenter | Qt::AlignLeft, u"Ovygram"_q);
+	if (chat.left()) {
+		const auto search = QRect(px(12), top + px(11), chat.left() - px(24), px(34));
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::windowBgOver->c);
+		p.drawRoundedRect(search, px(14), px(14));
+		p.setPen(st::windowSubTextFg->c);
+		p.setFont(st::normalFont->f);
+		p.drawText(search.adjusted(px(12), 0, 0, 0), Qt::AlignVCenter,
+			Tr(u"Search", u"Поиск"));
+		const auto rows = std::array{
+			Tr(u"Book club", u"Книжный клуб"), Tr(u"Dasha", u"Даша"),
+			Tr(u"Studio", u"Студия"), Tr(u"Mark", u"Марк"),
+			Tr(u"City at night", u"Вечерний город"), Tr(u"Saved Messages", u"Избранное"),
+		};
+		const auto descriptions = std::array{
+			Tr(u"Anton: I’ll be there on time", u"Антон: Я буду к началу"),
+			Tr(u"See you tomorrow!", u"Тогда до завтра!"),
+			Tr(u"Mila: I’ve updated the cover", u"Мила: Обновила обложку"),
+			Tr(u"Photo", u"Фото"), Tr(u"An exhibition by the river", u"Выставка на набережной"),
+			Tr(u"Weekend list", u"Список на выходные"),
+		};
+		for (auto i = 0; i != int(rows.size()); ++i) {
+			const auto y = search.bottom() + px(8 + 56 * i);
+			if (i == 0) p.fillRect(0, y, chat.left(), px(56), st::dialogsBgActive->c);
+			const auto avatar = QRect(px(12), y + px(10), px(36), px(36));
+			p.setPen(Qt::NoPen);
+			p.setBrush(i % 2 ? st::dialogsBgOver->c : st::windowBgActive->c);
+			p.drawEllipse(avatar);
+			p.setPen((i % 2 ? st::windowFg : st::windowFgActive)->c);
+			p.drawText(avatar, Qt::AlignCenter, rows[i].left(1));
+			p.setPen((i == 0 ? st::dialogsNameFgActive : st::dialogsNameFg)->c);
+			p.setFont(st::semiboldFont->f);
+			p.drawText(px(58), y + px(22), rows[i]);
+			p.setPen((i == 0 ? st::dialogsTextFgActive : st::dialogsTextFg)->c);
+			p.setFont(st::normalFont->f);
+			p.drawText(px(58), y + px(40), st::normalFont->elided(descriptions[i], chat.left() - px(67)));
+		}
+	}
+	const auto chatArea = chat.adjusted(0, top + header, 0, 0);
+	auto tint = st::windowBgActive->c;
+	tint.setAlphaF(0.15);
+	auto transparent = tint;
+	transparent.setAlpha(0);
+	auto gradient = QLinearGradient(chatArea.topRight(), chatArea.bottomLeft());
+	gradient.setColorAt(0., transparent);
+	gradient.setColorAt(1., tint);
+	p.fillRect(chatArea, st::windowBg->c);
+	p.fillRect(chatArea, gradient);
+	p.fillRect(chat.left(), top, chat.width(), header, st::dialogsBg->c);
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::windowBgActive->c);
+	const auto picture = QRect(chat.left() + px(14), top + px(10), px(38), px(38));
+	p.drawEllipse(picture);
+	p.setPen(st::windowFgActive->c);
+	p.drawText(picture, Qt::AlignCenter, Tr(u"BC", u"КК"));
+	p.setPen(st::windowBoldFg->c);
+	p.setFont(st::semiboldFont->f);
+	p.drawText(chat.left() + px(64), top + px(25), Tr(u"Book club", u"Книжный клуб"));
+	p.setFont(st::normalFont->f);
+	p.setPen(st::windowSubTextFg->c);
+	p.drawText(chat.left() + px(64), top + px(43), Tr(u"8 members", u"8 участников"));
+	st::menuIconSearch.paint(p, chat.right() - px(43), top + px(18), screen.width());
+
+	struct Message {
+		QString name;
+		QString text;
+		QString time;
+		bool outgoing = false;
+	};
+	const auto messages = std::array{
+		Message{ Tr(u"Lena", u"Лена"), Tr(u"See you at the café by the park on Saturday at 4?", u"Встречаемся в субботу в 16:00 в кофейне у парка?"), u"18:36"_q },
+		Message{ {}, Tr(u"Yes, I booked a table by the window.", u"Да, я забронировала стол у окна."), u"18:38"_q, true },
+		Message{ Tr(u"Lena", u"Лена"), Tr(u"Who can make the reading list?", u"Кто сможет собрать список книг?"), u"18:41"_q },
+		Message{ Tr(u"Anton", u"Антон"), Tr(u"I’ll be there on time and bring my book.", u"Я буду к началу и принесу свою книгу."), u"18:44"_q },
+	};
+	const auto side = Ovygram::FloatingComposerMargins(chat.width()).left();
+	auto y = composerTop - px(16);
+	for (auto i = int(messages.size()); i > 0; --i) {
+		const auto &message = messages[i - 1];
+		const auto width = std::min(std::max(px(100), chat.width() - 2 * side),
+			st::normalFont->width(message.text) + px(24));
+		const auto height = px(message.outgoing ? 44 : 59);
+		y -= height;
+		if (y < chatArea.top()) break;
+		const auto x = message.outgoing ? chat.right() - side - width + 1 : chat.left() + side;
+		const auto bubble = QRect(x, y, width, height);
+		p.setPen(Qt::NoPen);
+		p.setBrush((message.outgoing ? st::msgOutBg : st::msgInBg)->c);
+		p.drawRoundedRect(bubble, px(12), px(12));
+		if (!message.outgoing) {
+			p.setFont(st::semiboldFont->f);
+			p.setPen(st::windowActiveTextFg->c);
+			p.drawText(x + px(12), y + px(17), message.name);
+		}
+		p.setFont(st::normalFont->f);
+		p.setPen((message.outgoing ? st::historyTextOutFg : st::historyTextInFg)->c);
+		p.drawText(x + px(12), y + px(message.outgoing ? 18 : 34),
+			st::normalFont->elided(message.text, width - px(24)));
+		p.setPen((message.outgoing ? st::msgOutDateFg : st::msgInDateFg)->c);
+		p.drawText(bubble.adjusted(0, 0, -px(11), -px(4)),
+			Qt::AlignBottom | Qt::AlignRight, message.time);
+		y -= px(8);
+	}
+}
+
+void Preview::showStackedDrafts() {
+	using Ovygram::Tr;
+	const auto raw = Ui::CreateChild<Ui::RpWidget>(this);
+	const auto sample = Tr(u"I’ll put the reading list together.", u"Я соберу список книг к пятнице.");
+	const auto reply = Ovygram::DraftReplyPreview{
+		.name = Tr(u"Lena", u"Лена"),
+		.text = Tr(u"Who can make the reading list?", u"Кто сможет собрать список книг?"),
+	};
+	_draftRows = Ui::CreateChild<Ovygram::StackedDraftsView>(raw,
+		Ovygram::StackedDraftsView::Style{
+			.field = &st::ovygramDraftPreviewField,
+			.close = &st::boxTitleClose,
+			.createSend = [](QWidget *parent) {
+				return Ui::CreateChild<Ui::IconButton>(parent, st::ovygramDraftPreviewSend);
+			},
+			.sendPadding = style::ConvertScale(8),
+			.replyHeight = style::ConvertScale(48),
+		}, Ovygram::StackedDraftsView::Actions{
+			.changed = [](quint64, const TextWithTags &) {},
+			.send = [this](quint64 id) { _draftRows->remove(id); },
+			.discard = [this](quint64 id) { _draftRows->remove(id); },
+			.clearReply = [this](quint64 id) { _draftRows->setReply(id, {}); },
+		});
+	_draftRows->setHeightLimit(style::ConvertScale(290));
+	_draftRows->add(_nextDraft++, { Tr(u"I’ll bring a spare copy.", u"Я принесу запасной экземпляр.") }, {}, anim::type::instant);
+	const auto row = Ui::CreateChild<Ui::RpWidget>(raw);
+	row->paintOn([=](QPainter &p) {
+		Ovygram::PaintFloatingComposer(p, row->rect(), st::historyComposeAreaBg->c);
+		st::ovygramDraftPreviewAttach.paint(p, style::ConvertScale(12),
+			(row->height() - st::ovygramDraftPreviewAttach.height()) / 2, row->width());
+		st::menuIconEmoji.paint(p, row->width() - style::ConvertScale(74),
+			(row->height() - st::menuIconEmoji.height()) / 2, row->width());
+	});
+	_primaryDraft = Ui::CreateChild<Ui::InputField>(row,
+		st::ovygramDraftPreviewField, rpl::single(Tr(u"Write a message…", u"Написать сообщение…")), sample);
+	_primaryDraftSend = Ui::CreateChild<Ui::IconButton>(row, st::ovygramDraftPreviewSend);
+	row->widthValue() | rpl::on_next([this](int width) {
+		_primaryDraft->resizeToWidth(std::max(1, width - style::ConvertScale(130)));
+		_primaryDraft->moveToLeft(style::ConvertScale(42), style::ConvertScale(7), width);
+		_primaryDraftSend->moveToRight(style::ConvertScale(5), style::ConvertScale(5), width);
+	}, row->lifetime());
+	const auto popup = row->lifetime().make_state<base::unique_qptr<Ui::PopupMenu>>();
+	base::install_event_filter(_primaryDraftSend.data(), [=, this](not_null<QEvent*> event) {
+		if (event->type() != QEvent::ContextMenu || !_primaryDraft->hasText()) {
+			return base::EventFilterResult::Continue;
+		}
+		*popup = base::make_unique_q<Ui::PopupMenu>(_primaryDraftSend.data(), st::popupMenuWithIcons);
+		Ovygram::AddStackedDraftMenuItem(popup->get(), [=, this] {
+			_draftRows->add(_nextDraft++, _primaryDraft->getTextWithTags(), reply, anim::type::normal);
+			_primaryDraft->setTextWithTags({});
+		});
+		(*popup)->popup(static_cast<QContextMenuEvent*>(event.get())->globalPos());
+		return base::EventFilterResult::Cancel;
+	});
+	const auto chatRect = [=] {
+		const auto sidebar = raw->width() >= style::ConvertScale(620)
+			? std::clamp(raw->width() / 3, style::ConvertScale(185), style::ConvertScale(285)) : 0;
+		return raw->rect().adjusted(sidebar, 0, 0, 0);
+	};
+	const auto position = [=, this] {
+		const auto chat = chatRect();
+		const auto margins = Ovygram::FloatingComposerMargins(chat.width());
+		const auto width = std::max(1, chat.width() - margins.left() - margins.right());
+		const auto height = style::ConvertScale(50);
+		row->setGeometry(chat.left() + margins.left(), raw->height() - margins.bottom() - height,
+			width, height);
+		_draftRows->resizeToWidth(width);
+		const auto gap = std::min(margins.top(), _draftRows->height());
+		_draftRows->move(chat.left() + margins.left(), row->y() - gap - _draftRows->height());
+		raw->update();
+	};
+	raw->paintOn([=, this](QPainter &p) {
+		PaintDraftChat(p, raw->rect(), chatRect(), _draftRows->height() ? _draftRows->y() : row->y());
+	});
+	sizeValue() | rpl::on_next([=](QSize size) {
+		raw->resize(size);
+		position();
+	}, raw->lifetime());
+	_draftRows->heightValue() | rpl::skip(1) | rpl::on_next([=] {
+		Ui::PostponeCall(raw, position);
+	}, raw->lifetime());
+	raw->show();
+}
+
+void Preview::verifyStackedDrafts() {
+	const auto initial = _draftRows->height();
+	const auto id = _nextDraft;
+	const auto text = _primaryDraft->getTextWithTags();
+	const auto pos = _primaryDraftSend->rect().center();
+	auto event = QContextMenuEvent(QContextMenuEvent::Mouse, pos, _primaryDraftSend->mapToGlobal(pos));
+	QApplication::sendEvent(_primaryDraftSend, &event);
+	const auto popup = dynamic_cast<Ui::PopupMenu*>(QApplication::activePopupWidget());
+	Check(popup && popup->actions().front()->text() == Ovygram::Tr(u"Add draft", u"Добавить черновик"),
+		"The send menu is missing Add draft.");
+	QTest::keyClick(popup, Qt::Key_Down);
+	QTest::keyClick(popup, Qt::Key_Return);
+	QApplication::processEvents();
+	Check(_primaryDraft->getTextWithTags().empty(), "The primary composer retained its draft.");
+	const auto moved = _draftRows->field(id);
+	Check(moved && moved->getTextWithTags() == text, "The moved draft lost text.");
+	const auto growing = _draftRows->height();
+	QTest::qWait(55);
+	const auto middle = _draftRows->height();
+	QTest::qWait(300);
+	const auto expanded = _draftRows->height();
+	Check(initial <= growing && growing < middle && middle < expanded,
+		"The composer did not grow through intermediate heights.");
+	const auto reply = Ovygram::Tr(u"Who can make the reading list?", u"Кто сможет собрать список книг?");
+	Check(ByName(_draftRows, reply), "The moved draft lost its reply.");
+	const auto edited = Ovygram::Tr(u"I’ll update the list.", u"Я обновлю список.");
+	moved->setTextWithTags({ edited });
+	Check(moved->getTextWithTags().text == edited && !_primaryDraft->hasText(),
+		"Editing the extra draft changed the primary composer.");
+	_primaryDraft->setTextWithTags({ u"Keep this"_q });
+	const auto send = ByName(moved->parentWidget(), Ovygram::Tr(u"Send draft", u"Отправить черновик"));
+	Check(send, "The moved draft has no send button.");
+	QTest::mouseClick(send, Qt::LeftButton);
+	Check(!_draftRows->field(id), "The submitted draft is still active.");
+	QTest::qWait(55);
+	const auto shrinking = _draftRows->height();
+	QTest::qWait(300);
+	Check(initial < shrinking && shrinking < expanded && _draftRows->height() == initial,
+		"The submitted draft did not shrink through intermediate heights.");
+	Check(_primaryDraft->getTextWithTags().text == u"Keep this"_q, "Sending cleared the primary composer.");
+	const auto extra = _nextDraft++;
+	_draftRows->add(extra, text, {}, anim::type::instant);
+	const auto discard = ByName(_draftRows->field(extra)->parentWidget(),
+		Ovygram::Tr(u"Delete draft", u"Удалить черновик"));
+	Check(discard, "The extra draft has no delete button.");
+	QTest::mouseClick(discard, Qt::LeftButton);
+	QTest::qWait(300);
+	Check(!_draftRows->field(extra) && _draftRows->height() == initial,
+		"Deleting the extra draft removed another row or left a gap.");
+	_draftRows->add(_nextDraft++, text, { Ovygram::Tr(u"Lena", u"Лена"), reply }, anim::type::instant);
+	_primaryDraft->setTextWithTags({});
+}
 
 void Preview::showProfileInfo() {
 	using Kind = Ovygram::ProfilePeerKind;
@@ -1312,7 +1577,9 @@ void Preview::runPreviewAction(int index) {
 }
 
 void Preview::verify() {
-	if (_scenario == u"settings-autosave"_q) {
+	if (_scenario == u"stacked-drafts"_q) {
+		verifyStackedDrafts();
+	} else if (_scenario == u"settings-autosave"_q) {
 		VerifySettingsAutosave();
 	} else if (_scenario == u"settings-reset"_q) {
 		const auto label = Ovygram::Tr(u"Show indicator", u"Показывать индикатор");
@@ -1666,7 +1933,7 @@ int main(int argc, char **argv) {
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
-			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"message-info"_q, u"message-info-protected"_q,
+			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"message-info"_q, u"message-info-protected"_q, u"stacked-drafts"_q,
 			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),

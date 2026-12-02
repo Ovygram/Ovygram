@@ -108,6 +108,10 @@ namespace Api {
 enum class SendProgressType;
 } // namespace Api
 
+namespace Ovygram {
+class StackedDrafts;
+} // namespace Ovygram
+
 namespace HistoryView::Controls {
 class RichDraftPreview;
 class VoiceRecordBar;
@@ -392,6 +396,12 @@ private:
 	bool updateSendAsButton(std::shared_ptr<Data::GroupCall> videoStream);
 	void updateAttachBotsMenu();
 	void updateHeight();
+#ifdef OVYGRAM_ENABLED
+	[[nodiscard]] bool canStackDraft() const;
+	void stackDraft();
+	[[nodiscard]] int stackedDraftsHeight() const;
+	[[nodiscard]] QMargins composerMargins() const;
+#endif // OVYGRAM_ENABLED
 	void updateWrappingVisibility();
 	void refreshSendGiftToggle();
 	void updateControlsVisibility();
@@ -565,6 +575,9 @@ private:
 	Mode _mode = Mode::Normal;
 
 	const std::unique_ptr<Ui::RpWidget> _wrap;
+#ifdef OVYGRAM_ENABLED
+	std::unique_ptr<Ovygram::StackedDrafts> _stackedDrafts;
+#endif // OVYGRAM_ENABLED
 	std::unique_ptr<Ui::RpWidget> _writeRestricted;
 	rpl::event_stream<FullReplyTo> _jumpToItemRequests;
 

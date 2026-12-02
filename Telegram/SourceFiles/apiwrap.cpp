@@ -3944,9 +3944,9 @@ void ApiWrap::finishForwarding(const SendAction &action) {
 	const auto history = action.history;
 	const auto topicRootId = action.replyTo.topicRootId;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
-	auto toForward = history->resolveForwardDraft(
-		topicRootId,
-		monoforumPeerId);
+	auto toForward = action.stackedDraft
+		? Data::ResolvedForwardDraft()
+		: history->resolveForwardDraft(topicRootId, monoforumPeerId);
 	if (!toForward.items.empty()) {
 		const auto error = GetErrorForSending(
 			history->peer,
@@ -4820,7 +4820,7 @@ void ApiWrap::sendRichMessage(
 	finishForwarding(action);
 }
 
-void ApiWrap::sendMessage(
+bool ApiWrap::sendMessage(
 		MessageToSend &&message,
 		std::optional<MsgId> localMessageId) {
 	const auto history = message.action.history;
@@ -4846,15 +4846,15 @@ void ApiWrap::sendMessage(
 	const auto ephemeral = _session->ephemeralMessages().wouldSend(message);
 	if (!ephemeral
 		&& !(topic ? Data::CanSendTexts(topic) : Data::CanSendTexts(peer))) {
-		return;
+		return false;
 	} else if (_session->ephemeralMessages().trySend(message)) {
 		if (clearCloudDraft) {
 			history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
 		}
-		return;
+		return true;
 	}
 	if (Api::SendDice(message)) {
-		return;
+		return true;
 	}
 	local().saveRecentSentHashtags(textWithTags.text);
 
@@ -5031,7 +5031,12 @@ void ApiWrap::sendMessage(
 				data.unregisterMessageSentData(randomId);
 				if (const auto item = data.message(newId);
 					item && item->isLocal() && item->isSending()) {
-					data.histories().deleteMessages({ newId }, false);
+					if (action.stackedDraft) {
+						item->sendFailed();
+						data.histories().checkReplyTargetSent(newId, MsgId());
+					} else {
+						data.histories().deleteMessages({ newId }, false);
+					}
 				}
 				if (clearCloudDraft) {
 					history->finishSavingCloudDraft(
@@ -5046,7 +5051,7 @@ void ApiWrap::sendMessage(
 				lastMessage->destroy();
 			} else {
 				sendMessageFail(error, peer, randomId, newId);
-				if (!action.options.scheduled
+				if (!action.stackedDraft && !action.options.scheduled
 					&& !action.options.shortcutId) {
 					Core::App().materializeLocalDrafts();
 					const auto failed = _session->data().message(newId);
@@ -5148,6 +5153,7 @@ void ApiWrap::sendMessage(
 	}
 
 	finishForwarding(action);
+	return !isFirst;
 }
 
 void ApiWrap::sendBotStart(

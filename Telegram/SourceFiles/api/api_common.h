@@ -62,6 +62,7 @@ struct SendAction {
 	SendOptions options;
 	FullReplyTo replyTo;
 	bool clearDraft = true;
+	bool stackedDraft = false;
 	bool generateLocal = true;
 	MsgId replaceMediaOf = 0;
 

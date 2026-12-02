@@ -33,6 +33,26 @@ settingsPluginsLayerWidth: 660px;
 settingsPluginDetailsWidth: 560px;
 settingsPluginTextMargin: margins(16px, 0px, 16px, 8px);
 ovygramProfileInfoPadding: margins(28px, 9px, 25px, 7px);
+ovygramDraftPreviewAttach: icon {{ "chat/input_attach", historyComposeIconFg }};
+ovygramDraftPreviewSend: IconButton(defaultIconButton) {
+	width: 40px;
+	height: 40px;
+	icon: icon {{ "chat/input_send", historySendIconFg }};
+	iconOver: icon;
+}
+ovygramDraftPreviewField: InputField(defaultInputField) {
+	textMargins: margins(0px, 0px, 0px, 0px);
+	textFg: historyComposeAreaFg;
+	textBg: historyComposeAreaBg;
+	heightMin: 36px;
+	heightMax: 108px;
+	placeholderMargins: margins(2px, 0px, 2px, 0px);
+	placeholderAlign: align(topleft);
+	placeholderScale: 0.;
+	placeholderShift: -50px;
+	border: 0px;
+	borderActive: 0px;
+}
 ovygramMessageInfoCellPadding: margins(9px, 5px, 9px, 5px);
 ovygramMessageInfoValue: FlatLabel(defaultFlatLabel) {
 	minWidth: 1px;

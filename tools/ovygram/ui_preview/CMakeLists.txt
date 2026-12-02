@@ -60,6 +60,7 @@ add_executable(ovygram-ui-preview
     ${src_loc}/ovygram/auto_update_verify.cpp
     ${src_loc}/ovygram/auto_update_view.cpp
     ${src_loc}/ovygram/details_view.cpp
+    ${src_loc}/ovygram/stacked_drafts_view.cpp
     ${src_loc}/ovygram/i18n.cpp
     ${src_loc}/ovygram/plugin_management_view.cpp
     ${src_loc}/ovygram/plugin_install_view.cpp

@@ -64,6 +64,10 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/plugin_popup_menu.h
     SourceFiles/ovygram/details_view.cpp
     SourceFiles/ovygram/details_view.h
+    SourceFiles/ovygram/stacked_drafts.cpp
+    SourceFiles/ovygram/stacked_drafts.h
+    SourceFiles/ovygram/stacked_drafts_view.cpp
+    SourceFiles/ovygram/stacked_drafts_view.h
     SourceFiles/ovygram/message_info.cpp
     SourceFiles/ovygram/message_info.h
     SourceFiles/ovygram/plugin_panel_buttons.cpp
