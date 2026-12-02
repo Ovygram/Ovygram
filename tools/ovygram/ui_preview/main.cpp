@@ -1410,7 +1410,9 @@ void Preview::verify() {
 		QTest::keyClick(popup, Qt::Key_Return);
 		QApplication::processEvents();
 		Check(QGuiApplication::clipboard()->text() == u"7201594321"_q, "Profile ID was not copied.");
-		const auto registration = Ovygram::Tr(u"Registration month", u"Месяц регистрации");
+		const auto registration = Ovygram::Tr(
+			u"Approximate registration date",
+			u"Примерная дата регистрации");
 		Check(bool(ByName(this, registration)) == user, "Registration row is shown for the wrong peer type.");
 		if (user) {
 			const auto month = Ovygram::Tr(u"November 2024", u"ноябрь 2024");

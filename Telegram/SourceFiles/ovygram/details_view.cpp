@@ -87,7 +87,9 @@ object_ptr<Ui::SlideWrap<Ui::VerticalLayout>> MakeProfileInfo(
 				return locale.standaloneMonthName(date.month())
 					+ u' ' + QString::number(date.year());
 			}),
-			TrValue(u"Registration month"_q, u"Месяц регистрации"_q));
+			TrValue(
+				u"Approximate registration date"_q,
+				u"Примерная дата регистрации"_q));
 	}
 	return result;
 }
