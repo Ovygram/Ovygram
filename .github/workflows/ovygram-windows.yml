@@ -13,6 +13,10 @@ on:
         type: boolean
         required: true
         default: true
+      save_dependency_cache:
+        description: Save dependency snapshots after restoring or preparing them
+        type: boolean
+        default: true
       mode:
         description: Inspect, verify the Python host, or build Windows
         type: choice
@@ -115,11 +119,11 @@ jobs:
 
       - name: Compact foundation results
         id: pack-foundation
-        if: (inputs.mode == 'build' || inputs.mode == 'plugins') && steps.restore-foundation.outputs.cache-hit != 'true'
+        if: inputs.save_dependency_cache && (inputs.mode == 'build' || inputs.mode == 'plugins') && steps.restore-foundation.outputs.cache-hit != 'true'
         run: python control/tools/ovygram/baseline.py cache-pack --group foundation --root "$env:GITHUB_WORKSPACE"
 
       - name: Save foundation snapshot
-        if: steps.pack-foundation.outputs.save == 'true' || steps.restore-foundation.outputs.cache-hit == 'true'
+        if: inputs.save_dependency_cache && (steps.pack-foundation.outputs.save == 'true' || steps.restore-foundation.outputs.cache-hit == 'true')
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
         with:
@@ -149,11 +153,11 @@ jobs:
 
       - name: Compact qt results
         id: pack-qt
-        if: (inputs.mode == 'build' || inputs.mode == 'plugins') && steps.restore-qt.outputs.cache-hit != 'true'
+        if: inputs.save_dependency_cache && (inputs.mode == 'build' || inputs.mode == 'plugins') && steps.restore-qt.outputs.cache-hit != 'true'
         run: python control/tools/ovygram/baseline.py cache-pack --group qt --root "$env:GITHUB_WORKSPACE"
 
       - name: Save qt snapshot
-        if: steps.pack-qt.outputs.save == 'true' || steps.restore-qt.outputs.cache-hit == 'true'
+        if: inputs.save_dependency_cache && (steps.pack-qt.outputs.save == 'true' || steps.restore-qt.outputs.cache-hit == 'true')
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
         with:
@@ -185,11 +189,11 @@ jobs:
 
       - name: Compact extras results
         id: pack-extras
-        if: (inputs.mode == 'build' || inputs.mode == 'plugins') && steps.restore-extras.outputs.cache-hit != 'true'
+        if: inputs.save_dependency_cache && (inputs.mode == 'build' || inputs.mode == 'plugins') && steps.restore-extras.outputs.cache-hit != 'true'
         run: python control/tools/ovygram/baseline.py cache-pack --group extras --root "$env:GITHUB_WORKSPACE"
 
       - name: Save extras snapshot
-        if: steps.pack-extras.outputs.save == 'true' || steps.restore-extras.outputs.cache-hit == 'true'
+        if: inputs.save_dependency_cache && (steps.pack-extras.outputs.save == 'true' || steps.restore-extras.outputs.cache-hit == 'true')
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
         with:
