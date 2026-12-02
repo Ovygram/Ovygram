@@ -4306,7 +4306,7 @@ void ComposeControls::setupSendMenu(
 
 #ifdef OVYGRAM_ENABLED
 bool ComposeControls::canStackDraft() const {
-	return !composerMargins().isNull()
+	return canShowStackedDrafts()
 		&& _send->type() == Ui::SendButton::Type::Send
 		&& !isEditingMessage() && !readyToForward() && !_suggestPostActive
 		&& !shownRichMessage() && HasSendText(_field);
@@ -4318,13 +4318,11 @@ int ComposeControls::stackedDraftsHeight() const {
 		: 0;
 }
 
-QMargins ComposeControls::composerMargins() const {
-	return (_stackedDrafts && _history && draftKey(DraftType::Normal).isLocal()
+bool ComposeControls::canShowStackedDrafts() const {
+	return _stackedDrafts && _history && draftKey(DraftType::Normal).isLocal()
 		&& !_hidden.current() && !_recording.current() && !_field->isHidden()
 		&& !isEditingMessage() && _canSendTexts.current()
-		&& !_commentsShown && !_starsReaction)
-		? Ovygram::FloatingComposerMargins(_wrap->width())
-		: QMargins();
+		&& !_commentsShown && !_starsReaction;
 }
 
 void ComposeControls::stackDraft() {
@@ -5228,12 +5226,6 @@ void ComposeControls::finishAnimating() {
 }
 
 void ComposeControls::updateControlsGeometry(QSize size) {
-	const auto margins =
-#ifdef OVYGRAM_ENABLED
-		composerMargins();
-#else // OVYGRAM_ENABLED
-		QMargins();
-#endif // OVYGRAM_ENABLED
 	// (_commentsShown) (_attachToggle|_replaceMedia) (_sendAs) -- _inlineResults ------ _tabbedPanel -- _fieldBarCancel (_starsReaction)
 	// (_attachDocument|_attachPhoto) _field (_ttlInfo) (_scheduled) (_silent|_botCommandStart) _tabbedSelectorToggle _send
 
@@ -5243,7 +5235,6 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
 	const auto nativeFieldWidth = size.width()
-		- margins.left() - margins.right()
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
@@ -5302,9 +5293,9 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		}
 	}
 
-	const auto buttonsTop = size.height() - margins.bottom() - _st.attach.height;
+	const auto buttonsTop = size.height() - _st.attach.height;
 
-	auto left = margins.left();
+	auto left = 0;
 	if (commentsShown) {
 		_commentsShown->moveToLeft(left, buttonsTop);
 		left += _commentsShown->width() + _st.commentsSkip;
@@ -5332,7 +5323,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 #endif // OVYGRAM_ENABLED
 	left += panelWidth;
 	const auto fieldHeight = composeFieldHeight();
-	const auto fieldTop = size.height() - margins.bottom() - _st.padding.bottom() - fieldHeight;
+	const auto fieldTop = size.height() - _st.padding.bottom() - fieldHeight;
 	_field->moveToLeft(left, fieldTop);
 	if (_richDraftPreview) {
 		_richDraftPreview->moveToLeft(left, fieldTop);
@@ -5342,22 +5333,22 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_fieldDisabled->moveToLeft(left, fieldTop);
 	}
 
-	_header->resizeToWidth(size.width() - margins.left() - margins.right());
+	_header->resizeToWidth(size.width());
 	_header->moveToLeft(
-		margins.left(),
+		0,
 		fieldTop - _st.padding.top() - _header->height());
 #ifdef OVYGRAM_ENABLED
 	if (_stackedDrafts) {
 		const auto drafts = _stackedDrafts->view();
-		const auto draftMargins = Ovygram::FloatingComposerMargins(size.width());
-		drafts->resizeToWidth(std::max(0, size.width() - draftMargins.left() - draftMargins.right()));
+		const auto inset = Ovygram::StackedDraftsSideInset(size.width());
+		drafts->resizeToWidth(std::max(0, size.width() - 2 * inset));
 		const auto header = _header->isDisplayed() ? _header->height() : 0;
-		drafts->moveToLeft(draftMargins.left(), fieldTop - _st.padding.top()
+		drafts->moveToLeft(inset, fieldTop - _st.padding.top()
 			- header - drafts->height());
 	}
 #endif // OVYGRAM_ENABLED
 
-	auto right = margins.right();
+	auto right = 0;
 	if (_starsReaction) {
 		_starsReaction->moveToRight(right, buttonsTop);
 		right += _starsReaction->width() + _st.starsSkip;
@@ -5832,11 +5823,7 @@ void ComposeControls::updateOuterGeometry(QRect rect) {
 	if (_inlineResults) {
 		_inlineResults->moveBottom(rect.y());
 	}
-	const auto bottom = rect.y() + rect.height() - _st.attach.height
-#ifdef OVYGRAM_ENABLED
-		- composerMargins().bottom()
-#endif // OVYGRAM_ENABLED
-		;
+	const auto bottom = rect.y() + rect.height() - _st.attach.height;
 	if (_tabbedPanel) {
 		_tabbedPanel->moveBottomRight(bottom, rect.x() + rect.width());
 	}
@@ -5980,15 +5967,8 @@ void ComposeControls::updateAttachBotsMenu() {
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 #ifdef OVYGRAM_ENABLED
 	if (p.device() == _wrap.get()) {
-		const auto margins = composerMargins();
-		if (!margins.isNull()) {
-			const auto height = _st.padding.top() + composeFieldHeight()
-				+ _st.padding.bottom() + (_header->isDisplayed() ? _header->height() : 0);
-			const auto top = full.height() - margins.bottom() - height;
-			Ovygram::PaintFloatingComposer(p, QRect(margins.left(), top,
-				full.width() - margins.left() - margins.right(), height), _st.bg->c);
-			return;
-		}
+		full.setTop(full.top() + stackedDraftsHeight());
+		clip = clip.intersected(full);
 	}
 #endif // OVYGRAM_ENABLED
 	if (_backgroundRect) {
@@ -6116,7 +6096,6 @@ int ComposeControls::composeFieldHeight() const {
 
 void ComposeControls::updateHeight() {
 #ifdef OVYGRAM_ENABLED
-	const auto margins = composerMargins();
 	if (_stackedDrafts) {
 		const auto thread = (_history && draftKey(DraftType::Normal).isLocal())
 			? _history->threadFor(_topicRootId, _monoforumPeerId)
@@ -6124,12 +6103,12 @@ void ComposeControls::updateHeight() {
 		_stackedDrafts->setThread(thread);
 		const auto drafts = _stackedDrafts->view();
 		drafts->setHeightLimit(_parent->height() / 3);
-		drafts->setVisible(thread && !margins.isNull());
+		drafts->setVisible(thread && canShowStackedDrafts());
 	}
 #endif // OVYGRAM_ENABLED
 	const auto height = (_header->isDisplayed() ? _header->height() : 0)
 #ifdef OVYGRAM_ENABLED
-		+ margins.bottom() + stackedDraftsHeight()
+		+ stackedDraftsHeight()
 #endif // OVYGRAM_ENABLED
 		+ _st.padding.top()
 		+ composeFieldHeight()

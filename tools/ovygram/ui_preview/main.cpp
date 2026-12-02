@@ -485,7 +485,7 @@ public:
 		} else if (_scenario.startsWith(u"profile-info-"_q)) {
 			showProfileInfo();
 			finishSoon();
-		} else if (_scenario == u"stacked-drafts"_q) {
+		} else if (_scenario == u"stacked-drafts"_q || _scenario == u"stacked-drafts-menu"_q) {
 			showStackedDrafts();
 			finishSoon();
 		} else if (_scenario.startsWith(u"message-info"_q)) {
@@ -541,6 +541,7 @@ private:
 	void showProfileInfo();
 	void showMessageInfoMenu();
 	void showStackedDrafts();
+	Ui::PopupMenu *openDraftSendMenu();
 	void verifyStackedDrafts();
 	void showPluginList();
 	void buildPluginList();
@@ -919,7 +920,7 @@ void PaintDraftChat(QPainter &p, const QRect &screen, const QRect &chat, int com
 		Message{ Tr(u"Lena", u"Лена"), DraftChatReplyText(), u"18:41"_q },
 		Message{ Tr(u"Anton", u"Антон"), Tr(u"I’ll be there on time and bring my book.", u"Я буду к началу и принесу свою книгу."), u"18:44"_q },
 	};
-	const auto side = Ovygram::FloatingComposerMargins(chat.width()).left();
+	const auto side = Ovygram::StackedDraftsSideInset(chat.width());
 	auto y = composerTop - px(16);
 	for (auto i = int(messages.size()); i > 0; --i) {
 		const auto &message = messages[i - 1];
@@ -975,7 +976,7 @@ void Preview::showStackedDrafts() {
 	_draftRows->add(_nextDraft++, { Tr(u"I’ll bring a spare copy.", u"Я принесу запасной экземпляр.") }, {}, anim::type::instant);
 	const auto row = Ui::CreateChild<Ui::RpWidget>(raw);
 	row->paintOn([=](QPainter &p) {
-		Ovygram::PaintFloatingComposer(p, row->rect(), st::historyComposeAreaBg->c);
+		p.fillRect(row->rect(), st::historyComposeAreaBg->c);
 		st::ovygramDraftPreviewAttach.paint(p, style::ConvertScale(12),
 			(row->height() - st::ovygramDraftPreviewAttach.height()) / 2, row->width());
 		st::menuIconEmoji.paint(p, row->width() - style::ConvertScale(74),
@@ -999,6 +1000,8 @@ void Preview::showStackedDrafts() {
 			_draftRows->add(_nextDraft++, _primaryDraft->getTextWithTags(), reply, anim::type::normal);
 			_primaryDraft->setTextWithTags({});
 		});
+		(*popup)->addAction(Tr(u"Send without sound", u"Отправить без звука"), [] {}, &st::menuIconMute);
+		(*popup)->addAction(Tr(u"Schedule message", u"Отложенная отправка"), [] {}, &st::menuIconSchedule);
 		(*popup)->popup(static_cast<QContextMenuEvent*>(event.get())->globalPos());
 		return base::EventFilterResult::Cancel;
 	});
@@ -1009,13 +1012,11 @@ void Preview::showStackedDrafts() {
 	};
 	const auto position = [=, this] {
 		const auto chat = chatRect();
-		const auto margins = Ovygram::FloatingComposerMargins(chat.width());
-		const auto width = std::max(1, chat.width() - margins.left() - margins.right());
+		const auto inset = Ovygram::StackedDraftsSideInset(chat.width());
 		const auto height = style::ConvertScale(50);
-		row->setGeometry(chat.left() + margins.left(), raw->height() - margins.bottom() - height,
-			width, height);
-		_draftRows->resizeToWidth(width);
-		_draftRows->move(chat.left() + margins.left(), row->y() - _draftRows->height());
+		row->setGeometry(chat.left(), raw->height() - height, chat.width(), height);
+		_draftRows->resizeToWidth(std::max(1, chat.width() - 2 * inset));
+		_draftRows->move(chat.left() + inset, row->y() - _draftRows->height());
 		raw->update();
 	};
 	raw->paintOn([=, this](QPainter &p) {
@@ -1029,17 +1030,29 @@ void Preview::showStackedDrafts() {
 		Ui::PostponeCall(raw, position);
 	}, raw->lifetime());
 	raw->show();
+	if (_scenario == u"stacked-drafts-menu"_q) {
+		Ui::PostponeCall(raw, [this] { _captureWindow = openDraftSendMenu(); });
+	}
+}
+
+Ui::PopupMenu *Preview::openDraftSendMenu() {
+	const auto pos = _primaryDraftSend->rect().center();
+	auto event = QContextMenuEvent(QContextMenuEvent::Mouse, pos, _primaryDraftSend->mapToGlobal(pos));
+	QApplication::sendEvent(_primaryDraftSend, &event);
+	return dynamic_cast<Ui::PopupMenu*>(QApplication::activePopupWidget());
 }
 
 void Preview::verifyStackedDrafts() {
 	const auto initial = _draftRows->height();
 	const auto id = _nextDraft;
 	const auto text = _primaryDraft->getTextWithTags();
-	const auto pos = _primaryDraftSend->rect().center();
-	auto event = QContextMenuEvent(QContextMenuEvent::Mouse, pos, _primaryDraftSend->mapToGlobal(pos));
-	QApplication::sendEvent(_primaryDraftSend, &event);
-	const auto popup = dynamic_cast<Ui::PopupMenu*>(QApplication::activePopupWidget());
-	Check(popup && popup->actions().front()->text() == Ovygram::Tr(u"Add draft", u"Добавить черновик"),
+	const auto primary = _primaryDraft->parentWidget();
+	Check(primary->width() > _draftRows->width()
+		&& primary->geometry().bottom() == primary->parentWidget()->rect().bottom(),
+		"The primary composer should extend to the chat edges.");
+	const auto popup = openDraftSendMenu();
+	Check(popup && !popup->actions().empty()
+		&& popup->actions().front()->text() == Ovygram::Tr(u"Add draft", u"Добавить черновик"),
 		"The send menu is missing Add draft.");
 	QTest::keyClick(popup, Qt::Key_Down);
 	QTest::keyClick(popup, Qt::Key_Return);
@@ -1596,6 +1609,8 @@ void Preview::runPreviewAction(int index) {
 void Preview::verify() {
 	if (_scenario == u"stacked-drafts"_q) {
 		verifyStackedDrafts();
+	} else if (_scenario == u"stacked-drafts-menu"_q) {
+		Check(_captureWindow, "The draft send menu should be open.");
 	} else if (_scenario == u"settings-autosave"_q) {
 		VerifySettingsAutosave();
 	} else if (_scenario == u"settings-reset"_q) {
@@ -1926,7 +1941,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, stacked-drafts, stacked-drafts-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -1950,7 +1965,7 @@ int main(int argc, char **argv) {
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
-			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"message-info"_q, u"message-info-protected"_q, u"stacked-drafts"_q,
+			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"message-info"_q, u"message-info-protected"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
 			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),

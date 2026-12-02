@@ -27,8 +27,7 @@ struct DraftReplyPreview {
 
 void AddStackedDraftMenuItem(not_null<Ui::PopupMenu*> menu, Fn<void()> add);
 
-[[nodiscard]] QMargins FloatingComposerMargins(int width);
-void PaintFloatingComposer(QPainter &p, const QRect &bounds, QColor background);
+[[nodiscard]] int StackedDraftsSideInset(int width);
 
 class StackedDraftsView final : public Ui::RpWidget {
 public:

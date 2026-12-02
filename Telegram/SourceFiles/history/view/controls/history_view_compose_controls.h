@@ -400,7 +400,7 @@ private:
 	[[nodiscard]] bool canStackDraft() const;
 	void stackDraft();
 	[[nodiscard]] int stackedDraftsHeight() const;
-	[[nodiscard]] QMargins composerMargins() const;
+	[[nodiscard]] bool canShowStackedDrafts() const;
 #endif // OVYGRAM_ENABLED
 	void updateWrappingVisibility();
 	void refreshSendGiftToggle();

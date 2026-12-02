@@ -11,6 +11,7 @@
 #include "ui/effects/animations.h"
 #include "ui/wrap/vertical_layout.h"
 #include "styles/style_basic.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
 #include "styles/style_widgets.h"
 
@@ -19,16 +20,20 @@
 namespace Ovygram {
 
 void AddStackedDraftMenuItem(not_null<Ui::PopupMenu*> menu, Fn<void()> add) {
-	menu->addAction(Tr(u"Add draft", u"Добавить черновик"), std::move(add));
+	menu->addAction(
+		Tr(u"Add draft", u"Добавить черновик"),
+		std::move(add),
+		&st::menuIconAddDraft);
 }
 
-QMargins FloatingComposerMargins(int width) {
-	const auto side = std::max(style::ConvertScale(14),
+int StackedDraftsSideInset(int width) {
+	return std::max(style::ConvertScale(14),
 		(width - style::ConvertScale(920)) / 2);
-	return QMargins(side, 0, side, style::ConvertScale(13));
 }
 
-void PaintFloatingComposer(QPainter &p, const QRect &bounds, QColor background) {
+namespace {
+
+void PaintDraftPanel(QPainter &p, const QRect &bounds) {
 	if (bounds.isEmpty()) {
 		return;
 	}
@@ -42,10 +47,12 @@ void PaintFloatingComposer(QPainter &p, const QRect &bounds, QColor background) 
 	auto stroke = st::windowSubTextFg->c;
 	stroke.setAlphaF(0.24);
 	p.setPen(QPen(stroke, strokeWidth));
-	p.setBrush(background);
+	p.setBrush(st::historyComposeAreaBg->c);
 	p.drawRoundedRect(border, radius, radius);
 	p.restore();
 }
+
+} // namespace
 
 class StackedDraftsView::Row final : public Ui::RpWidget {
 public:
@@ -87,7 +94,7 @@ public:
 		_send->setDisabled(text.text.trimmed().isEmpty());
 		setReply({});
 		paintOn([this](QPainter &p) {
-			PaintFloatingComposer(p, rect(), st::historyComposeAreaBg->c);
+			PaintDraftPanel(p, rect());
 			if (_hasReply) {
 				auto background = st::windowActiveTextFg->c;
 				background.setAlphaF(0.10);

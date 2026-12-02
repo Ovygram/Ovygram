@@ -5657,7 +5657,7 @@ void HistoryWidget::setupSendMenu(
 
 #ifdef OVYGRAM_ENABLED
 bool HistoryWidget::canStackDraft() const {
-	return _history && !composerMargins().isNull()
+	return canShowStackedDrafts()
 		&& _send->type() == Ui::SendButton::Type::Send
 		&& !editingMessage() && !readyToForward() && !_suggestOptions
 		&& !_isInlineBot && !shownRichMessage() && HasSendText(_field);
@@ -5688,12 +5688,10 @@ int HistoryWidget::stackedDraftsHeight() const {
 		: 0;
 }
 
-QMargins HistoryWidget::composerMargins() const {
-	return (_stackedDrafts && canWriteMessage() && !_field->isHidden()
+bool HistoryWidget::canShowStackedDrafts() const {
+	return _stackedDrafts && canWriteMessage() && !_field->isHidden()
 		&& !_fieldDisabled && !editingMessage() && !_voiceRecordBar->isActive()
-		&& !_kbShown && !_isInlineBot && !shownRichMessage())
-		? Ovygram::FloatingComposerMargins(width())
-		: QMargins();
+		&& !_kbShown && !_isInlineBot && !shownRichMessage();
 }
 #endif // OVYGRAM_ENABLED
 
@@ -6749,15 +6747,10 @@ void HistoryWidget::mouseMoveEvent(QMouseEvent *e) {
 
 void HistoryWidget::updateOverStates(QPoint pos) {
 	const auto isReadyToForward = readyToForward();
-#ifdef OVYGRAM_ENABLED
-	const auto margins = composerMargins();
-#else // OVYGRAM_ENABLED
-	const auto margins = QMargins();
-#endif // OVYGRAM_ENABLED
 	const auto detailsRect = QRect(
-		margins.left(),
+		0,
 		_field->y() - st::historySendPadding - st::historyReplyHeight,
-		width() - margins.left() - margins.right() - _fieldBarCancel->width(),
+		width() - _fieldBarCancel->width(),
 		st::historyReplyHeight);
 	const auto hasWebPage = !!_previewDrawPreview;
 	const auto inDetails = detailsRect.contains(pos)
@@ -7783,12 +7776,6 @@ void HistoryWidget::updateSendAsFileGeometry() {
 void HistoryWidget::moveFieldControls() {
 	auto keyboardHeight = 0;
 	auto bottom = height();
-#ifdef OVYGRAM_ENABLED
-	const auto margins = composerMargins();
-	bottom -= margins.bottom();
-#else // OVYGRAM_ENABLED
-	const auto margins = QMargins();
-#endif // OVYGRAM_ENABLED
 	auto maxKeyboardHeight = computeMaxFieldHeight() - fieldHeight();
 	_keyboard->resizeToWidth(width(), maxKeyboardHeight);
 	if (_kbShown) {
@@ -7802,7 +7789,7 @@ void HistoryWidget::moveFieldControls() {
 // (_botStart|_unblock|_joinChannel|_muteUnmute|_reportMessages)
 
 	auto buttonsBottom = bottom - _attachToggle->height();
-	auto left = st::historySendRight + margins.left();
+	auto left = st::historySendRight;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsBottom + skip);
@@ -7829,7 +7816,7 @@ void HistoryWidget::moveFieldControls() {
 			left,
 			bottom - fieldHeight() - st::historySendPadding);
 	}
-	auto right = st::historySendRight + margins.right();
+	auto right = st::historySendRight;
 	_send->moveToRight(right, buttonsBottom); right += _send->width();
 	_voiceRecordBar->moveToLeft(0, bottom - _voiceRecordBar->height());
 	_tabbedSelectorToggle->moveToRight(right, buttonsBottom);
@@ -7865,7 +7852,7 @@ void HistoryWidget::moveFieldControls() {
 	updateDiscardRichDraftGeometry();
 
 	_fieldBarCancel->moveToRight(
-		margins.right(),
+		0,
 		_field->y() - st::historySendPadding - _fieldBarCancel->height());
 	if (_inlineResults) {
 		_inlineResults->moveBottom(_field->y() - st::historySendPadding);
@@ -7933,8 +7920,6 @@ void HistoryWidget::updateFieldSize() {
 		_fieldDisabled->resize(width(), st::historySendSize.height());
 	}
 #ifdef OVYGRAM_ENABLED
-	const auto margins = composerMargins();
-	fieldWidth -= margins.left() + margins.right();
 	const auto pluginPeer = (_fieldDisabled || _field->isHidden() || _voiceRecordBar->isActive())
 		? nullptr : _peer;
 	_pluginComposeWidth = Ovygram::PanelButtons::Prepare(this, pluginPeer,
@@ -8522,15 +8507,14 @@ void HistoryWidget::updateControlsGeometry() {
 	if (_stackedDrafts) {
 		_stackedDrafts->setThread(_history);
 		const auto drafts = _stackedDrafts->view();
-		const auto margins = composerMargins();
-		const auto draftMargins = Ovygram::FloatingComposerMargins(width);
+		const auto inset = Ovygram::StackedDraftsSideInset(width);
 		drafts->setHeightLimit(height() / 3);
-		drafts->resizeToWidth(std::max(0, width - draftMargins.left() - draftMargins.right()));
+		drafts->resizeToWidth(std::max(0, width - 2 * inset));
 		const auto barHeight = (editingMessage() || replyTo() || readyToForward()
 			|| _previewDrawPreview || _suggestOptions) ? st::historyReplyHeight : 0;
-		drafts->moveToLeft(draftMargins.left(), _field->y() - st::historySendPadding
+		drafts->moveToLeft(inset, _field->y() - st::historySendPadding
 			- barHeight - drafts->height());
-		drafts->setVisible(!margins.isNull());
+		drafts->setVisible(canShowStackedDrafts());
 	}
 #endif // OVYGRAM_ENABLED
 
@@ -8897,8 +8881,7 @@ void HistoryWidget::updateHistoryGeometry(
 			newScrollHeight -= _kbScroll->height();
 		}
 #ifdef OVYGRAM_ENABLED
-		const auto margins = composerMargins();
-		newScrollHeight -= margins.bottom() + stackedDraftsHeight();
+		newScrollHeight -= stackedDraftsHeight();
 #endif // OVYGRAM_ENABLED
 	}
 	if (newScrollHeight <= 0) {
@@ -11680,23 +11663,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	}
 	p.setInactive(
 		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-#ifdef OVYGRAM_ENABLED
-	const auto margins = composerMargins();
-#else // OVYGRAM_ENABLED
-	const auto margins = QMargins();
-#endif // OVYGRAM_ENABLED
-	const auto panelWidth = width() - margins.left() - margins.right();
-	p.save();
-	const auto restorePainter = gsl::finally([&] { p.restore(); });
-	if (margins.isNull()) {
-		p.fillRect(myrtlrect(0, backy, panelWidth, backh), st::historyReplyBg);
-	} else {
-#ifdef OVYGRAM_ENABLED
-		Ovygram::PaintFloatingComposer(p,
-			QRect(margins.left(), backy, panelWidth, backh), st::historyReplyBg->c);
-		p.translate(margins.left(), 0);
-#endif // OVYGRAM_ENABLED
-	}
+	p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
 
 	const auto media = (!_previewDrawPreview && drawMsgText)
 		? drawMsgText->media()
@@ -11736,7 +11703,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 		st::historyLinkIcon.paint(
 			p,
 			st::historyReplyIconPosition + QPoint(0, backy),
-			panelWidth);
+			width());
 		const auto textTop = backy + st::msgReplyPadding.top();
 		auto previewLeft = st::historyReplySkip;
 
@@ -11749,7 +11716,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 			previewLeft += st::historyReplyPreview + st::msgReplyBarSkip;
 		}
 		p.setPen(st::historyReplyNameFg);
-		const auto elidedWidth = panelWidth
+		const auto elidedWidth = width()
 			- previewLeft
 			- _fieldBarCancel->width()
 			- st::msgReplyPadding.right();
@@ -11771,7 +11738,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 		const auto pausedSpoiler = paused || On(PowerSaving::kChatSpoiler);
 		auto replyLeft = st::historyReplySkip;
 		if (_suggestOptions) {
-			_suggestOptions->paintIcon(p, 0, backy, panelWidth);
+			_suggestOptions->paintIcon(p, 0, backy, width());
 		} else {
 			const auto quoted = _replyTo
 				&& !HistoryView::Reply::ComposePreviewQuote(_replyTo).empty();
@@ -11782,7 +11749,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 				: st::historyReplyIcon).paint(
 					p,
 					st::historyReplyIconPosition + QPoint(0, backy),
-					panelWidth);
+					width());
 		}
 		if (drawMsgText) {
 			if (hasPreview) {
@@ -11824,7 +11791,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 				replyLeft += st::historyReplyPreview + st::msgReplyBarSkip;
 			}
 			if (_suggestOptions) {
-				_suggestOptions->paintLines(p, replyLeft, backy, panelWidth);
+				_suggestOptions->paintLines(p, replyLeft, backy, width());
 			} else {
 				p.setPen(st::historyReplyNameFg);
 				if (_editMsgId) {
@@ -11834,7 +11801,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 						p,
 						replyLeft,
 						backy + st::msgReplyPadding.top(),
-						panelWidth
+						width()
 							- replyLeft
 							- _fieldBarCancel->width()
 							- st::msgReplyPadding.right());
@@ -11846,7 +11813,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 						st::msgReplyPadding.top()
 							+ st::msgServiceNameFont->height
 							+ backy),
-					.availableWidth = panelWidth
+					.availableWidth = width()
 						- replyLeft
 						- _fieldBarCancel->width()
 						- st::msgReplyPadding.right(),
@@ -11868,7 +11835,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 					+ st::msgDateFont->ascent,
 				st::msgDateFont->elided(
 					tr::lng_profile_loading(tr::now),
-					panelWidth
+					width()
 						- replyLeft
 						- _fieldBarCancel->width()
 						- st::msgReplyPadding.right()));
@@ -11876,15 +11843,15 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	} else if (hasForward) {
 		st::historyForwardIcon.paint(
 			p,
-			st::historyReplyIconPosition + QPoint(0, backy), panelWidth);
+			st::historyReplyIconPosition + QPoint(0, backy), width());
 		const auto x = st::historyReplySkip;
-		const auto available = panelWidth
+		const auto available = width()
 			- x
 			- _fieldBarCancel->width()
 			- st::msgReplyPadding.right();
-		_forwardPanel->paint(p, x, backy, available, panelWidth);
+		_forwardPanel->paint(p, x, backy, available, width());
 	} else if (_suggestOptions) {
-		_suggestOptions->paintBar(p, 0, backy, panelWidth);
+		_suggestOptions->paintBar(p, 0, backy, width());
 	}
 }
 
