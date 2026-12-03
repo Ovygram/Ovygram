@@ -21,6 +21,7 @@
 #include "ui/integration.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/layer_widget.h"
+#include "info/profile/info_profile_text.h"
 #include "ui/main_queue_processor.h"
 #include "ui/style/style_core_palette.h"
 #include "ui/vertical_list.h"
@@ -33,6 +34,8 @@
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/separate_panel.h"
 #include "ui/wrap/slide_wrap.h"
+#include "styles/style_boxes.h"
+#include "styles/style_info_profile_actions.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
@@ -300,7 +303,8 @@ public:
 		const auto width = std::min(_desiredWidth, parentWidget()->width() - 2 * gap);
 		const auto head = st::boxTitleHeight;
 		const auto footer = style::ConvertScale(6);
-		_content->resizeToWidth(width);
+		const auto margins = _content->getMargins();
+		_content->resizeToWidth(width - margins.left() - margins.right());
 		const auto height = std::min(head + _content->height() + footer, parentWidget()->height() - 2 * gap);
 		resize(width, height);
 		move((parentWidget()->width() - width) / 2, gap);
@@ -806,7 +810,7 @@ private:
 	QString _installChoice;
 	QString _removalChoice;
 	QString _pluginMainMenuAction;
-	rpl::variable<QDate> _registration = QDate(2024, 11, 1);
+	rpl::variable<QDate> _registration = QDate();
 	QPointer<Ovygram::StackedDraftsView> _draftRows;
 	QPointer<Ui::InputField> _primaryDraft;
 	QPointer<Ui::IconButton> _primaryDraftSend;
@@ -1110,6 +1114,8 @@ void Preview::verifyStackedDrafts() {
 	_primaryDraft->setTextWithTags({});
 }
 
+constexpr auto kPreviewProfileId = 8'762'000'000ULL;
+
 void Preview::showProfileInfo() {
 	using Kind = Ovygram::ProfilePeerKind;
 	const auto user = _scenario == u"profile-info-user"_q;
@@ -1122,11 +1128,25 @@ void Preview::showProfileInfo() {
 	auto layer = object_ptr<SettingsLayer>(
 		&_layers, title, st::boxWideWidth, false);
 	const auto layout = layer->content();
-	layout->add(Ovygram::MakeProfileInfo(
-		layout,
-		user ? Kind::User : group ? Kind::Group : Kind::Channel,
-		u"7201594321"_q,
-		user ? _registration.value() : rpl::producer<QDate>()));
+	if (user) {
+		auto phone = Info::Profile::CreateTextWithLabel(
+			layout,
+			rpl::single(TextWithEntities{ Ovygram::Tr(u"Phone", u"Телефон") }),
+			rpl::single(TextWithEntities{ u"+1 202-555-0148"_q }),
+			st::infoLabel,
+			st::infoLabeledOneLine,
+			st::infoProfileLabeledPadding);
+		layout->add(std::move(phone.wrap));
+	}
+	for (auto &row : Ovygram::MakeProfileInfo(
+			layout,
+			user ? Kind::User : group ? Kind::Group : Kind::Channel,
+			QString::number(kPreviewProfileId),
+			user
+				? Ovygram::ProfileRegistrationValue(kPreviewProfileId, _registration.value())
+				: rpl::producer<QString>())) {
+		layout->add(std::move(row));
+	}
 	_layers.showSpecialLayer(std::move(layer), anim::type::instant);
 }
 
@@ -1696,7 +1716,8 @@ void Preview::verify() {
 			: _scenario == u"profile-info-group"_q
 			? Ovygram::Tr(u"Group ID", u"ID группы")
 			: Ovygram::Tr(u"Channel ID", u"ID канала");
-		const auto id = ByName(this, u"7201594321"_q);
+		const auto idText = QString::number(kPreviewProfileId);
+		const auto id = ByName(this, idText);
 		Check(ByName(this, caption) && id, "Profile ID is missing.");
 		const auto position = id->rect().center();
 		auto event = QContextMenuEvent(QContextMenuEvent::Mouse, position, id->mapToGlobal(position));
@@ -1708,17 +1729,30 @@ void Preview::verify() {
 		QTest::keyClick(popup, Qt::Key_Down);
 		QTest::keyClick(popup, Qt::Key_Return);
 		QApplication::processEvents();
-		Check(QGuiApplication::clipboard()->text() == u"7201594321"_q, "Profile ID was not copied.");
+		Check(QGuiApplication::clipboard()->text() == idText, "Profile ID was not copied.");
 		const auto registration = Ovygram::Tr(
 			u"Approximate registration date",
 			u"Примерная дата регистрации");
 		Check(bool(ByName(this, registration)) == user, "Registration row is shown for the wrong peer type.");
 		if (user) {
-			const auto month = Ovygram::Tr(u"November 2024", u"ноябрь 2024");
-			Check(ByName(this, month), "Registration month is missing.");
-			_registration = QDate();
-			Check(ByName(this, Ovygram::Tr(u"Unavailable", u"Нет данных")), "Missing registration month state is absent.");
+			const auto expected = Ovygram::Tr(u"April 2026", u"апрель 2026");
+			const auto estimate = ByName(this, expected);
+			const auto phone = ByName(this, u"+1 202-555-0148"_q);
+			Check(estimate && phone, "The registration estimate is missing.");
+			const auto left = [this](QWidget *label) { return label->mapTo(this, QPoint()).x(); };
+			Check(left(phone) == left(id) && left(phone) == left(estimate),
+				"Profile ID and registration date are not aligned with the phone row.");
 			_registration = QDate(2024, 11, 1);
+			Check(ByName(this, Ovygram::Tr(u"November 2024", u"ноябрь 2024")),
+				"The Telegram registration month did not take priority.");
+			_registration = QDate();
+			Check(ByName(this, expected), "The registration estimate did not return.");
+			auto later = QString();
+			auto lifetime = rpl::lifetime();
+			Ovygram::ProfileRegistrationValue(9'200'000'000ULL, rpl::single(QDate()))
+				| rpl::on_next([&](QString value) { later = std::move(value); }, lifetime);
+			Check(later == Ovygram::Tr(u"October 2026 or later", u"октябрь 2026 или позже"),
+				"A user ID above the table should show the latest reference month as a bound.");
 		}
 	} else if (_scenario.startsWith(u"message-info"_q)) {
 		if (_captureWindow == _messageMenu.get()) {

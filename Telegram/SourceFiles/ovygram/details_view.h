@@ -21,11 +21,15 @@ namespace Ovygram {
 
 enum class ProfilePeerKind { User, Group, Channel };
 
-[[nodiscard]] object_ptr<Ui::SlideWrap<Ui::VerticalLayout>> MakeProfileInfo(
+[[nodiscard]] rpl::producer<QString> ProfileRegistrationValue(
+	quint64 userId,
+	rpl::producer<QDate> telegramMonth);
+
+[[nodiscard]] std::vector<object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>> MakeProfileInfo(
 	QWidget *parent,
 	ProfilePeerKind kind,
 	QString id,
-	rpl::producer<QDate> registration = nullptr);
+	rpl::producer<QString> registration = nullptr);
 
 struct MessageInfo {
 	std::vector<std::pair<QString, QString>> rows;

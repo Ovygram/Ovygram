@@ -1,12 +1,17 @@
 #include "ovygram/details_view.h"
 
+#include "info/profile/info_profile_text.h"
 #include "ovygram/i18n_rpl.h"
 #include "ovygram/plugin_popup_menu.h"
+#include "ovygram/profile_registration_anchors.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/text_variant.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/table_layout.h"
+#include "styles/style_boxes.h"
+#include "styles/style_info_profile_actions.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
@@ -15,6 +20,8 @@
 #include <QtCore/QStringList>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+
+#include <algorithm>
 
 namespace Ovygram {
 namespace {
@@ -31,65 +38,99 @@ namespace {
 	Unexpected("Profile peer kind.");
 }
 
-Ui::FlatLabel *AddProfileRow(
-		not_null<Ui::VerticalLayout*> layout,
+Info::Profile::TextWithLabel MakeProfileRow(
+		QWidget *parent,
 		rpl::producer<QString> value,
 		rpl::producer<QString> caption) {
-	auto content = object_ptr<Ui::VerticalLayout>(layout);
-	const auto row = content.data();
-	const auto label = row->add(object_ptr<Ui::FlatLabel>(
-		row,
-		std::move(value),
-		st::defaultFlatLabel));
-	label->setSelectable(true);
-	row->add(object_ptr<Ui::FlatLabel>(
-		row,
-		std::move(caption),
-		st::defaultSubTextLabel));
-	layout->add(std::move(content), st::ovygramProfileInfoPadding);
-	return label;
+	return Info::Profile::CreateTextWithLabel(
+		parent,
+		v::text::take_marked(std::move(caption)),
+		v::text::take_marked(std::move(value)),
+		st::infoLabel,
+		st::infoLabeledOneLine,
+		st::infoProfileLabeledPadding);
+}
+
+struct RegistrationEstimate {
+	enum class Bound { None, Earlier, Later };
+	qint64 timestamp = 0;
+	Bound bound = Bound::None;
+};
+
+RegistrationEstimate EstimateRegistration(quint64 userId) {
+	if (!userId) {
+		return {};
+	}
+	using Registration::kAnchors;
+	using Bound = RegistrationEstimate::Bound;
+	const auto right = std::ranges::lower_bound(kAnchors, userId, {}, &Registration::Anchor::id);
+	if (right == std::end(kAnchors)) {
+		return { (right - 1)->timestamp, Bound::Later };
+	} else if (right->id == userId) {
+		return { right->timestamp };
+	} else if (right == std::begin(kAnchors)) {
+		return { right->timestamp, Bound::Earlier };
+	}
+	const auto &left = *(right - 1);
+	const auto fraction = (userId - left.id) / double(right->id - left.id);
+	return { qint64(left.timestamp + (right->timestamp - left.timestamp) * fraction) };
 }
 
 } // namespace
 
-object_ptr<Ui::SlideWrap<Ui::VerticalLayout>> MakeProfileInfo(
+rpl::producer<QString> ProfileRegistrationValue(
+		quint64 userId,
+		rpl::producer<QDate> telegramMonth) {
+	const auto estimate = EstimateRegistration(userId);
+	return rpl::combine(
+		std::move(telegramMonth),
+		I18n::LanguageValue()
+	) | rpl::map([=](QDate date, const QString &) {
+		using Bound = RegistrationEstimate::Bound;
+		auto bound = Bound::None;
+		if (!date.isValid()) {
+			if (!estimate.timestamp) {
+				return Tr(u"Unavailable", u"Нет данных");
+			}
+			date = QDate(1970, 1, 1).addDays(estimate.timestamp / 86'400);
+			bound = estimate.bound;
+		}
+		const auto locale = QLocale(I18n::IsRussian() ? QLocale::Russian : QLocale::English);
+		const auto month = locale.standaloneMonthName(date.month()) + u' ' + QString::number(date.year());
+		if (bound == Bound::Earlier) {
+			return Tr(u"%1 or earlier", u"%1 или раньше").arg(month);
+		} else if (bound == Bound::Later) {
+			return Tr(u"%1 or later", u"%1 или позже").arg(month);
+		}
+		return month;
+	}) | rpl::distinct_until_changed();
+}
+
+std::vector<object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>> MakeProfileInfo(
 		QWidget *parent,
 		ProfilePeerKind kind,
 		QString id,
-		rpl::producer<QDate> registration) {
-	auto result = object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-		parent,
-		object_ptr<Ui::VerticalLayout>(parent));
-	const auto layout = result->entity();
+		rpl::producer<QString> registration) {
+	auto result = std::vector<object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>>();
 	if (!id.isEmpty()) {
-		const auto label = AddProfileRow(
-			layout,
+		auto row = MakeProfileRow(
+			parent,
 			rpl::single(std::move(id)),
 			ProfileIdLabel(kind));
-		TrValue(u"Copy ID"_q, u"Скопировать ID"_q) | rpl::on_next([=](
+		TrValue(u"Copy ID"_q, u"Скопировать ID"_q) | rpl::on_next([label = row.text](
 				const QString &text) {
 			label->setContextCopyText(text);
-		}, label->lifetime());
+		}, row.text->lifetime());
+		result.push_back(std::move(row.wrap));
 	}
 	if (registration) {
-		AddProfileRow(
-			layout,
-			rpl::combine(
-				std::move(registration),
-				I18n::LanguageValue()
-			) | rpl::map([](const QDate &date, const QString &) {
-				if (!date.isValid()) {
-					return Tr(u"Unavailable", u"Нет данных");
-				}
-				const auto locale = QLocale(I18n::IsRussian()
-					? QLocale::Russian
-					: QLocale::English);
-				return locale.standaloneMonthName(date.month())
-					+ u' ' + QString::number(date.year());
-			}),
+		auto row = MakeProfileRow(
+			parent,
+			std::move(registration),
 			TrValue(
 				u"Approximate registration date"_q,
 				u"Примерная дата регистрации"_q));
+		result.push_back(std::move(row.wrap));
 	}
 	return result;
 }

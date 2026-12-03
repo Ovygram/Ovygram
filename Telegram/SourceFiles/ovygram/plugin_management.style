@@ -32,7 +32,6 @@ settingsPluginCardRadius: 10px;
 settingsPluginsLayerWidth: 660px;
 settingsPluginDetailsWidth: 560px;
 settingsPluginTextMargin: margins(16px, 0px, 16px, 8px);
-ovygramProfileInfoPadding: margins(28px, 9px, 25px, 7px);
 ovygramDraftPreviewAttach: icon {{ "chat/input_attach", historyComposeIconFg }};
 ovygramDraftPreviewSend: IconButton(defaultIconButton) {
 	width: 40px;

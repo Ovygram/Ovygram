@@ -1918,27 +1918,28 @@ BlockPart DetailsFiller::makeInfo() {
 			: peer->isBroadcast()
 			? Ovygram::ProfilePeerKind::Channel
 			: Ovygram::ProfilePeerKind::Group;
-		auto registration = rpl::producer<QDate>();
+		const auto bareId = peer->id.value & PeerId::kChatTypeMask;
+		auto registration = rpl::producer<QString>();
 		if (user) {
 			if (!user->barSettings()) {
 				user->session().api().requestPeerSettings(user);
 			}
-			registration = user->session().changes().peerFlagsValue(
+			auto telegramMonth = user->session().changes().peerFlagsValue(
 				user,
 				Data::PeerUpdate::Flag::BarSettings
 			) | rpl::map([=] {
 				return QDate(user->registrationYear(), user->registrationMonth(), 1);
 			}) | rpl::distinct_until_changed();
+			registration = Ovygram::ProfileRegistrationValue(
+				(user->isBot() || user->isServiceUser()) ? 0 : bareId,
+				std::move(telegramMonth));
 		}
 		const auto id = ShowPeerIdBelowAbout.value()
 			? QString()
-			: QString::number(peer->id.value & PeerId::kChatTypeMask);
-		if (!id.isEmpty() || registration) {
-			tracker.track(result->add(Ovygram::MakeProfileInfo(
-				result,
-				kind,
-				id,
-				std::move(registration))));
+			: QString::number(bareId);
+		for (auto &row : Ovygram::MakeProfileInfo(
+				result, kind, id, std::move(registration))) {
+			tracker.track(result->add(std::move(row)));
 		}
 	}
 #endif // OVYGRAM_ENABLED

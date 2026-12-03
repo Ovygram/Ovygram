@@ -55,6 +55,7 @@ set(src_loc "${submodules_loc}/SourceFiles")
 add_executable(ovygram-ui-preview
     main.cpp
     plugin_list.cpp
+    ${src_loc}/info/profile/info_profile_text.cpp
     ${src_loc}/ui/vertical_list.cpp
     ${src_loc}/ui/widgets/continuous_sliders.cpp
     ${src_loc}/ovygram/auto_update_verify.cpp
@@ -82,7 +83,21 @@ target_include_directories(ovygram-ui-preview PRIVATE ${src_loc})
 target_precompile_headers(ovygram-ui-preview PRIVATE ${src_loc}/ui/ui_pch.h)
 
 include(${submodules_loc}/lib_ui/cmake/generate_styles.cmake)
-generate_styles(ovygram-ui-preview ${src_loc} "ovygram/plugin_management.style;ui/menu_icons.style"
+set(preview_styles
+    ovygram/plugin_management.style
+    ui/menu_icons.style
+    boxes/boxes.style
+    chat_helpers/chat_helpers.style
+    dialogs/dialogs.style
+    info/info.style
+    info/profile/info_profile_actions.style
+    intro/intro.style
+    ui/chat/chat.style
+    ui/controls/userpic_button.style
+    ui/effects/premium.style
+    ui/effects/premium_limits.style
+)
+generate_styles(ovygram-ui-preview ${src_loc} "${preview_styles}"
     "${submodules_loc}/lib_ui/ui/colors.palette;${submodules_loc}/lib_ui/ui/basic.style;${submodules_loc}/lib_ui/ui/widgets/widgets.style;${submodules_loc}/lib_ui/ui/layers/layers.style")
 
 foreach(index RANGE 1 8)
