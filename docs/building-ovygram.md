@@ -103,7 +103,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/inst
 cmake --build build && cmake --install build
 cd ..
 
-curl -fsSLO https://raw.githubusercontent.com/desktop-app/patches/8a28b8433af70771c3d101c776ad837a94bd47ec/wallet-engine.patch
+curl -fsSLO https://raw.githubusercontent.com/desktop-app/patches/cb0462cbe5e54f7db94d91a5986ecd32ce65943b/wallet-engine.patch
 git clone https://github.com/i582/wallet-engine.git
 cd wallet-engine
 git checkout e59e0d89d7ee90c388bf36e3334c5b276f396697
@@ -113,6 +113,11 @@ install -Dm644 target/release/libwallet_engine.a -t install/lib/
 install -Dm644 bindings/cpp-experimental/* -t install/include/wallet_engine/
 cd ../..
 ```
+
+Telegram Desktop 7.5.0 also needs the `tinyasr` and `tinylid` libraries
+and their C headers when configuring a packaged build. Use the revisions in
+`Telegram/build/prepare/prepare.py`; the packaged CMake target expects
+`tinyasr.h` and `tinylid.h` under the dependency include prefix.
 
 ### Bundled Python
 
@@ -195,10 +200,11 @@ dependency group. A Debug cache does not replace finished Release dependencies.
 Preparing all dependencies from scratch and compiling the client can together
 exceed 345 minutes, even if the compiler reports no errors.
 
-For the v7.4.6 update, the Windows Release workflow can seed the foundation and
-extras groups from the v7.4.3 snapshots on a matching toolchain and workspace.
-The pinned recipe rebuilds stale stages, and Qt 6.12 is prepared separately
-from the previous Qt 6.11 snapshot.
+The v7.5.0 Windows Release workflow can seed all three dependency groups from
+the v7.4.6 snapshots on a matching toolchain and workspace. The pinned recipe
+checks the stage keys and prepares updated Qt 6.12, Opus, FFmpeg, OpenAL,
+WebRTC and Rust speech dependencies. The Qt version stays the same, but
+its upstream patches changed and invalidate the previous Qt stage.
 
 If an attempt reached client compilation and stopped with
 `Build time allowance exhausted`, check that the `foundation`, `qt` and `extras`
@@ -214,7 +220,6 @@ attempt may manage to save the dependencies but not to build the client. Old
 caches may not fit after a toolchain or recipe change.
 
 The `plugins` mode builds Ovygram, and `build` builds the unchanged pinned
-Telegram baseline. The future package names are `ovygram-0.1.0-7.4.6-win64-release.zip`
-and `upstream-baseline-7.4.6-win64-debug.zip` respectively. There is no real new
-ZIP at the moment; the history of earlier personal builds is not carried over to
-this repository.
+Telegram baseline. Their archive names for this version are
+`ovygram-0.1.2-7.5.0-win64-release.zip` and
+`upstream-baseline-7.5.0-win64-debug.zip` respectively.

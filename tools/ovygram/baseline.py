@@ -23,8 +23,8 @@ def read_version_constant(name, repo_root=None):
     return match.group(1)
 
 
-UPSTREAM = '4f0d56441f3ff57e8597b5c89b369a11f84007d3'
-CLIENT_VERSION = '7.4.6'
+UPSTREAM = 'd9e3a015e30b62e3af643e71d5198bc1c883a09a'
+CLIENT_VERSION = '7.5.0'
 OVYGRAM_VERSION = read_version_constant('OvygramVersionStr')
 GIB = 1024 ** 3
 # The engines set update=none for their JavaScript conformance suites.
@@ -239,15 +239,16 @@ def release_cache_identity(debug_identity):
 
 
 def release_seed_identity(build_root, toolchain):
-    # The v7.4.3 snapshots store absolute paths. The toolchain and workspace
-    # must match; prepare.py then decides which individual stages are stale.
-    if (CLIENT_VERSION == '7.4.6'
+    # The v7.4.6 snapshots store absolute paths. On the same toolchain and
+    # workspace, prepare.py rebuilds the stages whose recipe or inputs changed.
+    if (CLIENT_VERSION == '7.5.0'
             and str(build_root).lower() == r'd:\a\ovygram\ovygram\tbuild'
             and toolchain['image'] == 'win25-vs2026'
             and toolchain['msvc'] == '14.44.35207'
             and toolchain['sdk'].rstrip('\\') == '10.0.26100.0'
+            and toolchain.get('cmake_version') == 'cmake version 4.5.0'
             and toolchain['python_version'] == 'Python 3.12.10'):
-        return 'pd-win64-qt6-release-v1-22ce995016d83367dbd199d041688c7a4b2dce8704e9bd47255e8a916c6c818e'
+        return 'pd-win64-qt6-release-v1-05e53c075bd633159dccba1dbca63d0aaf61e2eecc6bec2f9fa059a637aa20ae'
     return ''
 
 
@@ -324,8 +325,7 @@ def main():
             if not args.group:
                 parser.error('--group required')
             restored_key = os.getenv('RESTORED_CACHE_KEY', '')
-            seeded = bool(release_seed and args.group in ('foundation', 'extras')
-                          and restored_key == f'{release_seed}-{args.group}')
+            seeded = bool(release_seed and restored_key == f'{release_seed}-{args.group}')
             if restored_key == f'{debug_identity}-{args.group}':
                 if args.require_cache and state['configuration'] == 'Release':
                     raise RuntimeError(
@@ -341,12 +341,12 @@ def main():
                 raise RuntimeError('Unexpected dependency cache key.')
             restored = dependency_cache.restore(root, args.group, identity,
                                                 preserve_local=seeded and args.group == 'extras')
-            if args.require_cache and not restored and not (release_seed and args.group == 'qt'):
+            if args.require_cache and not restored:
                 raise RuntimeError(
                     f'No compatible dependency cache for {args.group}. '
                     'Stopping before dependency preparation to preserve the build time allowance. '
                     'Prepare dependencies separately, then retry on the same branch.')
-            print('Snapshot restored:', restored, '(v7.4.3 seed)' if seeded else '')
+            print('Snapshot restored:', restored, '(v7.4.6 seed)' if seeded else '')
             return
         elif args.action == 'cache-key':
             value = (f'key={identity}\ndebug-key={debug_identity}\n'

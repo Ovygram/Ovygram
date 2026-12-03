@@ -22,7 +22,6 @@
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
 #include <QtCore/QTimer>
-#include <QtGui/QAction>
 
 #include <map>
 #include <set>
@@ -60,7 +59,7 @@ struct Item {
 struct PendingInfo {
 	QString rule;
 	QPointer<Ui::PopupMenu> menu;
-	QPointer<QAction> row;
+	QPointer<Ui::Menu::ItemBase> row;
 };
 
 struct State {
@@ -273,7 +272,8 @@ static void FillPopup(
 				});
 			}
 			if (entry.dynamic) {
-				row.ready = [=, ruleId = id](QAction *action) {
+				row.ready = [=, ruleId = id](not_null<Ui::Menu::ItemBase*> item) {
+					const auto action = item.get();
 					QTimer::singleShot(0, action, [=] {
 						auto &state = Get();
 						const auto strong = session.get();

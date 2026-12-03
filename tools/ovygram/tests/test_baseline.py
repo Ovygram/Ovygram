@@ -318,23 +318,29 @@ class BaselineTests(unittest.TestCase):
                 restore.assert_called_once_with(
                     self.root.resolve(), 'foundation', identity, preserve_local=False)
 
-    def test_v743_seed_requires_the_original_runner_workspace_and_toolchain(self):
+    def test_release_seed_requires_the_original_runner_workspace_and_toolchain(self):
         toolchain = dict(image='win25-vs2026', msvc='14.44.35207',
-                         sdk='10.0.26100.0\\', python_version='Python 3.12.10')
+                         sdk='10.0.26100.0\\', python_version='Python 3.12.10',
+                         cmake_version='cmake version 4.5.0')
         workspace = r'D:\a\Ovygram\Ovygram\TBuild'
         self.assertTrue(baseline.release_seed_identity(workspace, toolchain))
         self.assertFalse(baseline.release_seed_identity(r'D:\other\TBuild', toolchain))
         self.assertFalse(baseline.release_seed_identity(
             workspace, {**toolchain, 'msvc': '14.45'}))
+        self.assertFalse(baseline.release_seed_identity(
+            workspace, {**toolchain, 'cmake_version': 'cmake version 4.5.1'}))
 
-    def test_v743_seed_reuses_extras_and_allows_qt_preparation(self):
+    def test_release_seed_reuses_qt_and_preserves_foundation_when_restoring_extras(self):
         self.dependency_cache_fixture()
         with patch.object(baseline, 'release_seed_identity', return_value='release-seed'):
             with patch.object(dependency_cache, 'restore', return_value=True) as restore:
                 self.restore_dependencies('release-seed-extras', group='extras')
             restore.assert_called_once_with(
                 self.root.resolve(), 'extras', 'release-seed', preserve_local=True)
-            self.restore_dependencies(group='qt')
+            with patch.object(dependency_cache, 'restore', return_value=True) as restore:
+                self.restore_dependencies('release-seed-qt', group='qt')
+            restore.assert_called_once_with(
+                self.root.resolve(), 'qt', 'release-seed', preserve_local=False)
             with self.assertRaisesRegex(RuntimeError, 'No compatible dependency cache'):
                 self.restore_dependencies()
 

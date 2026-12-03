@@ -13,10 +13,10 @@ index 701a21b..c22f2b9 100644
  		<method name='Reload'/>
  		<method name='Resolve'>
 diff --git a/webview/platform/linux/webview_linux_webkitgtk.cpp b/webview/platform/linux/webview_linux_webkitgtk.cpp
-index 6c6ec22..9c3ceef 100644
+index 11dd37b..7e6905d 100644
 --- a/webview/platform/linux/webview_linux_webkitgtk.cpp
 +++ b/webview/platform/linux/webview_linux_webkitgtk.cpp
-@@ -645,6 +645,7 @@ private:
+@@ -647,6 +647,7 @@ private:
  	std::string _dataRequestRedirectHost;
  	std::string _restrictedOrigin;
  	std::string _restrictedContentSecurityPolicy;
@@ -24,7 +24,7 @@ index 6c6ec22..9c3ceef 100644
  	std::uint16_t _dataPort = 0;
  	std::string _dataPassword;
  	std::string _shellMessageToken;
-@@ -752,6 +753,7 @@ bool Instance::create(Config config) {
+@@ -751,6 +752,7 @@ bool Instance::create(Config config) {
  #endif // !DESKTOP_APP_WEBVIEW_WAYLAND_COMPOSITOR
  	}
  
@@ -84,7 +84,7 @@ index 6c6ec22..9c3ceef 100644
  		if (restricted || config.allowThirdPartyCookies) {
  			const auto manager = webkit_website_data_manager_get_cookie_manager(
  				data);
-@@ -1295,6 +1321,7 @@ bool Instance::create(Config config) {
+@@ -1297,6 +1323,7 @@ bool Instance::create(Config config) {
  	const GdkRGBA rgba{ 0.f, 0.f, 0.f, 0.f, };
  	webkit_web_view_set_background_color(_webview, &rgba);
  	const auto settings = webkit_web_view_get_settings(_webview);
@@ -92,7 +92,7 @@ index 6c6ec22..9c3ceef 100644
  	if (_debug) {
  		webkit_settings_set_enable_developer_extras(settings, true);
  	}
-@@ -1851,6 +1878,18 @@ bool Instance::scriptDialog(WebKitScriptDialog *dialog) {
+@@ -1875,6 +1902,18 @@ bool Instance::scriptDialog(WebKitScriptDialog *dialog) {
  }
  
  bool Instance::authenticate(WebKitAuthenticationRequest *request) {
@@ -111,7 +111,7 @@ index 6c6ec22..9c3ceef 100644
  	if (!_restrictedOrigin.empty()) {
  		webkit_authentication_request_cancel(request);
  		return true;
-@@ -3003,7 +3042,10 @@ void Instance::registerHelperMethodHandlers() {
+@@ -3019,7 +3058,10 @@ void Instance::registerHelperMethodHandlers() {
  			int initialHeight,
  			bool allowThirdPartyCookies,
  			const std::string &restrictedOrigin,
@@ -123,7 +123,7 @@ index 6c6ec22..9c3ceef 100644
  		if (!create({
  			.opaqueBg = QColor(r, g, b, a),
  			.userDataPath = path,
-@@ -3021,6 +3063,7 @@ void Instance::registerHelperMethodHandlers() {
+@@ -3037,6 +3079,7 @@ void Instance::registerHelperMethodHandlers() {
  			.restrictedOrigin = restrictedOrigin,
  			.restrictedContentSecurityPolicy
  				= restrictedContentSecurityPolicy,
@@ -132,10 +132,10 @@ index 6c6ec22..9c3ceef 100644
  			return false;
  		}
 diff --git a/webview/platform/linux/webview_linux_webkitgtk_library.cpp b/webview/platform/linux/webview_linux_webkitgtk_library.cpp
-index 69e0e1d..2be4432 100644
+index b2afd60..ac42666 100644
 --- a/webview/platform/linux/webview_linux_webkitgtk_library.cpp
 +++ b/webview/platform/linux/webview_linux_webkitgtk_library.cpp
-@@ -154,6 +154,11 @@ ResolveResult Resolve(Platform platform) {
+@@ -155,6 +155,11 @@ ResolveResult Resolve(Platform platform) {
  	if (!result) {
  		return ResolveResult::NoLibrary;
  	}
@@ -148,7 +148,7 @@ index 69e0e1d..2be4432 100644
  	LOAD_LIBRARY_SYMBOL(lib, gtk_widget_show_all);
  	LOAD_LIBRARY_SYMBOL(lib, gdk_window_get_width);
 diff --git a/webview/platform/linux/webview_linux_webkitgtk_library.h b/webview/platform/linux/webview_linux_webkitgtk_library.h
-index aeadc6a..33eed8a 100644
+index 0860b4c..7909213 100644
 --- a/webview/platform/linux/webview_linux_webkitgtk_library.h
 +++ b/webview/platform/linux/webview_linux_webkitgtk_library.h
 @@ -128,6 +128,12 @@ typedef struct _WebKitScriptDialog WebKitScriptDialog;
@@ -164,7 +164,7 @@ index aeadc6a..33eed8a 100644
  typedef struct _WebKitCookieManager WebKitCookieManager;
  typedef struct _WebKitDownload WebKitDownload;
  typedef struct _WebKitAuthenticationRequest WebKitAuthenticationRequest;
-@@ -619,6 +625,13 @@ inline WebKitWebContext *(*webkit_web_context_new_with_website_data_manager)(
+@@ -627,6 +633,13 @@ inline WebKitWebContext *(*webkit_web_context_new_with_website_data_manager)(
  inline void (*webkit_web_context_set_sandbox_enabled)(
  	WebKitWebContext *context,
  	gboolean enabled);
@@ -179,10 +179,10 @@ index aeadc6a..33eed8a 100644
  	const char* data_directory,
  	const char* cache_directory);
 diff --git a/webview/platform/win/webview_win.cpp b/webview/platform/win/webview_win.cpp
-index 089e0a6..6a3cfe4 100644
+index a6f69fa..d1f6da3 100644
 --- a/webview/platform/win/webview_win.cpp
 +++ b/webview/platform/win/webview_win.cpp
-@@ -73,7 +73,7 @@ bool SeparateStorageIdSupported() {
+@@ -66,7 +66,7 @@ bool SeparateStorageIdSupported() {
  std::unique_ptr<Interface> CreateInstance(Config config) {
  	if (SystemTooOld()) {
  		return nullptr;
@@ -192,10 +192,10 @@ index 089e0a6..6a3cfe4 100644
  	} else if (auto result = EdgeChromium::CreateInstance(config)) {
  		return result;
 diff --git a/webview/platform/win/webview_windows_edge_chromium.cpp b/webview/platform/win/webview_windows_edge_chromium.cpp
-index 75c51cb..f16f607 100644
+index 2bc2506..783308c 100644
 --- a/webview/platform/win/webview_windows_edge_chromium.cpp
 +++ b/webview/platform/win/webview_windows_edge_chromium.cpp
-@@ -367,6 +367,7 @@ private:
+@@ -376,6 +376,7 @@ private:
  
  	QColor _opaqueBg;
  	std::string _restrictedOrigin;
@@ -203,15 +203,15 @@ index 75c51cb..f16f607 100644
  	bool _debug = false;
  	bool _destroying = false;
  	bool _permissionAsking = false;
-@@ -391,6 +392,7 @@ Handler::Handler(
+@@ -403,6 +404,7 @@ Handler::Handler(
  , _readyHandler(std::move(readyHandler))
  , _opaqueBg(config.opaqueBg)
  , _restrictedOrigin(std::move(config.restrictedOrigin))
 +, _localProxy(std::move(config.localProxy))
- , _debug(config.debug) {
+ , _debug(config.debug)
+ , _savedPermissionsTimer([=] { fireReady(); }) {
  	saveThis(this);
- 	setOpaqueBg(_opaqueBg);
-@@ -485,22 +487,22 @@ HRESULT STDMETHODCALLTYPE Handler::Invoke(
+@@ -503,22 +505,22 @@ HRESULT STDMETHODCALLTYPE Handler::Invoke(
  	const auto downloads = _webview.try_as<ICoreWebView2_4>();
  	const auto downloadsBlocked = downloads
  		&& (downloads->add_DownloadStarting(this, &token) == S_OK);
@@ -245,7 +245,7 @@ index 75c51cb..f16f607 100644
  		if (result != S_OK) {
  			return result;
  		}
-@@ -911,6 +913,21 @@ HRESULT STDMETHODCALLTYPE Handler::Invoke(
+@@ -1028,6 +1030,21 @@ HRESULT STDMETHODCALLTYPE Handler::Invoke(
  HRESULT STDMETHODCALLTYPE Handler::Invoke(
  		ICoreWebView2 *sender,
  		ICoreWebView2BasicAuthenticationRequestedEventArgs *args) {
@@ -267,7 +267,7 @@ index 75c51cb..f16f607 100644
  	if (!_restrictedOrigin.empty()) {
  		args->put_Cancel(TRUE);
  	}
-@@ -1168,20 +1185,25 @@ void Instance::start(Config &&config) {
+@@ -1299,20 +1316,25 @@ void Instance::start(Config &&config) {
  		winrt::take_ownership_from_abi);
  	// Avoid Windows account lockouts: crbug.com/541310282.
  	// File choosers in panels under 400x300: WebView2Feedback issue 5797.
@@ -296,7 +296,7 @@ index 75c51cb..f16f607 100644
  			pin = PinDirectory(wpath);
  		}
 diff --git a/webview/webview_embed.cpp b/webview/webview_embed.cpp
-index a141f24..77cf89d 100644
+index e0a7eec..9a1a9d4 100644
 --- a/webview/webview_embed.cpp
 +++ b/webview/webview_embed.cpp
 @@ -24,6 +24,8 @@

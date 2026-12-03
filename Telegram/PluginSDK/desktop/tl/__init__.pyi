@@ -1542,6 +1542,15 @@ class botPreviewMedia(TLObject):
     media: TLObject
     def __init__(self, *, date: int, media: TLObject) -> None: ...
 
+class botProfileWidget(TLObject):
+    can_query: bool
+    background_query: bool
+    payload: bytes
+    public_data: str | None
+    public_data_hash: int | None
+    chat_data: str | None
+    def __init__(self, *, can_query: bool = ..., background_query: bool = ..., payload: bytes, public_data: str | None = ..., public_data_hash: int | None = ..., chat_data: str | None = ...) -> None: ...
+
 class botVerification(TLObject):
     bot_id: int
     icon: int
@@ -1628,6 +1637,16 @@ class bots:
         new_media: TLObject
         def __init__(self, *, bot: TLObject, lang_code: str, media: TLObject, new_media: TLObject) -> None: ...
 
+    class editProfileWidgetChatData(TLObject):
+        user_id: TLObject
+        chat_data: str
+        def __init__(self, *, user_id: TLObject, chat_data: str) -> None: ...
+
+    class editProfileWidgetData(TLObject):
+        cache_time: int | None
+        public_data: str
+        def __init__(self, *, cache_time: int | None = ..., public_data: str) -> None: ...
+
     class exportBotToken(TLObject):
         bot: TLObject
         revoke: bool
@@ -1675,6 +1694,17 @@ class bots:
     class getPreviewMedias(TLObject):
         bot: TLObject
         def __init__(self, *, bot: TLObject) -> None: ...
+
+    class getProfileWidgetPublicData(TLObject):
+        bot: TLObject
+        hash: int
+        def __init__(self, *, bot: TLObject, hash: int) -> None: ...
+
+    class getProfileWidgetQueryAnswer(TLObject):
+        bot: TLObject
+        query_type: TLObject
+        data: bytes
+        def __init__(self, *, bot: TLObject, query_type: TLObject, data: bytes) -> None: ...
 
     class getRequestedWebViewButton(TLObject):
         bot: TLObject
@@ -1758,6 +1788,25 @@ class bots:
         user_id: TLObject
         button: TLObject
         def __init__(self, *, user_id: TLObject, button: TLObject) -> None: ...
+
+    class setBotSettings(TLObject):
+        bot: TLObject | None
+        inline_mode: bool
+        inline_placeholder: str | None
+        inline_geo: bool
+        inline_feedback: int | None
+        nochats: bool
+        chat_history: bool
+        business: bool
+        can_manage_bots: bool
+        guestchat: bool
+        guard: bool
+        forum_view: bool
+        forum_can_manage_topics: bool
+        forum_sidebar: bool
+        bot_to_bot_communication_mode: bool
+        callback_mode: str | None
+        def __init__(self, *, bot: TLObject | None = ..., inline_mode: bool = ..., inline_placeholder: str | None = ..., inline_geo: bool = ..., inline_feedback: int | None = ..., nochats: bool = ..., chat_history: bool = ..., business: bool = ..., can_manage_bots: bool = ..., guestchat: bool = ..., guard: bool = ..., forum_view: bool = ..., forum_can_manage_topics: bool = ..., forum_sidebar: bool = ..., bot_to_bot_communication_mode: bool = ..., callback_mode: str | None = ...) -> None: ...
 
     class setCustomVerification(TLObject):
         enabled: bool
@@ -2494,6 +2543,11 @@ class channels:
         banned_rights: TLObject
         def __init__(self, *, channel: TLObject, participant: TLObject, banned_rights: TLObject) -> None: ...
 
+    class editChannelNews(TLObject):
+        channel: TLObject
+        news: bool
+        def __init__(self, *, channel: TLObject, news: bool) -> None: ...
+
     class editLocation(TLObject):
         channel: TLObject
         geo_point: TLObject
@@ -2591,8 +2645,9 @@ class channels:
         def __init__(self, *, channel: TLObject, users: list[TLObject]) -> None: ...
 
     class joinChannel(TLObject):
+        for_news: bool
         channel: TLObject
-        def __init__(self, *, channel: TLObject) -> None: ...
+        def __init__(self, *, for_news: bool = ..., channel: TLObject) -> None: ...
 
     class leaveChannel(TLObject):
         channel: TLObject
@@ -3541,6 +3596,7 @@ class dialog(TLObject):
     pinned: bool
     unread_mark: bool
     view_forum_as_messages: bool
+    spam: bool
     peer: TLObject
     top_message: int
     read_inbox_max_id: int
@@ -3554,7 +3610,7 @@ class dialog(TLObject):
     draft: TLObject | None
     folder_id: int | None
     ttl_period: int | None
-    def __init__(self, *, pinned: bool = ..., unread_mark: bool = ..., view_forum_as_messages: bool = ..., peer: TLObject, top_message: int, read_inbox_max_id: int, read_outbox_max_id: int, unread_count: int, unread_mentions_count: int, unread_reactions_count: int, unread_poll_votes_count: int, notify_settings: TLObject, pts: int | None = ..., draft: TLObject | None = ..., folder_id: int | None = ..., ttl_period: int | None = ...) -> None: ...
+    def __init__(self, *, pinned: bool = ..., unread_mark: bool = ..., view_forum_as_messages: bool = ..., spam: bool = ..., peer: TLObject, top_message: int, read_inbox_max_id: int, read_outbox_max_id: int, unread_count: int, unread_mentions_count: int, unread_reactions_count: int, unread_poll_votes_count: int, notify_settings: TLObject, pts: int | None = ..., draft: TLObject | None = ..., folder_id: int | None = ..., ttl_period: int | None = ...) -> None: ...
 
 class dialogCommunity(TLObject):
     pinned: bool
@@ -4003,6 +4059,102 @@ class factCheck(TLObject):
     text: TLObject | None
     hash: int
     def __init__(self, *, need_check: bool = ..., country: str | None = ..., text: TLObject | None = ..., hash: int) -> None: ...
+
+class feed:
+    class dislikePost(TLObject):
+        peer: TLObject
+        msg_id: int
+        def __init__(self, *, peer: TLObject, msg_id: int) -> None: ...
+
+    class feedMessages(TLObject):
+        max_position: TLObject | None
+        min_position: TLObject | None
+        read_max_position: TLObject | None
+        messages: list[TLObject]
+        chats: list[TLObject]
+        users: list[TLObject]
+        def __init__(self, *, max_position: TLObject | None = ..., min_position: TLObject | None = ..., read_max_position: TLObject | None = ..., messages: list[TLObject], chats: list[TLObject], users: list[TLObject]) -> None: ...
+
+    class feedMessagesNotModified(TLObject):
+        def __init__(self) -> None: ...
+
+    class forYouFeed(TLObject):
+        items: list[TLObject]
+        chats: list[TLObject]
+        users: list[TLObject]
+        recommendation_id: int | None
+        def __init__(self, *, items: list[TLObject], chats: list[TLObject], users: list[TLObject], recommendation_id: int | None = ...) -> None: ...
+
+    class getFeed(TLObject):
+        offset_to_max_read: bool
+        filter_id: int
+        offset_position: TLObject | None
+        add_offset: int
+        limit: int
+        max_position: TLObject | None
+        min_position: TLObject | None
+        hash: int
+        def __init__(self, *, offset_to_max_read: bool = ..., filter_id: int, offset_position: TLObject | None = ..., add_offset: int, limit: int, max_position: TLObject | None = ..., min_position: TLObject | None = ..., hash: int) -> None: ...
+
+    class getForYou(TLObject):
+        refresh: bool
+        query: str | None
+        limit: int
+        def __init__(self, *, refresh: bool = ..., query: str | None = ..., limit: int) -> None: ...
+
+    class getInterestCategories(TLObject):
+        hash: int
+        def __init__(self, *, hash: int) -> None: ...
+
+    class getSponsoredMessages(TLObject):
+        for_you: bool
+        def __init__(self, *, for_you: bool = ...) -> None: ...
+
+    class interestCategories(TLObject):
+        categories: list[TLObject]
+        selected: list[int]
+        def __init__(self, *, categories: list[TLObject], selected: list[int]) -> None: ...
+
+    class interestCategoriesNotModified(TLObject):
+        def __init__(self) -> None: ...
+
+    class interestCategory(TLObject):
+        id: int
+        title: str
+        emoji: str | None
+        emoji_document_id: int | None
+        def __init__(self, *, id: int, title: str, emoji: str | None = ..., emoji_document_id: int | None = ...) -> None: ...
+
+    class likePost(TLObject):
+        peer: TLObject
+        msg_id: int
+        def __init__(self, *, peer: TLObject, msg_id: int) -> None: ...
+
+    class readFeed(TLObject):
+        filter_id: int
+        max_position: TLObject
+        def __init__(self, *, filter_id: int, max_position: TLObject) -> None: ...
+
+    class setInterestCategories(TLObject):
+        category_ids: list[int]
+        def __init__(self, *, category_ids: list[int]) -> None: ...
+
+class feedItemInterestCategories(TLObject):
+    def __init__(self) -> None: ...
+
+class feedItemMessage(TLObject):
+    message: TLObject
+    def __init__(self, *, message: TLObject) -> None: ...
+
+class feedItemMessageGroup(TLObject):
+    messages: list[TLObject]
+    def __init__(self, *, messages: list[TLObject]) -> None: ...
+
+class feedPosition(TLObject):
+    date: int
+    peer: TLObject
+    id: int
+    def __init__(self, *, date: int, peer: TLObject, id: int) -> None: ...
 
 class fileHash(TLObject):
     offset: int
@@ -4930,6 +5082,20 @@ class inputEncryptedFileUploaded(TLObject):
     key_fingerprint: int
     def __init__(self, *, id: int, parts: int, md5_checksum: str, key_fingerprint: int) -> None: ...
 
+class inputFeedEvent(TLObject):
+    peer: TLObject
+    msg_id: int
+    action: str
+    surface: str
+    recommendation_id: int | None
+    recommendation_rank: int | None
+    recommendation_role: str | None
+    kind: str | None
+    duration_ms: int | None
+    event_time: int | None
+    random_id: int | None
+    def __init__(self, *, peer: TLObject, msg_id: int, action: str, surface: str, recommendation_id: int | None = ..., recommendation_rank: int | None = ..., recommendation_role: str | None = ..., kind: str | None = ..., duration_ms: int | None = ..., event_time: int | None = ..., random_id: int | None = ...) -> None: ...
+
 class inputFile(TLObject):
     id: int
     parts: int
@@ -5285,7 +5451,12 @@ class inputMessageReadMetric(TLObject):
     active_time_in_view_ms: int
     height_to_viewport_ratio_permille: int
     seen_range_ratio_permille: int
-    def __init__(self, *, msg_id: int, view_id: int, time_in_view_ms: int, active_time_in_view_ms: int, height_to_viewport_ratio_permille: int, seen_range_ratio_permille: int) -> None: ...
+    recommendation_id: int | None
+    recommendation_rank: int | None
+    recommendation_role: str | None
+    surface: str | None
+    event_time: int | None
+    def __init__(self, *, msg_id: int, view_id: int, time_in_view_ms: int, active_time_in_view_ms: int, height_to_viewport_ratio_permille: int, seen_range_ratio_permille: int, recommendation_id: int | None = ..., recommendation_rank: int | None = ..., recommendation_role: str | None = ..., surface: str | None = ..., event_time: int | None = ...) -> None: ...
 
 class inputMessageReplyTo(TLObject):
     id: int
@@ -8368,6 +8539,10 @@ class messages:
         min_id: int
         def __init__(self, *, peer: TLObject, top_msg_id: int | None = ..., saved_peer_id: TLObject | None = ..., offset_id: int, add_offset: int, limit: int, max_id: int, min_id: int) -> None: ...
 
+    class getVoipModels(TLObject):
+        version: int
+        def __init__(self, *, version: int) -> None: ...
+
     class getWebPage(TLObject):
         url: str
         hash: int
@@ -8661,6 +8836,10 @@ class messages:
         peer: TLObject
         def __init__(self, *, peer: TLObject) -> None: ...
 
+    class reportFeedEvents(TLObject):
+        events: list[TLObject]
+        def __init__(self, *, events: list[TLObject]) -> None: ...
+
     class reportMessagesDelivery(TLObject):
         push: bool
         peer: TLObject
@@ -8671,6 +8850,10 @@ class messages:
         id: TLObject
         listened_duration: int
         def __init__(self, *, id: TLObject, listened_duration: int) -> None: ...
+
+    class reportNotSpam(TLObject):
+        peer: TLObject
+        def __init__(self, *, peer: TLObject) -> None: ...
 
     class reportReaction(TLObject):
         peer: TLObject
@@ -9205,10 +9388,11 @@ class messages:
         posts_between: int | None
         start_delay: int | None
         between_delay: int | None
+        first_after_posts: int | None
         messages: list[TLObject]
         chats: list[TLObject]
         users: list[TLObject]
-        def __init__(self, *, posts_between: int | None = ..., start_delay: int | None = ..., between_delay: int | None = ..., messages: list[TLObject], chats: list[TLObject], users: list[TLObject]) -> None: ...
+        def __init__(self, *, posts_between: int | None = ..., start_delay: int | None = ..., between_delay: int | None = ..., first_after_posts: int | None = ..., messages: list[TLObject], chats: list[TLObject], users: list[TLObject]) -> None: ...
 
     class sponsoredMessagesEmpty(TLObject):
         def __init__(self) -> None: ...
@@ -10172,6 +10356,20 @@ class payments:
         limit: int
         def __init__(self, *, sort_by_price: bool = ..., sort_by_num: bool = ..., for_craft: bool = ..., stars_only: bool = ..., ton_only: bool = ..., fragment_only: bool = ..., attributes_hash: int | None = ..., gift_id: int, attributes: list[TLObject] | None = ..., offset: str, limit: int) -> None: ...
 
+    class getResaleStarGiftsMerged(TLObject):
+        sort_by_price: bool
+        sort_by_num: bool
+        sort_desc: bool
+        stars_only: bool
+        ton_only: bool
+        attributes_hash: int | None
+        gift_ids: list[int]
+        attributes: list[TLObject] | None
+        query: str | None
+        offset: str
+        limit: int
+        def __init__(self, *, sort_by_price: bool = ..., sort_by_num: bool = ..., sort_desc: bool = ..., stars_only: bool = ..., ton_only: bool = ..., attributes_hash: int | None = ..., gift_ids: list[int], attributes: list[TLObject] | None = ..., query: str | None = ..., offset: str, limit: int) -> None: ...
+
     class getSavedInfo(TLObject):
         def __init__(self) -> None: ...
 
@@ -10756,6 +10954,7 @@ class peerSettings(TLObject):
     request_chat_broadcast: bool
     business_bot_paused: bool
     business_bot_can_reply: bool
+    spam: bool
     geo_distance: int | None
     request_chat_title: str | None
     request_chat_date: int | None
@@ -10768,7 +10967,7 @@ class peerSettings(TLObject):
     photo_change_date: int | None
     bot_inviter_id: int | None
     bot_owner_id: int | None
-    def __init__(self, *, report_spam: bool = ..., add_contact: bool = ..., block_contact: bool = ..., share_contact: bool = ..., need_contacts_exception: bool = ..., report_geo: bool = ..., autoarchived: bool = ..., invite_members: bool = ..., request_chat_broadcast: bool = ..., business_bot_paused: bool = ..., business_bot_can_reply: bool = ..., geo_distance: int | None = ..., request_chat_title: str | None = ..., request_chat_date: int | None = ..., business_bot_id: int | None = ..., business_bot_manage_url: str | None = ..., charge_paid_message_stars: int | None = ..., registration_month: str | None = ..., phone_country: str | None = ..., name_change_date: int | None = ..., photo_change_date: int | None = ..., bot_inviter_id: int | None = ..., bot_owner_id: int | None = ...) -> None: ...
+    def __init__(self, *, report_spam: bool = ..., add_contact: bool = ..., block_contact: bool = ..., share_contact: bool = ..., need_contacts_exception: bool = ..., report_geo: bool = ..., autoarchived: bool = ..., invite_members: bool = ..., request_chat_broadcast: bool = ..., business_bot_paused: bool = ..., business_bot_can_reply: bool = ..., spam: bool = ..., geo_distance: int | None = ..., request_chat_title: str | None = ..., request_chat_date: int | None = ..., business_bot_id: int | None = ..., business_bot_manage_url: str | None = ..., charge_paid_message_stars: int | None = ..., registration_month: str | None = ..., phone_country: str | None = ..., name_change_date: int | None = ..., photo_change_date: int | None = ..., bot_inviter_id: int | None = ..., bot_owner_id: int | None = ...) -> None: ...
 
 class peerStories(TLObject):
     peer: TLObject
@@ -12223,6 +12422,7 @@ class starGift(TLObject):
     limited_per_user: bool
     peer_color_available: bool
     auction: bool
+    new: bool
     id: int
     sticker: TLObject
     stars: int
@@ -12244,7 +12444,7 @@ class starGift(TLObject):
     auction_start_date: int | None
     upgrade_variants: int | None
     background: TLObject | None
-    def __init__(self, *, limited: bool = ..., sold_out: bool = ..., birthday: bool = ..., require_premium: bool = ..., limited_per_user: bool = ..., peer_color_available: bool = ..., auction: bool = ..., id: int, sticker: TLObject, stars: int, availability_remains: int | None = ..., availability_total: int | None = ..., availability_resale: int | None = ..., convert_stars: int, first_sale_date: int | None = ..., last_sale_date: int | None = ..., upgrade_stars: int | None = ..., resell_min_stars: int | None = ..., title: str | None = ..., released_by: TLObject | None = ..., per_user_total: int | None = ..., per_user_remains: int | None = ..., locked_until_date: int | None = ..., auction_slug: str | None = ..., gifts_per_round: int | None = ..., auction_start_date: int | None = ..., upgrade_variants: int | None = ..., background: TLObject | None = ...) -> None: ...
+    def __init__(self, *, limited: bool = ..., sold_out: bool = ..., birthday: bool = ..., require_premium: bool = ..., limited_per_user: bool = ..., peer_color_available: bool = ..., auction: bool = ..., new: bool = ..., id: int, sticker: TLObject, stars: int, availability_remains: int | None = ..., availability_total: int | None = ..., availability_resale: int | None = ..., convert_stars: int, first_sale_date: int | None = ..., last_sale_date: int | None = ..., upgrade_stars: int | None = ..., resell_min_stars: int | None = ..., title: str | None = ..., released_by: TLObject | None = ..., per_user_total: int | None = ..., per_user_remains: int | None = ..., locked_until_date: int | None = ..., auction_slug: str | None = ..., gifts_per_round: int | None = ..., auction_start_date: int | None = ..., upgrade_variants: int | None = ..., background: TLObject | None = ...) -> None: ...
 
 class starGiftActiveAuctionState(TLObject):
     gift: TLObject
@@ -13711,6 +13911,24 @@ class updateBotPrecheckoutQuery(TLObject):
     total_amount: int
     def __init__(self, *, query_id: int, user_id: int, payload: bytes, info: TLObject | None = ..., shipping_option_id: str | None = ..., currency: str, total_amount: int) -> None: ...
 
+class updateBotProfileWidget(TLObject):
+    bot_id: int
+    widget: TLObject | None
+    def __init__(self, *, bot_id: int, widget: TLObject | None = ...) -> None: ...
+
+class updateBotProfileWidgetData(TLObject):
+    bot_id: int
+    chat_data: str
+    def __init__(self, *, bot_id: int, chat_data: str) -> None: ...
+
+class updateBotProfileWidgetQuery(TLObject):
+    query_id: int
+    query_type: TLObject
+    user_id: int
+    data: bytes
+    wallet_card: TLObject | None
+    def __init__(self, *, query_id: int, query_type: TLObject, user_id: int, data: bytes, wallet_card: TLObject | None = ...) -> None: ...
+
 class updateBotPurchasedPaidMedia(TLObject):
     user_id: int
     payload: str
@@ -14381,6 +14599,13 @@ class updateReadFeaturedEmojiStickers(TLObject):
 class updateReadFeaturedStickers(TLObject):
     def __init__(self) -> None: ...
 
+class updateReadFeed(TLObject):
+    filter_id: int
+    max_position: TLObject
+    unread_count: int | None
+    unread_muted_count: int | None
+    def __init__(self, *, filter_id: int, max_position: TLObject, unread_count: int | None = ..., unread_muted_count: int | None = ...) -> None: ...
+
 class updateReadHistoryInbox(TLObject):
     folder_id: int | None
     peer: TLObject
@@ -14995,7 +15220,8 @@ class userFull(TLObject):
     bot_manager_id: int | None
     wallet_card: TLObject | None
     share_theme: TLObject | None
-    def __init__(self, *, blocked: bool = ..., phone_calls_available: bool = ..., phone_calls_private: bool = ..., can_pin_message: bool = ..., has_scheduled: bool = ..., video_calls_available: bool = ..., voice_messages_forbidden: bool = ..., translations_disabled: bool = ..., stories_pinned_available: bool = ..., blocked_my_stories_from: bool = ..., wallpaper_overridden: bool = ..., contact_require_premium: bool = ..., read_dates_private: bool = ..., sponsored_enabled: bool = ..., can_view_revenue: bool = ..., bot_can_manage_emoji_status: bool = ..., display_gifts_button: bool = ..., noforwards_my_enabled: bool = ..., noforwards_peer_enabled: bool = ..., unofficial_security_risk: bool = ..., id: int, about: str | None = ..., settings: TLObject, personal_photo: TLObject | None = ..., profile_photo: TLObject | None = ..., fallback_photo: TLObject | None = ..., notify_settings: TLObject, bot_info: TLObject | None = ..., pinned_msg_id: int | None = ..., common_chats_count: int, folder_id: int | None = ..., ttl_period: int | None = ..., theme: TLObject | None = ..., private_forward_name: str | None = ..., bot_group_admin_rights: TLObject | None = ..., bot_broadcast_admin_rights: TLObject | None = ..., wallpaper: TLObject | None = ..., stories: TLObject | None = ..., business_work_hours: TLObject | None = ..., business_location: TLObject | None = ..., business_greeting_message: TLObject | None = ..., business_away_message: TLObject | None = ..., business_intro: TLObject | None = ..., birthday: TLObject | None = ..., personal_channel_id: int | None = ..., personal_channel_message: int | None = ..., stargifts_count: int | None = ..., starref_program: TLObject | None = ..., bot_verification: TLObject | None = ..., send_paid_messages_stars: int | None = ..., disallowed_gifts: TLObject | None = ..., stars_rating: TLObject | None = ..., stars_my_pending_rating: TLObject | None = ..., stars_my_pending_rating_date: int | None = ..., main_tab: TLObject | None = ..., saved_music: TLObject | None = ..., note: TLObject | None = ..., bot_manager_id: int | None = ..., wallet_card: TLObject | None = ..., share_theme: TLObject | None = ...) -> None: ...
+    bot_profile_widget: TLObject | None
+    def __init__(self, *, blocked: bool = ..., phone_calls_available: bool = ..., phone_calls_private: bool = ..., can_pin_message: bool = ..., has_scheduled: bool = ..., video_calls_available: bool = ..., voice_messages_forbidden: bool = ..., translations_disabled: bool = ..., stories_pinned_available: bool = ..., blocked_my_stories_from: bool = ..., wallpaper_overridden: bool = ..., contact_require_premium: bool = ..., read_dates_private: bool = ..., sponsored_enabled: bool = ..., can_view_revenue: bool = ..., bot_can_manage_emoji_status: bool = ..., display_gifts_button: bool = ..., noforwards_my_enabled: bool = ..., noforwards_peer_enabled: bool = ..., unofficial_security_risk: bool = ..., id: int, about: str | None = ..., settings: TLObject, personal_photo: TLObject | None = ..., profile_photo: TLObject | None = ..., fallback_photo: TLObject | None = ..., notify_settings: TLObject, bot_info: TLObject | None = ..., pinned_msg_id: int | None = ..., common_chats_count: int, folder_id: int | None = ..., ttl_period: int | None = ..., theme: TLObject | None = ..., private_forward_name: str | None = ..., bot_group_admin_rights: TLObject | None = ..., bot_broadcast_admin_rights: TLObject | None = ..., wallpaper: TLObject | None = ..., stories: TLObject | None = ..., business_work_hours: TLObject | None = ..., business_location: TLObject | None = ..., business_greeting_message: TLObject | None = ..., business_away_message: TLObject | None = ..., business_intro: TLObject | None = ..., birthday: TLObject | None = ..., personal_channel_id: int | None = ..., personal_channel_message: int | None = ..., stargifts_count: int | None = ..., starref_program: TLObject | None = ..., bot_verification: TLObject | None = ..., send_paid_messages_stars: int | None = ..., disallowed_gifts: TLObject | None = ..., stars_rating: TLObject | None = ..., stars_my_pending_rating: TLObject | None = ..., stars_my_pending_rating_date: int | None = ..., main_tab: TLObject | None = ..., saved_music: TLObject | None = ..., note: TLObject | None = ..., bot_manager_id: int | None = ..., wallet_card: TLObject | None = ..., share_theme: TLObject | None = ..., bot_profile_widget: TLObject | None = ...) -> None: ...
 
 class userProfilePhoto(TLObject):
     has_video: bool
@@ -15124,6 +15350,11 @@ class videoSizeStickerMarkup(TLObject):
     background_colors: list[int]
     def __init__(self, *, stickerset: TLObject, sticker_id: int, background_colors: list[int]) -> None: ...
 
+class voipModel(TLObject):
+    document: TLObject
+    version: int
+    def __init__(self, *, document: TLObject, version: int) -> None: ...
+
 class wallPaper(TLObject):
     id: int
     creator: bool
@@ -15215,6 +15446,9 @@ class wallet:
     class getProofChallenge(TLObject):
         def __init__(self) -> None: ...
 
+    class getStakingInfo(TLObject):
+        def __init__(self) -> None: ...
+
     class getState(TLObject):
         def __init__(self) -> None: ...
 
@@ -15298,6 +15532,11 @@ class wallet:
         bg_nft_address: str | None
         def __init__(self, *, stickers: list[TLObject], bg_nft_address: str | None = ...) -> None: ...
 
+    class stake(TLObject):
+        stake_all: bool
+        amount: int
+        def __init__(self, *, stake_all: bool = ..., amount: int) -> None: ...
+
     class tonConnectChallenge(TLObject):
         challenge: bytes
         event_id: int
@@ -15370,6 +15609,11 @@ class wallet:
         users: list[TLObject]
         def __init__(self, *, balance: int, transactions: list[TLObject], next_offset: str | None = ..., chats: list[TLObject], users: list[TLObject]) -> None: ...
 
+    class unstake(TLObject):
+        withdraw_all: bool
+        amount: int
+        def __init__(self, *, withdraw_all: bool = ..., amount: int) -> None: ...
+
     class userAddresses(TLObject):
         addresses: list[TLObject]
         users: list[TLObject]
@@ -15430,6 +15674,31 @@ class walletOwnershipProof(TLObject):
     signature: bytes
     def __init__(self, *, timestamp: int, signature: bytes) -> None: ...
 
+class walletStakingActionDeposit(TLObject):
+    def __init__(self) -> None: ...
+
+class walletStakingActionWithdraw(TLObject):
+    def __init__(self) -> None: ...
+
+class walletStakingActionWithdrawPending(TLObject):
+    def __init__(self) -> None: ...
+
+class walletStakingInfo(TLObject):
+    halted: bool
+    deposits_closed: bool
+    apr: float
+    staked: int
+    available: int
+    pending_ton: int
+    round_closes_at: int
+    def __init__(self, *, halted: bool = ..., deposits_closed: bool = ..., apr: float, staked: int, available: int, pending_ton: int, round_closes_at: int) -> None: ...
+
+class walletStakingPrepared(TLObject):
+    destination: str
+    value: int
+    body: bytes
+    def __init__(self, *, destination: str, value: int, body: bytes) -> None: ...
+
 class walletState(TLObject):
     backup_enabled: bool
     can_export_phrase: bool
@@ -15480,6 +15749,10 @@ class walletTransactionPeerOnramp(TLObject):
     domain: str | None
     provider_name: str
     def __init__(self, *, address: str, domain: str | None = ..., provider_name: str) -> None: ...
+
+class walletTransactionPeerStaking(TLObject):
+    action: TLObject
+    def __init__(self, *, action: TLObject) -> None: ...
 
 class walletTransactionPeerTelegramGift(TLObject):
     own_profile: bool
