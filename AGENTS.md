@@ -27,7 +27,6 @@
   For plugin UI, use a temporary profile and sample data through the isolated
   SDK host. Keep the native theme roles, including one primary action per
   dialog and scrollable content only when it exceeds the available height.
-  Use the [reusable UI prompt](docs/ui-design-prompt.txt) for new UI briefs.
 - Official packages require the exact literal author `Ovygram`. Case variants
   remain reserved but cannot receive `official` without a corrected file.
 - Settings/data/handlers belong to installation_id. A separate plugin permission
@@ -39,9 +38,7 @@
   `Ovygram::ProtectSurface`. The design and what is still open are in
   `docs/protected-ui-architecture.md`; the Windows restrictions in
   `ovygram_sandbox_windows.py` stay unverified until they have run on Windows.
-- Registry/index URLs will be supplied at deployment. Keep them configurable;
-  their absence is not an implementation blocker. Pin the generated public key
-  in the client. Never commit the private signing key or put it in client files.
+- Keep the registry endpoint and plugin index configurable. Pin trusted public keys in the client.
 - Keep upstream and submodules pinned to the selected official release.
   The owner requested the update to Telegram Desktop v7.4.3 on 2026-11-13;
   preserve existing Ovygram changes while merging that release.

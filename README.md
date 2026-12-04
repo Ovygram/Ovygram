@@ -4,17 +4,12 @@ Ovygram is an unofficial fork of [Telegram Desktop](https://github.com/telegramd
 for Windows x64 and Linux x64 with an embedded Python runtime and a plugin SDK.
 It is based on Telegram Desktop **v7.5.0** and targets Windows 11 and Linux.
 
-Plugins are managed from the client's settings, with support for import,
-configuration, and rollback. The SDK covers accounts, messages, history, files,
-events, and Telegram RPC hooks. Plugins run in the client process.
-
-SDK 2 is in development. Its Python tests pass, and validation of the Windows
-client is pending. Linux support is new and is also still being validated.
+Plugins are managed in **Settings → Plugins**. See the [Ovygram documentation](https://ovygram.github.io/ovygram-docs/) for installation, updates, and the Desktop Plugin SDK.
 
 ## Building
 
 The client is built with CMake through `Telegram/configure.py`. The configuration
-always needs your own [API credentials](docs/api_credentials.md), and plugin
+always needs your own [API credentials](https://core.telegram.org/api/obtaining_api_id), and plugin
 support needs a Python bundle prepared by `tools/ovygram/python_bundle.py`.
 Without `OVYGRAM_PYTHON_ROOT`, the client is built without plugins.
 
@@ -25,7 +20,7 @@ Without `OVYGRAM_PYTHON_ROOT`, the client is built without plugins.
 
 These steps build against system libraries on Arch Linux, which is suitable for
 local use. To distribute a build, use the Docker image from
-[building-linux.md](docs/building-linux.md) and prepare the Python bundle inside
+[the upstream Linux Docker guide](https://github.com/telegramdesktop/tdesktop/blob/dev/docs/building-linux.md) and prepare the Python bundle inside
 it, because binaries built on Arch require an equally new glibc.
 
 1. Get the submodules:
@@ -74,11 +69,10 @@ build is tied to the Python version it was built against. See the
 
 ## Documentation
 
-- [Plugin manager](docs/plugins.md)
-- [Plugin SDK](docs/sdk.md)
+- [Plugin manager](https://ovygram.github.io/ovygram-docs/getting-started/manage-plugins/)
+- [Plugin SDK](https://ovygram.github.io/ovygram-docs/)
 - [Example plugins](tools/ovygram/examples)
 - [Windows and Linux build guide](docs/building-ovygram.md)
-- [Development status](docs/development-status.md)
 
 ## License
 
