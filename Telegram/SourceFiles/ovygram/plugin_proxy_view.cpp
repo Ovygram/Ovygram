@@ -26,8 +26,8 @@ namespace {
 class ProxySelectorButton final : public Ui::RippleButton {
 public:
 	explicit ProxySelectorButton(QWidget *parent)
-	: Ui::RippleButton(parent, st::settingsPluginProxySelector.ripple) {
-		resize(width(), st::settingsPluginProxySelector.height);
+	: Ui::RippleButton(parent, st::settingsPluginNeutralButton.ripple) {
+		resize(width(), st::settingsPluginNeutralButton.height);
 		style::PaletteChanged() | rpl::on_next([this] { update(); }, lifetime());
 	}
 
@@ -48,10 +48,10 @@ protected:
 		auto p = Painter(this);
 		const auto quality = PainterHighQualityEnabler(p);
 		const auto over = (isOver() || isDown()) && !isDisabled();
-		const auto radius = st::settingsPluginProxyRadius;
+		const auto radius = st::settingsPluginNeutralButton.radius;
 		const auto fill = over
 			? st::settingsPluginRowPressed->c
-			: st::settingsPluginProxySelector.textBg->c;
+			: st::settingsPluginNeutralButton.textBg->c;
 		const auto bounds = QRectF(rect());
 		auto path = QPainterPath();
 		path.addRoundedRect(bounds, radius, radius);
@@ -80,12 +80,12 @@ protected:
 		}
 		const auto textRight = width() - sidePad - chevronWidth - chevronGap;
 		const auto textWidth = std::max(textRight - textLeft, 0);
-		const auto &font = st::settingsPluginProxySelector.style.font;
+		const auto &font = st::settingsPluginNeutralButton.style.font;
 		if (textWidth > 0 && !_text.isEmpty()) {
 			p.setFont(font);
 			p.setPen(over
-				? st::settingsPluginProxySelector.textFgOver
-				: st::settingsPluginProxySelector.textFg);
+				? st::settingsPluginNeutralButton.textFgOver
+				: st::settingsPluginNeutralButton.textFg);
 			const auto elided = font->elided(_text, textWidth);
 			p.drawTextLeft(textLeft, (height() - font->height) / 2, width(), elided);
 		}
@@ -109,7 +109,7 @@ protected:
 	}
 
 	QImage prepareRippleMask() const override {
-		return Ui::RippleAnimation::RoundRectMask(size(), st::settingsPluginProxyRadius);
+		return Ui::RippleAnimation::RoundRectMask(size(), st::settingsPluginNeutralButton.radius);
 	}
 
 private:

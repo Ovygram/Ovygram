@@ -215,7 +215,6 @@ settingsPluginInstallBadgePadding: margins(8px, 3px, 8px, 3px);
 settingsPluginActionRadius: 8px;
 settingsPluginRowRadius: 6px;
 settingsPluginLegacyCardActionRadius: 6px;
-settingsPluginProxyRadius: 7px;
 settingsPluginChoiceHeight: 18px;
 settingsPluginChipHeight: 24px;
 settingsPluginChipWidth: -18px;
@@ -250,13 +249,13 @@ settingsPluginListUpdate: RoundButton(settingsPluginInstallSecondary) {
 	textBg: lightButtonBgOver;
 	textBgOver: lightButtonBgRipple;
 }
-settingsPluginProxySelector: RoundButton(settingsPluginLight) {
-	radius: settingsPluginProxyRadius;
+settingsPluginNeutralButton: RoundButton(settingsPluginLight) {
+	radius: 7px;
 	textBg: windowBgOver;
 	textFg: windowFg;
 	textFgOver: windowFgOver;
 }
-settingsPluginProxyReset: RoundButton(settingsPluginProxySelector) {
+settingsPluginProxyReset: RoundButton(settingsPluginNeutralButton) {
 	textFg: windowSubTextFg;
 	textFgOver: windowFgOver;
 }

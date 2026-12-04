@@ -20,6 +20,7 @@
 #include "styles/style_widgets.h"
 #include "styles/style_plugin_management.h"
 
+#include <QtCore/QEvent>
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtWidgets/QWidget>
@@ -84,6 +85,12 @@ State &Get() {
 Host *Find(QWidget *owner) {
 	const auto i = Get().hosts.find(owner);
 	return i == end(Get().hosts) ? nullptr : i->second.get();
+}
+
+void CloseMenu(Host &host) {
+	if (const auto menu = std::exchange(host.menu, nullptr)) {
+		menu->hideMenu(true);
+	}
 }
 
 QString Kind(not_null<PeerData*> peer) {
@@ -271,9 +278,7 @@ void RemovePlugin(const QString &installationId) {
 
 void Hide(QWidget *owner) {
 	if (const auto host = Find(owner)) {
-		if (const auto menu = std::exchange(host->menu, nullptr)) {
-			menu->hideMenu(true);
-		}
+		CloseMenu(*host);
 		host->placed.clear();
 		host->overflow.clear();
 		host->showMore = false;
@@ -314,7 +319,7 @@ int Prepare(QWidget *owner, PeerData *peer, int availableWidth, int rowHeight) {
 	for (const auto &[id, item] : items) {
 		auto &button = host->buttons[id];
 		if (!button) {
-			button = new Ui::RoundButton(owner, rpl::single(item.text), st::settingsPluginProxySelector);
+			button = new Ui::RoundButton(owner, rpl::single(item.text), st::settingsPluginNeutralButton);
 			button->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
 			button->setClickedCallback([owner, id] { Clicked(owner, id); });
 		}
@@ -333,26 +338,38 @@ int Prepare(QWidget *owner, PeerData *peer, int availableWidth, int rowHeight) {
 	}
 	if (host->overflow.empty()) return used;
 	if (!host->more) {
-		host->more = new Ui::RoundButton(owner, rpl::single(u"…"_q), st::settingsPluginProxySelector);
+		host->more = new Ui::RoundButton(owner, rpl::single(u"…"_q), st::settingsPluginNeutralButton);
 		host->more->setFullWidth(host->more->height());
 		host->more->setAccessibleName(Tr(u"More plugin actions"_q, u"Другие действия плагинов"_q));
 		host->more->setFocusPolicy(Qt::StrongFocus);
+		// The popup is a separate Qt window. Hiding the button or its parent
+		// during a native transition does not hide the popup.
+		host->more->events() | rpl::filter([](not_null<QEvent*> event) {
+			return event->type() == QEvent::Hide;
+		}) | rpl::on_next([owner] {
+			if (const auto host = Find(owner)) {
+				CloseMenu(*host);
+			}
+		}, host->more->lifetime());
 		host->more->setClickedCallback([owner] {
 			const auto host = Find(owner);
-			if (!host || !host->showMore || host->menu
+			if (!host || !host->showMore || !host->more
+				|| !host->more->isVisible() || host->menu
 				|| InstallationUiActive() || Core::App().passcodeLocked()
 				|| ProtectedSurfaceExists()) {
 				return;
 			}
 			const auto account = host->session;
 			const auto peer = host->peerId;
-			host->menu = new Ui::PopupMenu(owner, st::settingsPluginPanelPopup);
+			const auto menu = QPointer(new Ui::PopupMenu(owner, st::settingsPluginPanelPopup));
+			host->menu = menu;
 			for (const auto &id : host->overflow) {
 				const auto i = Get().items.find(id);
 				if (i == end(Get().items)) continue;
-				const auto action = host->menu->addAction(i->second.text, [=] {
+				const auto action = menu->addAction(i->second.text, [=] {
 					const auto current = Find(owner);
 					if (current && current->showMore && !ProtectedSurfaceExists()
+						&& menu && current->menu == menu
 						&& current->session.get() == account.get()
 						&& current->peerId == peer
 						&& std::find(current->overflow.begin(), current->overflow.end(), id)
@@ -362,7 +379,7 @@ int Prepare(QWidget *owner, PeerData *peer, int availableWidth, int rowHeight) {
 				});
 				action->setEnabled(i->second.enabled);
 			}
-			host->menu->popup(host->more->mapToGlobal(QPoint(0, host->more->height())));
+			menu->popup(host->more->mapToGlobal(QPoint(0, host->more->height())));
 		});
 	}
 	const auto required = host->more->width() + spacing;
