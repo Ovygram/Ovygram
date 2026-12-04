@@ -1,7 +1,6 @@
 # Releasing Ovygram
 
-A release is tagged `v<ovygram>-<telegram>`, e.g. `v0.1.0-7.4.6`, and ships
-the sources with these assets:
+Publish the reviewed source revision with the artifacts produced for that release.
 
 | Asset | Made by |
 | --- | --- |
@@ -55,26 +54,10 @@ same GitHub Release. The signed auto-update manifest points to the ZIP.
 
 ## Publishing
 
-1. Go through [the client checklist](ui-checklist.md) on both systems.
-2. Download the Windows artifact contents to `artifacts/`, then tag and
-   publish (the draft notes are in `docs/release-notes/`):
-
-   ```
-   git tag -a v0.1.0-7.4.6 -m "Ovygram 0.1.0 (Telegram Desktop 7.4.6)"
-   git push origin v0.1.0-7.4.6
-   gh release create v0.1.0-7.4.6 --notes-file docs/release-notes/0.1.0-7.4.6.md \
-       dist/ovygram-0.1.0-7.4.6-linux-x86_64.tar.xz \
-       dist/ovygram-0.1.0-7.4.6-linux-x86_64.tar.xz.sha256 \
-       artifacts/ovygram-0.1.0-7.4.6-win64-release.zip \
-       artifacts/ovygram-0.1.0-7.4.6-win64-release.zip.sha256 \
-       artifacts/ovygram-0.1.0-7.4.6-win64-setup.exe \
-       artifacts/ovygram-0.1.0-7.4.6-win64-setup.exe.sha256
-   ```
-
-3. AUR: in `packaging/arch/ovygram-bin`, put the archive's SHA-256 into
-   `sha256sums` (or run `updpkgsums`), check with `makepkg -f`, regenerate
-   `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO` and push both files to
-   `ssh://aur@aur.archlinux.org/ovygram-bin.git`.
-
-Before a public release the application also needs its own API credentials
-and icon, see [development-status.md](development-status.md).
+1. Run the [client checklist](ui-checklist.md) on the target platforms and
+   verify the archive and installer checksums.
+2. Publish the artifacts with release notes for the tested revision. Include
+   links to the corresponding source and [build instructions](building-ovygram.md).
+3. For AUR updates, refresh the archive checksum in
+   `packaging/arch/ovygram-bin/PKGBUILD`, build it with `makepkg`, and regenerate
+   `.SRCINFO` before publishing the package.

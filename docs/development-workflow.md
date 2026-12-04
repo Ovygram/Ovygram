@@ -4,7 +4,7 @@
 
 Use the existing checkout and inspect its branch and working tree before making
 changes. Preserve the pinned upstream revision, submodules, and license notices.
-Start with the [SDK documentation](sdk.md) and [development status](development-status.md).
+Start with the [SDK documentation](https://ovygram.github.io/ovygram-docs/).
 Check changes with CPython 3.13 from the repository root.
 
 ```sh

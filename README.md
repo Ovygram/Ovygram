@@ -17,7 +17,7 @@ The [Desktop SDK 6 documentation](https://ovygram.github.io/ovygram-docs/) cover
 1. Download a Windows build from [Releases](https://github.com/Ovygram/Ovygram/releases). For Linux, see the [Linux build instructions below](#build-from-source).
 2. Open **Settings → Plugins** in Ovygram, import the plugin file, and enable it.
 
-Plugins run inside the client and are not sandboxed. Only enable plugins you trust. See [installation, trust, and updates](docs/plugin-distribution.md) for details.
+Only enable plugins you trust. See the [installation and management guide](https://ovygram.github.io/ovygram-docs/getting-started/manage-plugins/) for verification, updates, and recovery.
 
 ## Build from source
 

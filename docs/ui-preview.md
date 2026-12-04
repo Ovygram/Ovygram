@@ -27,9 +27,6 @@ xxHash, Vulkan, OpenGL и zlib. Qt можно указать через `CMAKE_P
 
 ## Проверка окон клиента
 
-Для нового чата есть [готовый промпт для задач по интерфейсу](ui-design-prompt.txt).
-Он подходит и для окна клиента, и для SDK-плагина.
-
 ```sh
 tools/ovygram/ui-preview --scenario list-before --height 1000 --screenshot /tmp/plugin-list-before.png
 tools/ovygram/ui-preview --scenario list-after --height 1000 --screenshot /tmp/plugin-list-after.png

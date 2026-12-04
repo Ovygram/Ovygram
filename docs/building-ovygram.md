@@ -7,7 +7,7 @@ finished client.
 
 ## Tools and dependencies
 
-The exact upstream tools are listed in [building-win.md](building-win.md).
+The exact upstream tools are listed in [building-win.md](https://github.com/telegramdesktop/tdesktop/blob/dev/docs/building-win.md).
 Visual Studio 2026, MSVC 14.44 and Windows SDK 10.0.26100.0 are used. All
 submodules are taken at pinned Git commits. Submodules must be initialized
 recursively before preparing dependencies.
@@ -63,7 +63,7 @@ or profile directories to Git or public reports.
 
 The commands below target Arch Linux and a build against system libraries. Such
 a client is meant for local use. To distribute a build, use the Docker image
-from [building-linux.md](building-linux.md), because binaries built on Arch
+from [building-linux.md](https://github.com/telegramdesktop/tdesktop/blob/dev/docs/building-linux.md), because binaries built on Arch
 require an equally new glibc. In that case, prepare the Python bundle inside the
 image too.
 
