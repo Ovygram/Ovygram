@@ -26,6 +26,10 @@ settingsPluginSelectorMargin: margins(16px, 5px, 16px, 5px);
 settingsPluginSelectorBoxWidth: 296px;
 settingsPluginSelectorValueSkip: 8px;
 settingsPluginSelectorArrow: icon {{ "intro_country_dropdown", windowActiveTextFg }};
+settingsPluginMultilineInput: InputField(defaultInputField) {
+	heightMin: 96px;
+	heightMax: 216px;
+}
 
 settingsPluginCardMargin: margins(16px, 4px, 16px, 8px);
 settingsPluginCardRadius: 10px;

@@ -245,12 +245,20 @@ class Button(Node):
 
 
 class Input(Node):
+    """A native text field. Multiline fields keep line breaks in text and change events."""
+
     type = "input"
 
-    def __init__(self, text="", placeholder="", on_change=None, width=None, stretch=None, *, search=False):
+    def __init__(self, text="", placeholder="", on_change=None, width=None, stretch=None, *,
+                 search=False, multiline=False):
+        if search and multiline:
+            raise ValueError(tr("Search fields accept a single line.",
+                                "Поле поиска принимает одну строку."))
         super().__init__(width, stretch, text=str(text), placeholder=str(placeholder))
         if search:
             self.props["search"] = True
+        if multiline:
+            self.props["multiline"] = True
         if on_change is not None:
             self.handlers["change"] = on_change
 
