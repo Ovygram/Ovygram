@@ -61,9 +61,12 @@ Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
   `__description_i18n__`, and `TRANSLATIONS` with `self.tr(...)` /
   `desktop.i18n` (with English as the fallback), and react to
   `language_changed` when labels are registered up front.
-- **Check optional APIs cleanly.** Declare `__desktop_sdk__ = 5` for SDK 5
-  features and use `desktop.supports("module.symbol")` before calling
-  capability-gated operations.
+- **Declare the minimum SDK version.** Set `__desktop_sdk__` to the lowest
+  version that supports the APIs your plugin requires. Keep `5` if SDK 5
+  already meets those requirements; use `6` for SDK 6 features such as the
+  native settings fields in [`native_settings`](native_settings.ovyplugin).
+- **Check optional APIs cleanly.** Use `desktop.supports("module.symbol")`
+  before calling capability-gated operations.
 - **Everything cleans up on unload.** Hooks, subscriptions, menu items, panel
   buttons, notification rules, actions, surfaces, and timers belong to the
   plugin installation and are removed automatically when unloaded.

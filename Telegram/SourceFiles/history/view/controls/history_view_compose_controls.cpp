@@ -4655,7 +4655,18 @@ void ComposeControls::initVoiceRecordBar() {
 		updateAiButtonVisibility();
 		updateSendAsFileVisibility();
 		updateExpandButtonVisibility();
+#ifdef OVYGRAM_ENABLED
+		// The record bar can hide before the text field is shown again.
+		updateControlsGeometry(_wrap->size());
+#endif // OVYGRAM_ENABLED
 	}, _recordingStateLifetime);
+
+#ifdef OVYGRAM_ENABLED
+	_voiceRecordBar->shownValue(
+	) | rpl::skip(1) | rpl::on_next([=] {
+		updateControlsGeometry(_wrap->size());
+	}, _recordingStateLifetime);
+#endif // OVYGRAM_ENABLED
 
 	_voiceRecordBar->setStartRecordingFilter([=] {
 		return _history ? _history->peer.get() : nullptr;
@@ -5282,8 +5293,12 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 			? (_st.starsSkip + _starsReaction->width())
 			: 0);
 #ifdef OVYGRAM_ENABLED
-	const auto panelPeer = (_history && !_hidden.current() && !_recording.current()
-		&& !_field->isHidden() && !hideExtraButtons()) ? _history->peer.get() : nullptr;
+	const auto panelPeer = (_history
+		&& !_hidden.current()
+		&& !_recording.current()
+		&& _voiceRecordBar->isHidden()
+		&& !_field->isHidden()
+		&& !hideExtraButtons()) ? _history->peer.get() : nullptr;
 	const auto panelBudget = std::max(0, std::min(size.width() / 3,
 		nativeFieldWidth - 2 * _st.attach.height));
 	const auto panelWidth = Ovygram::PanelButtons::Prepare(

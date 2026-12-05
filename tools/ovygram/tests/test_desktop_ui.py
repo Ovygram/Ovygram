@@ -104,6 +104,21 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual(changes, ["аб"])
         self.assertEqual(field.props["text"], "аб")
 
+    def test_multiline_input_preserves_line_breaks(self):
+        changes = []
+        field = ui.Input("One\n\nTwo", on_change=changes.append, multiline=True)
+        dialog = self.as_plugin(self.a, lambda: ui.Dialog(ui.Column(field, ui.Input(search=True))).show())
+        multiline, search = self.commands_list()[-1]["tree"]["children"]
+        self.assertIs(multiline["multiline"], True)
+        self.assertEqual(multiline["text"], "One\n\nTwo")
+        self.assertNotIn("multiline", search)
+        value = "  First line\n\nSecond line\n"
+        self.event(installation_id=self.a, object_id=dialog.id, node_id=field.id, type="change", value=value)
+        self.assertEqual(changes, [value])
+        self.assertEqual(field.props["text"], value)
+        with self.assertRaises(ValueError):
+            ui.Input(search=True, multiline=True)
+
     def test_events_from_another_plugin_are_ignored(self):
         clicks = []
         button = ui.Button("x", on_click=lambda: clicks.append(True))

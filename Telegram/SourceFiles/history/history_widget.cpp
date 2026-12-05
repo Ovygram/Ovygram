@@ -1548,6 +1548,12 @@ void HistoryWidget::initVoiceRecordBar() {
 	}, _recordingStateLifetime);
 
 	_voiceRecordBar->hideFast();
+#ifdef OVYGRAM_ENABLED
+	_voiceRecordBar->shownValue(
+	) | rpl::skip(1) | rpl::on_next([=] {
+		updateFieldSize();
+	}, _recordingStateLifetime);
+#endif // OVYGRAM_ENABLED
 }
 
 void HistoryWidget::initAiButton() {
@@ -7990,8 +7996,9 @@ void HistoryWidget::updateFieldSize() {
 		_fieldDisabled->resize(width(), st::historySendSize.height());
 	}
 #ifdef OVYGRAM_ENABLED
-	const auto pluginPeer = (_fieldDisabled || _field->isHidden() || _voiceRecordBar->isActive())
-		? nullptr : _peer;
+	const auto pluginPeer = (_fieldDisabled
+		|| _field->isHidden()
+		|| !_voiceRecordBar->isHidden()) ? nullptr : _peer;
 	_pluginComposeWidth = Ovygram::PanelButtons::Prepare(this, pluginPeer,
 		std::min(width() / 3, std::max(0, fieldWidth - style::ConvertScale(100))),
 		_attachToggle->height());

@@ -62,7 +62,8 @@ class Button(Node):
 
 class Input(Node):
     def __init__(self, text: str = "", placeholder: str = "", on_change: Callable[[str], Any] | None = None,
-                 width: Width = None, stretch: int | None = None, *, search: bool = False) -> None: ...
+                 width: Width = None, stretch: int | None = None, *, search: bool = False,
+                 multiline: bool = False) -> None: ...
 
 class Switch(Node):
     def __init__(self, text: Any, value: bool = False, on_toggle: Callable[[bool], Any] | None = None,
