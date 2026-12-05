@@ -114,10 +114,10 @@ install -Dm644 bindings/cpp-experimental/* -t install/include/wallet_engine/
 cd ../..
 ```
 
-Telegram Desktop 7.5.0 also needs the `tinyasr` and `tinylid` libraries
-and their C headers when configuring a packaged build. Use the revisions in
-`Telegram/build/prepare/prepare.py`; the packaged CMake target expects
-`tinyasr.h` and `tinylid.h` under the dependency include prefix.
+Packaged Telegram Desktop 7.5.1 builds need the `tinyasr`, `tinylid`, `tmath`
+and `tmarkdown` libraries and their C headers. Use the revisions in
+`Telegram/build/prepare/prepare.py` and install the headers under the
+dependency include prefix expected by the upstream CMake targets.
 
 ### Bundled Python
 
@@ -200,11 +200,11 @@ dependency group. A Debug cache does not replace finished Release dependencies.
 Preparing all dependencies from scratch and compiling the client can together
 exceed 345 minutes, even if the compiler reports no errors.
 
-The v7.5.0 Windows Release workflow can seed all three dependency groups from
+The v7.5.1 Windows Release workflow can seed all three dependency groups from
 the v7.4.6 snapshots on a matching toolchain and workspace. The pinned recipe
 checks the stage keys and prepares updated Qt 6.12, Opus, FFmpeg, OpenAL,
-WebRTC and Rust speech dependencies. The Qt version stays the same, but
-its upstream patches changed and invalidate the previous Qt stage.
+WebRTC and Rust dependencies. The Rust archive now includes `tmath` and
+`tmarkdown`. Updated upstream Qt patches invalidate the previous Qt stage.
 
 If an attempt reached client compilation and stopped with
 `Build time allowance exhausted`, check that the `foundation`, `qt` and `extras`
@@ -221,5 +221,5 @@ caches may not fit after a toolchain or recipe change.
 
 The `plugins` mode builds Ovygram, and `build` builds the unchanged pinned
 Telegram baseline. Their archive names for this version are
-`ovygram-0.1.2-7.5.0-win64-release.zip` and
-`upstream-baseline-7.5.0-win64-debug.zip` respectively.
+`ovygram-0.1.2-7.5.1-win64-release.zip` and
+`upstream-baseline-7.5.1-win64-debug.zip` respectively.

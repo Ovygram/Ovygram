@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ startsWith(inputs.mode, 'plugin') && github.repository || 'telegramdesktop/tdesktop' }}
-          ref: ${{ startsWith(inputs.mode, 'plugin') && github.sha || 'd9e3a015e30b62e3af643e71d5198bc1c883a09a' }}
+          ref: ${{ startsWith(inputs.mode, 'plugin') && github.sha || 'ba156448df18114601c1ede75cfc7a654a553ed1' }}
           submodules: recursive
           path: TBuild/tdesktop
           persist-credentials: false

@@ -209,6 +209,7 @@ private:
 	Session *findSession(ShiftedDcId shiftedDcId);
 	not_null<Session*> startSession(ShiftedDcId shiftedDcId);
 	void scheduleSessionDestroy(ShiftedDcId shiftedDcId);
+	[[nodiscard]] ShiftedDcId chooseDestroyKeyDcId(DcId dcId) const;
 	[[nodiscard]] not_null<QThread*> getThreadForDc(ShiftedDcId shiftedDcId);
 
 	void applyDomainIps(
@@ -249,7 +250,7 @@ private:
 	rpl::variable<DcId> _mainDcId = Fields::kDefaultMainDc;
 	bool _mainDcIdForced = false;
 	base::flat_map<DcId, std::unique_ptr<Dcenter>> _dcenters;
-	std::vector<std::unique_ptr<Dcenter>> _dcentersToDestroy;
+	base::flat_map<ShiftedDcId, std::unique_ptr<Dcenter>> _dcentersToDestroy;
 	rpl::event_stream<DcId> _dcTemporaryKeyChanged;
 
 	Session *_mainSession = nullptr;
@@ -365,13 +366,7 @@ Instance::Private::Private(
 		auto dcId = key->dcId();
 		auto shiftedDcId = dcId;
 		if (isKeysDestroyer()) {
-			shiftedDcId = MTP::destroyKeyNextDcId(shiftedDcId);
-
-			// There could be several keys for one dc if we're destroying them.
-			// Place them all in separate shiftedDcId so that they won't conflict.
-			while (_keysForWrite.find(shiftedDcId) != _keysForWrite.cend()) {
-				shiftedDcId = MTP::destroyKeyNextDcId(shiftedDcId);
-			}
+			shiftedDcId = chooseDestroyKeyDcId(dcId);
 		}
 		_keysForWrite[shiftedDcId] = key;
 		addDc(shiftedDcId, std::move(key));
@@ -836,7 +831,7 @@ not_null<Dcenter*> Instance::Private::addDc(
 void Instance::Private::removeDc(ShiftedDcId shiftedDcId) {
 	const auto i = _dcenters.find(shiftedDcId);
 	if (i != _dcenters.end()) {
-		_dcentersToDestroy.push_back(std::move(i->second));
+		_dcentersToDestroy.emplace(shiftedDcId, std::move(i->second));
 		_dcenters.erase(i);
 	}
 }
@@ -912,14 +907,7 @@ void Instance::Private::addKeysForDestroy(AuthKeysList &&keys) {
 	Expects(isKeysDestroyer());
 
 	for (auto &key : keys) {
-		const auto dcId = key->dcId();
-		auto shiftedDcId = MTP::destroyKeyNextDcId(dcId);
-
-		// There could be several keys for one dc if we're destroying them.
-		// Place them all in separate shiftedDcId so that they won't conflict.
-		while (_keysForWrite.find(shiftedDcId) != _keysForWrite.cend()) {
-			shiftedDcId = MTP::destroyKeyNextDcId(shiftedDcId);
-		}
+		const auto shiftedDcId = chooseDestroyKeyDcId(key->dcId());
 		_keysForWrite[shiftedDcId] = key;
 
 		addDc(shiftedDcId, std::move(key));
@@ -1854,6 +1842,16 @@ void Instance::Private::scheduleSessionDestroy(ShiftedDcId shiftedDcId) {
 	});
 }
 
+ShiftedDcId Instance::Private::chooseDestroyKeyDcId(DcId dcId) const {
+	auto result = MTP::destroyKeyNextDcId(dcId);
+
+	// Several keys for one dc each get a separate shiftedDcId.
+	while (_keysForWrite.contains(result)
+		|| _dcentersToDestroy.contains(result)) {
+		result = MTP::destroyKeyNextDcId(result);
+	}
+	return result;
+}
 
 not_null<QThread*> Instance::Private::getThreadForDc(
 		ShiftedDcId shiftedDcId) {
@@ -1965,8 +1963,10 @@ void Instance::Private::performKeyDestroy(ShiftedDcId shiftedDcId) {
 void Instance::Private::completedKeyDestroy(ShiftedDcId shiftedDcId) {
 	Expects(isKeysDestroyer());
 
+	if (!_keysForWrite.remove(shiftedDcId)) {
+		return;
+	}
 	removeDc(shiftedDcId);
-	_keysForWrite.erase(shiftedDcId);
 	killSession(shiftedDcId);
 	if (_dcenters.empty()) {
 		_allKeysDestroyed.fire({});

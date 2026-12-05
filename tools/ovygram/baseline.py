@@ -23,8 +23,8 @@ def read_version_constant(name, repo_root=None):
     return match.group(1)
 
 
-UPSTREAM = 'd9e3a015e30b62e3af643e71d5198bc1c883a09a'
-CLIENT_VERSION = '7.5.0'
+UPSTREAM = 'ba156448df18114601c1ede75cfc7a654a553ed1'
+CLIENT_VERSION = '7.5.1'
 OVYGRAM_VERSION = read_version_constant('OvygramVersionStr')
 GIB = 1024 ** 3
 # The engines set update=none for their JavaScript conformance suites.
@@ -241,7 +241,7 @@ def release_cache_identity(debug_identity):
 def release_seed_identity(build_root, toolchain):
     # The v7.4.6 snapshots store absolute paths. On the same toolchain and
     # workspace, prepare.py rebuilds the stages whose recipe or inputs changed.
-    if (CLIENT_VERSION == '7.5.0'
+    if (CLIENT_VERSION == '7.5.1'
             and str(build_root).lower() == r'd:\a\ovygram\ovygram\tbuild'
             and toolchain['image'] == 'win25-vs2026'
             and toolchain['msvc'] == '14.44.35207'

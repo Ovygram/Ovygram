@@ -8,7 +8,7 @@ import zipfile
 GROUPS = ('foundation', 'qt', 'extras')
 EXTRAS = {
     'tg_owt', 'ada', 'tde2e', 'tlottie', 'wallet-engine',
-    'tinyasr', 'tinylid', 'tdesktop_rust',
+    'tinyasr', 'tinylid', 'tmath', 'tmarkdown', 'tdesktop_rust',
 }
 MAX_ARCHIVE = 5 * 1024 ** 3 // 2
 
