@@ -785,6 +785,7 @@ class DesktopUiTests(unittest.TestCase):
         updated = self.commands_list()[-1]
         self.assertEqual((updated["rule_id"], updated["text"], updated["width"], updated["enabled"]),
                          (button.id, "✓", 64, False))
+        self.assertNotIn("icon", updated)
         self.event(installation_id=self.a, type="panel_button_click", rule_id=button.id, value=value)
         self.assertEqual(clicks, [])
         button.update(enabled=True)
@@ -802,6 +803,17 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual(len(clicks), 1)
         with self.assertRaises(ui.ObjectDestroyed):
             button.show()
+
+    def test_panel_button_keeps_its_native_icon_when_the_label_changes(self):
+        button = self.as_plugin(self.a, lambda: ui.add_panel_button(
+            "chat.top_bar", "Notes", lambda _: None, icon="notes"))
+        self.assertEqual(self.commands_list()[-1]["icon"], "notes")
+        button.update(text="Заметки", tooltip="Заметки")
+        updated = self.commands_list()[-1]
+        self.assertEqual((updated["icon"], updated["text"]), ("notes", "Заметки"))
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.add_panel_button(
+                "compose", "Notes", lambda _: None, icon="notes"))
 
     def test_panel_buttons_of_same_plugin_installations_are_independent(self):
         other = self.manager.install(str(self.root / "plugin_a.ovyplugin"), separate=True)
