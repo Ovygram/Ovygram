@@ -27,7 +27,7 @@ settingsPluginSelectorBoxWidth: 296px;
 settingsPluginSelectorValueSkip: 8px;
 settingsPluginSelectorArrow: icon {{ "intro_country_dropdown", windowActiveTextFg }};
 settingsPluginMultilineInput: InputField(defaultInputField) {
-	heightMin: 96px;
+	heightMin: 48px;
 	heightMax: 216px;
 }
 
