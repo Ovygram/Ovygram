@@ -439,7 +439,7 @@ def main():
                             'ovygram/plugin_management_view', 'ovygram/plugin_proxy_view',
                             'ovygram/plugin_list_visibility', 'ovygram/plugin_media',
                             'ovygram/plugin_panel_buttons', 'ovygram/plugin_search',
-                            'settings/sections/settings_advanced',
+                            'settings/sections/settings_advanced', 'settings/sections/settings_extra_features',
                             'settings/sections/settings_main', 'settings/sections/settings_plugins',
                             'api/api_plugins', 'api/api_updates', 'mtproto/mtp_instance',
                             'mtproto/session', 'dialogs/dialogs_widget', 'dialogs/dialogs_inner_widget',

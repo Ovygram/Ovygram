@@ -5,8 +5,10 @@
 #include "ovygram/protected_ui.h"
 #include "platform/platform_specific.h"
 #include "settings/settings_common_session.h"
+#include "ui/layers/generic_box.h"
 #include "ui/ui_utility.h"
 #include "ui/wrap/vertical_layout.h"
+#include "window/window_session_controller.h"
 
 namespace Settings {
 namespace {
@@ -24,8 +26,8 @@ public:
 			Platform::ScreenshotProtectionSupported(),
 			Ovygram::ExtraFeatureValue,
 			Ovygram::SetExtraFeatureEnabled,
-			[this](auto build) {
-				controller()->show(Box([build = std::move(build)](not_null<Ui::GenericBox*> box) {
+			[controller](Fn<void(not_null<Ui::GenericBox*>)> build) {
+				controller->show(Box([build = std::move(build)](not_null<Ui::GenericBox*> box) {
 					Ovygram::ProtectSurface(box);
 					build(box);
 				}), Ui::LayerOption::KeepOther);
