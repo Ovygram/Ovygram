@@ -1780,8 +1780,7 @@ void Preview::verify() {
 		}
 	} else if (_scenario == u"history-start"_q) {
 		if (_captureWindow) {
-			const auto action = _messageMenu->actions().front();
-			action->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+			_messageMenu->items().front()->setClicked(Ui::Menu::TriggeredSource::Keyboard);
 			QApplication::processEvents();
 			_captureWindow.clear();
 		}
