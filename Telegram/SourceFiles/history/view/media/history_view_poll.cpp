@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_poll.h"
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
+
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h" // TextContext
 #include "data/data_cloud_file.h"
@@ -1824,7 +1828,8 @@ struct Poll::Options : public Poll::Part {
 	[[nodiscard]] int countAnswerContentWidth(int innerWidth) const;
 	[[nodiscard]] int countVotesExtraHeight(
 		const Answer &answer,
-		int textWidth) const;
+		int textWidth,
+		bool showVoterAvatars) const;
 
 	struct AnswerGeometry {
 		int height = 0;
@@ -1908,6 +1913,7 @@ struct Poll::Options : public Poll::Part {
 	bool _anyAnswerHasMedia = false;
 	bool _hasSelected = false;
 	bool _votedFromHere = false;
+	bool _showNumbersBeforeVoting = false;
 };
 
 int Poll::Options::countHeight(int innerWidth) const {
@@ -2204,6 +2210,13 @@ Poll::Poll(
 		_headerPart->updateDescription();
 	}
 	history()->owner().registerPollView(_poll, _parent);
+#ifdef OVYGRAM_ENABLED
+	Ovygram::ExtraFeatureValue(Ovygram::ExtraFeature::PollResults
+	) | rpl::skip(1) | rpl::on_next([=] {
+		_optionsPart->updateAnswerVotes();
+		history()->owner().requestViewResize(_parent);
+	}, _earlyResultsLifetime);
+#endif
 }
 
 QSize Poll::countOptimalSize() {
@@ -2404,16 +2417,17 @@ int Poll::Options::countAnswerContentWidth(int innerWidth) const {
 
 int Poll::Options::countVotesExtraHeight(
 		const Answer &answer,
-		int textWidth) const {
+		int textWidth,
+		bool showVoterAvatars) const {
+	const auto voterCount = showVoterAvatars ? int(answer.recentVoters.size()) : 0;
 	if (answer.votesCountString.isEmpty()
-		&& answer.recentVoters.empty()) {
+		&& !voterCount) {
 		return 0;
 	}
 	const auto lineWidths = answer.text.countLineWidths(textWidth);
 	if (lineWidths.empty()) {
 		return 0;
 	}
-	const auto voterCount = int(answer.recentVoters.size());
 	const auto &ust = st::historyPollAnswerUserpics;
 	const auto userpicsWidth = voterCount
 		? (ust.size + (voterCount - 1) * (ust.size - ust.shift))
@@ -2444,10 +2458,11 @@ auto Poll::Options::countAnswerGeometry(
 	const auto textHeight = answer.text.countHeight(textWidth);
 	const auto multiline = (textHeight
 		> st::historyPollPercentFont->height);
-	const auto votesExtra = _owner->showVotes()
-		? countVotesExtraHeight(answer, textWidth)
+	const auto showVotes = _owner->showVotes();
+	const auto votesExtra = (showVotes || _showNumbersBeforeVoting)
+		? countVotesExtraHeight(answer, textWidth, showVotes)
 		: 0;
-	const auto fillingWithChoice = (_owner->showVotes()
+	const auto fillingWithChoice = (showVotes
 		&& (media || multiline || votesExtra))
 		? (std::max(textHeight, st::historyPollPercentFont->height)
 			+ votesExtra
@@ -2458,8 +2473,9 @@ auto Poll::Options::countAnswerGeometry(
 	const auto textTop = padding.top()
 		+ std::max(0, (media - textHeight) / 2);
 	const auto mediaTop = textTop + (textHeight - media) / 2;
+	const auto optionHeight = textHeight + (_showNumbersBeforeVoting ? votesExtra : 0);
 	const auto bottom = std::max(
-		textTop + std::max(textHeight, fillingWithChoice),
+		textTop + std::max(optionHeight, fillingWithChoice),
 		mediaTop + media);
 	const auto height = bottom + padding.bottom();
 	const auto thickness = st::historyPollFillingHeight;
@@ -2477,7 +2493,7 @@ auto Poll::Options::countAnswerGeometry(
 		.height = height,
 		.textTop = textTop,
 		.mediaTop = mediaTop,
-		.fillingOverflow = _owner->showVotes()
+		.fillingOverflow = showVotes
 			? std::max(0, fillingBottom - height)
 			: 0,
 	};
@@ -3363,14 +3379,17 @@ void Poll::Options::updateAnswerVotesFromOriginal(
 	answer.chosen = original.chosen;
 	answer.votes = original.votes;
 	answer.filling = percent / 100.;
-	if (_owner->showVotes() && answer.votes) {
-		answer.votesCountString = Lang::FormatCountDecimal(answer.votes);
-		answer.votesCountWidth = st::normalFont->width(
-			answer.votesCountString);
-	} else {
-		answer.votesCountString.clear();
-		answer.votesCountWidth = 0;
+	auto votesCount = (_owner->showVotes() && answer.votes)
+		? Lang::FormatCountDecimal(answer.votes)
+		: QString();
+#ifdef OVYGRAM_ENABLED
+	if (_showNumbersBeforeVoting) {
+		votesCount = Ovygram::FormatInlinePollVotes(
+			percent, Lang::FormatCountDecimal(answer.votes));
 	}
+#endif
+	answer.votesCountString = std::move(votesCount);
+	answer.votesCountWidth = st::normalFont->width(answer.votesCountString);
 	const auto changed = !ranges::equal(
 		answer.recentVoters,
 		original.recentVoters,
@@ -3405,6 +3424,23 @@ void Poll::Options::updateAnswerVotes() {
 		&& ranges::all_of(_owner->_poll->answers, [=](const PollAnswer &a) {
 			return a.votes <= totalVotes;
 		});
+#ifdef OVYGRAM_ENABLED
+	_showNumbersBeforeVoting = [&] {
+		if (!showPercent || !_owner->canVote() || _owner->_poll->hideResultsUntilClose()
+			|| !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::PollResults)) {
+			return false;
+		}
+		auto totalOptions = int64(0);
+		for (const auto &answer : _owner->_poll->answers) {
+			if (!answer.votesKnown || answer.votes < 0) {
+				return false;
+			}
+			totalOptions += answer.votes;
+		}
+		return _owner->_poll->multiChoice() ? totalOptions >= totalVotes
+			: totalOptions == totalVotes;
+	}();
+#endif
 	const auto maxVotes = std::max(1, ranges::max_element(
 		_owner->_poll->answers,
 		ranges::less(),
@@ -3747,7 +3783,8 @@ void Poll::Options::paintAnswer(
 		> st::historyPollPercentFont->height);
 	const auto votesExtraHeight = countVotesExtraHeight(
 		answer,
-		textWidth);
+		textWidth,
+		!_showNumbersBeforeVoting);
 	const auto fillingContentHeight = (multilineAnswer || votesExtraHeight)
 		? (textContentHeight + votesExtraHeight)
 		: textContentHeight;
@@ -3774,7 +3811,8 @@ void Poll::Options::paintAnswer(
 		if (answer.votesCountString.isEmpty()) {
 			return;
 		}
-		if (!answer.recentVoters.empty()) {
+		const auto showVoterAvatars = !_showNumbersBeforeVoting;
+		if (showVoterAvatars && !answer.recentVoters.empty()) {
 			if (NeedRegenerateUserpics(
 					answer.recentVotersImage,
 					answer.recentVoters)) {
@@ -3789,7 +3827,7 @@ void Poll::Options::paintAnswer(
 				}
 			}
 		}
-		const auto userpicsWidth = answer.recentVotersImage.isNull()
+		const auto userpicsWidth = (!showVoterAvatars || answer.recentVotersImage.isNull())
 			? 0
 			: (answer.recentVotersImage.width()
 				/ style::DevicePixelRatio());
@@ -3825,7 +3863,10 @@ void Poll::Options::paintAnswer(
 		}
 	};
 
-	if (animation) {
+	if (_showNumbersBeforeVoting) {
+		paintRadio(p, answer, left, top, textPadding, context);
+		paintVotesCount();
+	} else if (animation) {
 		const auto opacity = animation->opacity.current();
 		if (opacity < 1.) {
 			p.setOpacity(1. - opacity);

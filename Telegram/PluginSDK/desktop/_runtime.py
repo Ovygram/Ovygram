@@ -29,7 +29,9 @@ POINT_BITS = {name: 1 << index for index, name in enumerate((
     "before_send", "before_rpc", "after_rpc", "before_updates", "new_message",
     "edited_message", "deleted_message", "account_changed", "accounts_changed", "chat_changed",
     "reaction_changed", "messages_read", "topic_changed", "selection_changed",
-    "download_started", "download_finished", "theme_changed", "language_changed"))}
+    "download_started", "download_finished", "theme_changed", "language_changed",
+    "before_client_action", "link_opened", "app_state_changed", "interface_event",
+    "plugin_state_changed", "settings_opened"))}
 
 _UPDATE_EVENTS = {
     "updateMessageReactions": "reaction_changed",
@@ -196,7 +198,8 @@ class Runtime:
             if not handler.active or owner is None or not owner.active or handler.installation_id in stack:
                 continue
             request = getattr(current, "request", None)
-            if handler.request and (request is None or request.constructor_name != handler.request):
+            name = getattr(request, "constructor_name", getattr(current, "action", None))
+            if handler.request and name != handler.request:
                 continue
             token = _hook_stack.set((*stack, handler.installation_id))
             try:
@@ -210,7 +213,8 @@ class Runtime:
                 if not isinstance(result, HookResult) or not isinstance(result.strategy, type(DEFAULT)):
                     raise HookError("Хук должен вернуть HookResult.")
                 if result.strategy == CANCEL:
-                    raise HookCancelled(result.reason or "Операция отменена плагином.")
+                    raise HookCancelled(result.reason or "Операция отменена плагином.",
+                                        handler.installation_id)
                 if result.strategy in (MODIFY, MODIFY_FINAL):
                     validate(result.value, original)
                     current = copy.deepcopy(result.value)
@@ -505,7 +509,7 @@ class Runtime:
                       int(message["chat_id"]) if message is not None else
                       int(event["chat_id"]) if event.get("chat_id") is not None else None,
                       details=event.get("details", {}))
-        self.emit(event["point"], value)
+        self.emit(event["point"], value, event.get("installation_id"))
 
     def update_event(self, event):
         from .models import Event, Message, message_from_tl
@@ -557,7 +561,7 @@ class Runtime:
             message = Message(account, value.id, chat_id, value.message, value.date, value.out)
             self.emit("new_message", Event(account, message=message, chat_id=chat_id))
 
-    def emit(self, point, event):
+    def emit(self, point, event, installation_id=None):
         if point == "new_message" and event.message is not None:
             key = (event.account_id, event.message.chat_id, event.message.id)
             if key in self.seen_messages:
@@ -567,7 +571,8 @@ class Runtime:
                 self.seen_messages.popitem(last=False)
         for handler in self.handlers(point):
             owner = self.contexts.get(handler.installation_id)
-            if not handler.active or owner is None or not owner.active:
+            if (not handler.active or owner is None or not owner.active or
+                    (installation_id is not None and handler.installation_id != installation_id)):
                 continue
             try:
                 result = self.call(owner, handler.callback, copy.deepcopy(event))
@@ -708,6 +713,29 @@ class Runtime:
     @staticmethod
     def log_hook_skip(point, error):
         print(f"Ovygram: {point} skipped, can't decode TL: {error}", file=sys.stderr)
+
+    def client_action(self, request):
+        from .actions import ClientActionContext
+        from ovygram_i18n import tr
+        value = ClientActionContext(
+            request["action"], str(request.get("account_id", "")),
+            int(request["chat_id"]) if request.get("chat_id") else None,
+            request.get("message_id"), request.get("text"), request.get("details", {}))
+
+        def validate(changed, original):
+            if (not isinstance(changed, ClientActionContext)
+                    or changed.action != original.action or changed.account_id != original.account_id
+                    or changed.chat_id != original.chat_id or changed.message_id != original.message_id
+                    or changed.details != original.details or original.text is None
+                    or not isinstance(changed.text, str) or len(changed.text.encode("utf-16-le")) > 65536):
+                raise HookError(tr("Only the action text can be replaced.",
+                                   "Заменить можно только текст действия."))
+
+        try:
+            changed = self.hooks("before_client_action", value, validate)
+        except HookCancelled as error:
+            return {"cancelled": True, "installation_id": error.installation_id}
+        return {"text": changed.text} if changed.text != value.text else {}
 
     def native_hook(self, request):
         point = request["point"]

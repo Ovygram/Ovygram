@@ -35,6 +35,7 @@ struct MessageInfo {
 	std::vector<std::pair<QString, QString>> rows;
 	QString text;
 	bool allowCopy = true;
+	rpl::producer<std::pair<QString, QString>> mediaDate;
 };
 
 void AddMessageInfoMenuItem(

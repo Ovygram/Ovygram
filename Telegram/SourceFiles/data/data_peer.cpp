@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
 
 #include "api/api_sensitive_content.h"
 #include "data/data_user.h"
@@ -1767,6 +1770,15 @@ void PeerData::processTopics(const MTPVector<MTPForumTopic> &topics) {
 }
 
 bool PeerData::allowsForwarding() const {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::SaveProtectedMedia)) {
+		return true;
+	}
+#endif
+	return allowsForwardingRaw();
+}
+
+bool PeerData::allowsForwardingRaw() const {
 	if (const auto user = asUser()) {
 		return user->allowsForwarding();
 	} else if (const auto channel = asChannel()) {

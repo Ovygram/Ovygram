@@ -1,3 +1,5 @@
+#include "ovygram/plugin_text.h"
+
 #include "ovygram/plugin_ui.h"
 #include "window/notifications_manager.h"
 #include <QtWidgets/QBoxLayout>
@@ -275,6 +277,7 @@ void PluginUi::handle(const QJsonObject &command) {
 		ChatListFilter::RemovePlugin(command.value(u"installation_id"_q).toString());
 		MessageDecorations::RemovePlugin(command.value(u"installation_id"_q).toString());
 		Actions::RemovePlugin(command.value(u"installation_id"_q).toString());
+		PluginText::RemovePlugin(command.value(u"installation_id"_q).toString());
 		Menus::RemovePlugin(command.value(u"installation_id"_q).toString());
 		PanelButtons::RemovePlugin(command.value(u"installation_id"_q).toString());
 		Window::Notifications::RemovePluginNotificationRules(command.value(u"installation_id"_q).toString());
@@ -287,6 +290,8 @@ void PluginUi::handle(const QJsonObject &command) {
 		Actions::Remove(command.value(u"installation_id"_q).toString(), command.value(u"rule_id"_q).toString());
 	} else if (method == u"ui.notification.add"_q || method == u"ui.notification.remove"_q) {
 		Window::Notifications::SetPluginNotificationRule(command);
+	} else if (method.startsWith(u"ui.text_override."_q)) {
+		PluginText::Handle(command);
 	} else if (method.startsWith(u"ui.menu."_q)) {
 		Menus::Handle(command);
 	} else if (method.startsWith(u"ui.panel."_q)) {

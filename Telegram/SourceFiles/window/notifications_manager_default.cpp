@@ -109,7 +109,8 @@ Manager::QueuedNotification::QueuedNotification(NotificationFields &&fields)
 , forwardedCount(fields.forwardedCount)
 , fromScheduled(reaction.empty() && (fields.item->out() || peer->isSelf())
 	&& fields.item->isFromScheduled())
-, ordinaryMessage(!fields.reactionFrom && fields.pollVoteOption.isEmpty() && !fields.forwardedCount) {
+, ordinaryMessage(!fields.reactionFrom && fields.pollVoteOption.isEmpty() && !fields.forwardedCount)
+, pluginText(std::move(fields.pluginText)) {
 }
 
 QPixmap Manager::hiddenUserpicPlaceholder() const {
@@ -261,6 +262,7 @@ void Manager::showNextFromQueue() {
 			queued.forwardedCount,
 			queued.fromScheduled,
 			queued.ordinaryMessage,
+			std::move(queued.pluginText),
 			startPosition,
 			startShift,
 			shiftDirection));
@@ -677,6 +679,7 @@ Notification::Notification(
 	int forwardedCount,
 	bool fromScheduled,
 	bool ordinaryMessage,
+	std::optional<QString> pluginText,
 	QPoint startPosition,
 	int shift,
 	Direction shiftDirection)
@@ -695,6 +698,7 @@ Notification::Notification(
 , _forwardedCount(forwardedCount)
 , _fromScheduled(fromScheduled)
 , _ordinaryMessage(ordinaryMessage)
+, _pluginText(std::move(pluginText))
 , _close(this, st::notifyClose)
 , _reply(this, tr::lng_notification_reply(), st::defaultBoxButton) {
 	_reply->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
@@ -977,7 +981,9 @@ void Notification::updateNotifyDisplay() {
 				itemWidth,
 				2 * st::dialogsTextFont->height);
 			const auto replacement = (_item && _ordinaryMessage)
-				? manager()->pluginPreview(_item, options)
+				? (_pluginText && !options.hideMessageText && !options.hideNameAndPhoto
+						&& !options.spoilerLoginCode && !Core::App().screenIsLocked()
+					? _pluginText : manager()->pluginPreview(_item, options))
 				: std::nullopt;
 			const auto text = replacement
 				? TextWithEntities{ *replacement }

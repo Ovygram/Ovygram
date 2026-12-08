@@ -14,6 +14,16 @@ class PopupMenu;
 
 namespace Ovygram {
 
+[[nodiscard]] inline bool MatchesPluginMessageMenuSelection(
+		const QString &when,
+		bool hasText,
+		bool hasMessages) {
+	return when.isEmpty()
+		|| (when == QStringLiteral("text_selected") && hasText)
+		|| (when == QStringLiteral("messages_selected") && hasMessages);
+}
+
+
 struct PluginPopupMenuAnchor {
 	QString action;
 	bool after = false;

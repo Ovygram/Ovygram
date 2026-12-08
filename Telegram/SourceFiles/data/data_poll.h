@@ -54,6 +54,9 @@ struct PollAnswer {
 	PeerData *addedBy = nullptr;
 	TimeId addedDate = 0;
 	int votes = 0;
+#ifdef OVYGRAM_ENABLED
+	bool votesKnown = false;
+#endif
 	bool chosen = false;
 	bool correct = false;
 };

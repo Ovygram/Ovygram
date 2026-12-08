@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "core/ui_integration.h"
 
 #include "api/api_text_entities.h"
@@ -460,9 +462,24 @@ bool UiIntegration::handleUrlClick(
 		const QVariant &context) {
 	// Only our own token may be added below, never one that came with it,
 	// unless the url itself was given to us by the server for this login.
-	const auto url = context.value<ClickHandlerContext>().keepWebAuthTokens
-		? original
-		: UrlWithoutWebAuthTokens(original);
+	const auto click = context.value<ClickHandlerContext>();
+	auto url = click.keepWebAuthTokens ? original : UrlWithoutWebAuthTokens(original);
+#ifdef OVYGRAM_ENABLED
+	const auto first = QUrl(url);
+	if (!click.keepWebAuthTokens && (first.scheme() == u"http"_q || first.scheme() == u"https"_q)
+		&& !Core::TryConvertUrlToLocal(url).startsWith(u"tg://"_q, Qt::CaseInsensitive)) {
+		const auto decision = Ovygram::BeforeClientAction(u"open_external_link"_q, nullptr, nullptr, url);
+		if (decision.cancelled) return true;
+		if (decision.text) {
+			const auto replacement = QUrl(*decision.text, QUrl::StrictMode);
+			if (replacement.isValid() && !replacement.host().isEmpty()
+				&& (replacement.scheme() == u"https"_q || replacement.scheme() == u"http"_q)
+				&& replacement.userInfo().isEmpty()) {
+				url = UrlWithoutWebAuthTokens(*decision.text);
+			}
+		}
+	}
+#endif // OVYGRAM_ENABLED
 	const auto local = Core::TryConvertUrlToLocal(url);
 	if (Core::InternalPassportOrOAuthLink(local)) {
 		return true;

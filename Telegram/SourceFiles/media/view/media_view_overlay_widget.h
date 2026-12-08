@@ -591,6 +591,8 @@ private:
 
 	[[nodiscard]] bool hasCopyMediaRestriction(
 		bool skipPremiumCheck = false) const;
+	[[nodiscard]] bool hasSaveMediaRestriction(
+		bool skipPremiumCheck = false) const;
 	[[nodiscard]] bool showCopyMediaRestriction(
 		bool skipPRemiumCheck = false);
 

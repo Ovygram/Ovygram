@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "history/view/controls/history_view_compose_controls.h"
 
 #ifdef OVYGRAM_ENABLED
@@ -6286,6 +6288,10 @@ void ComposeControls::replyToMessage(FullReplyTo id) {
 	id.topicRootId = _topicRootId;
 	id.monoforumPeerId = _monoforumPeerId;
 #ifdef OVYGRAM_ENABLED
+	if (id.replying() && Ovygram::BeforeClientAction(u"reply"_q, _history->peer,
+			_history->owner().message(id.messageId)).cancelled) {
+		return;
+	}
 	if (id.replying() && _stackedDrafts && !isEditingMessage()
 		&& _stackedDrafts->replyToFocused(id)) {
 		return;

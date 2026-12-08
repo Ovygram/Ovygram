@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "history/view/history_view_list_widget.h"
 
 #include "history/view/history_view_about_view.h"
@@ -2048,6 +2050,12 @@ void ListWidget::changeSelection(
 	if (action == SelectAction::Select) {
 		auto already = int(applyTo.size());
 		if (isGoodForSelection(applyTo, item, already)) {
+#ifdef OVYGRAM_ENABLED
+			if (&applyTo == &_selected && Ovygram::BeforeClientAction(
+					u"select_message"_q, nullptr, item).cancelled) {
+				return;
+			}
+#endif // OVYGRAM_ENABLED
 			addToSelection(applyTo, item);
 		}
 	} else {
@@ -4008,6 +4016,21 @@ void ListWidget::copySelectedText(bool withImageText) {
 	if (text.empty() && (!withImageText || text.images.empty())) {
 		return;
 	}
+#ifdef OVYGRAM_ENABLED
+	if (!withImageText && Ovygram::HasPluginClientActions()) {
+		const auto selected = _selectedTextItem ? MessageIdsList() : getSelectedIds();
+		const auto source = !selected.empty()
+			? session().data().message(selected.front())
+			: _selectedTextItem;
+		const auto decision = Ovygram::BeforeClientAction(
+			u"copy_text"_q, nullptr, source, text.composed().rich.text);
+		if (decision.cancelled) return;
+		if (decision.text) {
+			QGuiApplication::clipboard()->setText(*decision.text);
+			return;
+		}
+	}
+#endif // OVYGRAM_ENABLED
 	CopySelection({
 		.show = _delegate->listUiShow(),
 		.session = &session(),
@@ -4487,6 +4510,12 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		: _overElement
 		? _overElement->data().get()
 		: nullptr;
+#ifdef OVYGRAM_ENABLED
+	if (overItem && Ovygram::BeforeClientAction(
+			u"message_menu"_q, nullptr, overItem).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	if (link
 		&& link->property(kFastShareProperty).value<bool>()
 		&& overItem) {

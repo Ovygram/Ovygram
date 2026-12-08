@@ -6,10 +6,15 @@
 #include "data/data_document.h"
 #include "data/data_photo.h"
 #include "data/data_download_manager.h"
+#include "data/data_session.h"
+#include "data/stickers/data_stickers.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
+#include "media/audio/media_audio_track.h"
+#include "media/media_video_frames.h"
+#include "ui/chat/attach/attach_prepare.h"
 #include "media/player/media_player_instance.h"
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install.h"
@@ -22,6 +27,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QUuid>
 #include <QtCore/QTimer>
+#include <QtGui/QImage>
 #include <QtWidgets/QWidget>
 #include <algorithm>
 #include <stdexcept>
@@ -30,6 +36,69 @@ namespace Ovygram {
 namespace {
 bool PickerOpen = false;
 constexpr auto kReadSize = 256 * 1024;
+constexpr auto kLocalMediaLimit = 12 * 1024 * 1024;
+constexpr auto kLocalAudioDuration = 120 * 1000;
+
+QJsonObject CachedDocument(not_null<DocumentData*> document) {
+	const auto sticker = document->sticker();
+	return {
+		{ u"id"_q, QString::number(document->id) },
+		{ u"size"_q, qint64(document->size) },
+		{ u"mime_type"_q, document->mimeString() },
+		{ u"emoji"_q, sticker ? sticker->alt : QString() },
+	};
+}
+
+QJsonValue StickerCache(Main::Session &session, const QString &kind, uint64 setId) {
+	auto &stickers = session.data().stickers();
+	const auto &sets = stickers.sets();
+	auto result = QJsonArray();
+	if (kind == u"set"_q) {
+		const auto i = sets.find(setId);
+		if (i != end(sets)) {
+			for (const auto document : i->second->stickers) result.push_back(CachedDocument(document));
+		}
+	} else if (kind == u"sets"_q) {
+		for (const auto id : stickers.setsOrder()) {
+			const auto i = sets.find(id);
+			if (i == end(sets)) continue;
+			const auto &set = *i->second;
+			result.push_back(QJsonObject{
+				{ u"id"_q, QString::number(id) }, { u"title"_q, set.title },
+				{ u"short_name"_q, set.shortName }, { u"count"_q, set.count },
+			});
+		}
+	} else if (kind == u"gifs"_q) {
+		for (const auto document : stickers.savedGifs()) result.push_back(CachedDocument(document));
+	} else if (kind == u"recent"_q || kind == u"favorites"_q) {
+		const auto i = sets.find(kind == u"recent"_q
+			? Data::Stickers::CloudRecentSetId : Data::Stickers::FavedSetId);
+		if (i != end(sets)) {
+			for (const auto document : i->second->stickers) result.push_back(CachedDocument(document));
+		} else if (kind == u"recent"_q) {
+			for (const auto &[document, index] : stickers.getRecentPack()) {
+				result.push_back(CachedDocument(document));
+			}
+		}
+	}
+	return result;
+}
+
+QJsonObject Probe(const QByteArray &data) {
+	const auto video = Media::Video::ReadFileInfo(QString(), data);
+	if (video.valid()) {
+		return { { u"kind"_q, u"video"_q },
+			{ u"duration_ms"_q, qint64(video.duration) },
+			{ u"width"_q, video.dimensions.width() }, { u"height"_q, video.dimensions.height() } };
+	}
+	const auto audio = Media::Player::PrepareForSending(QString(), data);
+	if (const auto song = std::get_if<Ui::PreparedFileInformation::Song>(&audio.media)) {
+		return { { u"kind"_q, u"audio"_q },
+			{ u"duration_ms"_q, qint64(song->duration) },
+			{ u"title"_q, song->title }, { u"performer"_q, song->performer } };
+	}
+	return {};
+}
 
 QJsonValue Playback(not_null<Main::Session*> session, const QJsonObject &command) {
 	const auto kind = command.value(u"kind"_q).toString();
@@ -84,12 +153,19 @@ QJsonValue Playback(not_null<Main::Session*> session, const QJsonObject &command
 }
 } // namespace
 
+struct PluginMedia::LocalTrack {
+	base::weak_ptr<Main::Session> session;
+	std::unique_ptr<Media::Audio::Track> track;
+};
+
 struct PluginMedia::Grant {
 	base::weak_ptr<Main::Session> session;
 	QString owner;
 	crl::time lastRead = crl::now();
 	std::unique_ptr<QIODevice> device;
+	QString name;
 	qint64 size = 0;
+	bool claimable = false;
 };
 
 PluginMedia::PluginMedia() {
@@ -97,6 +173,9 @@ PluginMedia::PluginMedia() {
 	timer->setInterval(60000);
 	connect(timer, &QTimer::timeout, this, [=] {
 		const auto now = crl::now();
+		std::erase_if(_tracks, [](const auto &entry) {
+			return !entry.second->session || !entry.second->track->isActive();
+		});
 		std::erase_if(_grants, [=](const auto &entry) {
 			return !entry.second->session || now - entry.second->lastRead > 120000;
 		});
@@ -113,22 +192,31 @@ void PluginMedia::pick(
 		not_null<Main::Session*> session,
 		QString installationId,
 		QString name,
+		const QJsonObject &options,
 		Fn<bool()> pending,
 		Result reply,
 		Error fail) {
-	if (InstallationUiActive() || ProtectedSurfaceExists() || Core::App().passcodeLocked()) {
-		throw std::runtime_error("File selection is currently unavailable.");
+	if (PickerOpen || InstallationUiActive() || ProtectedSurfaceExists() || Core::App().passcodeLocked()) {
+		throw std::runtime_error(Tr(u"File selection is currently unavailable."_q,
+			u"Выбор файла сейчас недоступен."_q).toStdString());
 	}
+	const auto multiple = options.value(u"multiple"_q).toBool();
+	const auto description = options.value(u"title"_q).toString().simplified().left(160);
+	const auto filter = options.value(u"filter"_q).toString().left(512);
 	const auto owned = std::count_if(_grants.begin(), _grants.end(), [&](const auto &entry) {
 		return entry.second->owner == installationId;
 	});
 	if (owned >= 4 || _grants.size() >= 32) throw std::runtime_error("Too many concurrent file transfers.");
 	const auto weak = base::make_weak(session.get());
 	const auto guard = QPointer<PluginMedia>(this);
+	const auto caption = (multiple
+		? Tr(u"Share copies of files with plugin "_q, u"Передать копии файлов плагину "_q)
+		: Tr(u"Share a copy of a file with plugin "_q, u"Передать копию файла плагину "_q))
+		+ name + u" · "_q + installationId.left(8)
+		+ (description.isEmpty() ? QString() : u" — "_q + description);
 	PickerOpen = true;
-	FileDialog::GetOpenPathChecked(Core::App().getFileDialogParent(),
-		Tr(u"Share a copy of a file with plugin "_q, u"Передать копию файла плагину "_q) + name + u" · "_q + installationId.left(8),
-		FileDialog::AllFilesFilter(),
+	FileDialog::GetOpenPathChecked(Core::App().getFileDialogParent(), caption,
+		filter.isEmpty() ? FileDialog::AllFilesFilter() : filter,
 		[=](FileDialog::OpenResult &&result) {
 			PickerOpen = false;
 			if (!guard || !pending()) return;
@@ -143,36 +231,39 @@ void PluginMedia::pick(
 				[&](const auto &entry) {
 					return entry.second->owner == installationId;
 				});
-			if (currentOwned >= 4 || guard->_grants.size() >= 32) {
-				fail(Tr(u"Too many active file transfers."_q, u"Слишком много активных передач файлов."_q));
+			const auto count = result.remoteContent.isEmpty() ? result.paths.size() : 1;
+			if (count <= 0 || currentOwned + count > 4 || guard->_grants.size() + count > 32) {
+				fail(Tr(u"Select up to four files at a time."_q, u"Выберите до четырёх файлов за раз."_q));
 				return;
 			}
-			auto grant = std::make_unique<Grant>();
-			const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
-			grant->owner = installationId;
-			grant->session = weak;
-			auto filename = QString();
-			if (!result.remoteContent.isEmpty()) {
-				auto buffer = std::make_unique<QBuffer>();
-				buffer->setData(result.remoteContent);
-				grant->device = std::move(buffer);
-				filename = QFileInfo(result.paths.value(0)).fileName();
-			} else {
-				const auto info = QFileInfo(result.paths.value(0));
-				if (info.isFile()) grant->device = std::make_unique<QFile>(info.absoluteFilePath());
-				filename = info.fileName();
+			auto selected = QJsonArray();
+			auto grants = std::map<QString, std::unique_ptr<Grant>>();
+			for (auto i = 0; i != count; ++i) {
+				auto grant = std::make_unique<Grant>();
+				const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+				grant->owner = installationId;
+				grant->session = weak;
+				const auto info = QFileInfo(result.paths.value(i));
+				if (!result.remoteContent.isEmpty()) {
+					auto buffer = std::make_unique<QBuffer>();
+					buffer->setData(result.remoteContent);
+					grant->device = std::move(buffer);
+				} else if (info.isFile()) {
+					grant->device = std::make_unique<QFile>(info.absoluteFilePath());
+				}
+				if (!grant->device || !grant->device->open(QIODevice::ReadOnly) || grant->device->isSequential()) {
+					fail(Tr(u"Failed to open the selected regular file."_q,
+						u"Не удалось открыть выбранный обычный файл."_q));
+					return;
+				}
+				grant->size = grant->device->size();
+				selected.push_back(QJsonObject{
+					{ u"token"_q, token }, { u"name"_q, info.fileName() }, { u"size"_q, grant->size },
+				});
+				grants.emplace(token, std::move(grant));
 			}
-			if (!grant->device || !grant->device->open(QIODevice::ReadOnly) || grant->device->isSequential()) {
-				fail(Tr(u"Failed to open the selected regular file."_q, u"Не удалось открыть выбранный обычный файл."_q));
-				return;
-			}
-			grant->size = grant->device->size();
-			const auto descriptor = QJsonObject{
-				{ u"token"_q, token }, { u"name"_q, filename },
-				{ u"size"_q, grant->size },
-			};
-			guard->_grants[token] = std::move(grant);
-			reply(descriptor);
+			guard->_grants.merge(grants);
+			reply(multiple ? QJsonValue(selected) : selected.at(0));
 		}, [=] {
 			PickerOpen = false;
 			if (!guard || !pending()) return;
@@ -183,12 +274,118 @@ void PluginMedia::pick(
 			reply(QJsonValue(QJsonValue::Null));
 		}, [=] {
 			return guard && weak && pending() && !Core::App().passcodeLocked()
-				&& !ProtectedSurfaceExists();
+				&& !ProtectedSurfaceExists() && !InstallationUiActive();
+		}, multiple);
+}
+
+void PluginMedia::shareOpenedAttachment(not_null<Main::Session*> session,
+		const QString &owner, const QString &token, const QString &path) {
+	const auto owned = std::count_if(_grants.begin(), _grants.end(), [&](const auto &entry) {
+		return entry.second->owner == owner;
+	});
+	const auto info = QFileInfo(path);
+	if (owned >= 4 || _grants.size() >= 32 || !info.isFile() || info.isSymLink()) return;
+	auto file = std::make_unique<QFile>(info.absoluteFilePath());
+	if (!file->open(QIODevice::ReadOnly) || file->isSequential()) return;
+	auto grant = std::make_unique<Grant>();
+	grant->session = base::make_weak(session.get());
+	grant->owner = owner;
+	grant->name = info.fileName();
+	grant->size = file->size();
+	grant->device = std::move(file);
+	grant->claimable = true;
+	_grants.emplace(token, std::move(grant));
+}
+
+void PluginMedia::local(not_null<Main::Session*> session, const QJsonObject &command,
+		Fn<bool()> pending, Result reply, Error fail) {
+	const auto key = std::pair(command.value(u"installation_id"_q).toString(),
+		QString::number(session->uniqueId()));
+	const auto method = command.value(u"method"_q).toString();
+	if (method == u"media.local_stop"_q) {
+		const auto pending = _pendingPlayback.erase(key);
+		const auto active = _tracks.erase(key);
+		reply(pending || active);
+		return;
+	}
+	if (Core::App().passcodeLocked() || InstallationUiActive() || ProtectedSurfaceExists()) {
+		fail(Tr(u"Local media is unavailable."_q, u"Локальные медиа сейчас недоступны."_q));
+		return;
+	}
+	const auto encoded = command.value(u"data"_q).toString();
+	if (encoded.size() > kLocalMediaLimit * 4 / 3) {
+		fail(Tr(u"Local media exceeds 12 MiB."_q, u"Локальный файл больше 12 МиБ."_q));
+		return;
+	}
+	auto data = QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+	if (data.isEmpty() || data.size() > kLocalMediaLimit) {
+		fail(Tr(u"Invalid local media."_q, u"Некорректные локальные медиа."_q));
+		return;
+	}
+	const auto position = command.value(u"position_ms"_q).toInteger(0);
+	const auto requestId = command.value(u"id"_q).toString();
+	if (method == u"media.local_play"_q) _pendingPlayback[key] = requestId;
+	const auto guard = QPointer<PluginMedia>(this);
+	const auto weak = base::make_weak(session.get());
+	crl::async([=, data = std::move(data)]() mutable {
+		auto result = QJsonValue();
+		auto play = false;
+		if (method == u"media.local_frame"_q) {
+			const auto image = Media::Video::ExtractFrame(QString(), data, std::max<qint64>(position, 0),
+				QSize(1280, 720));
+			auto png = QByteArray();
+			auto buffer = QBuffer(&png);
+			if (!image.isNull() && buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG")) {
+				result = QString::fromLatin1(png.toBase64());
+			}
+		} else {
+			const auto information = Probe(data);
+			if (method == u"media.local_info"_q) {
+				result = information;
+			} else if (method == u"media.local_play"_q) {
+				const auto duration = information.value(u"duration_ms"_q).toInteger();
+				play = information.value(u"kind"_q).toString() == u"audio"_q
+					&& duration > 0 && duration <= kLocalAudioDuration;
+			}
+		}
+		crl::on_main([=, data = play ? std::move(data) : QByteArray()] {
+			if (!guard) return;
+			if (method == u"media.local_play"_q) {
+				auto &plays = guard->_pendingPlayback;
+				const auto latest = plays.find(key);
+				if (latest == end(plays) || latest->second != requestId) {
+					if (pending()) reply(false);
+					return;
+				}
+				plays.erase(latest);
+			}
+			if (!pending()) return;
+			if (!weak || Core::App().passcodeLocked()) {
+				fail(Tr(u"The account is unavailable."_q, u"Аккаунт недоступен."_q));
+				return;
+			}
+			if (play) {
+				auto track = Media::Audio::Current().createTrack();
+				track->fillFromData(bytes::make_vector(bytes::make_span(data)));
+				if (!track->failed()) {
+					guard->_tracks[key] = std::make_unique<LocalTrack>(
+						LocalTrack{ weak, std::move(track) });
+					guard->_tracks[key]->track->playOnce();
+					reply(true);
+					return;
+				}
+			}
+			reply(method == u"media.local_play"_q ? QJsonValue(false) : result);
 		});
+	});
 }
 
 QJsonValue PluginMedia::request(not_null<Main::Session*> session, const QJsonObject &command) {
 	const auto method = command.value(u"method"_q).toString();
+	if (method == u"media.sticker_cache"_q) {
+		return StickerCache(*session, command.value(u"kind"_q).toString(),
+			command.value(u"set_id"_q).toString().toULongLong());
+	}
 	const auto cancel = (method == u"media.cancel_download"_q);
 	if (method == u"media.downloads"_q || cancel) {
 		auto result = QJsonArray();
@@ -231,10 +428,16 @@ QJsonValue PluginMedia::request(not_null<Main::Session*> session, const QJsonObj
 	}
 	auto &grant = *i->second;
 	grant.lastRead = crl::now();
+	if (method == u"media.claim_open"_q && grant.claimable) {
+		grant.claimable = false;
+		return QJsonObject{
+			{ u"token"_q, i->first }, { u"name"_q, grant.name }, { u"size"_q, grant.size },
+		};
+	}
 	if (method == u"media.release"_q) {
 		_grants.erase(i);
 		return true;
-	} else if (method == u"media.read"_q) {
+	} else if (method == u"media.read"_q && !grant.claimable) {
 		const auto count = std::min<qint64>(kReadSize, grant.size - grant.device->pos());
 		if (count <= 0) throw std::runtime_error("Selected file is exhausted.");
 		const auto bytes = grant.device->read(count);
@@ -245,6 +448,8 @@ QJsonValue PluginMedia::request(not_null<Main::Session*> session, const QJsonObj
 }
 
 void PluginMedia::remove(const QString &installationId) {
+	std::erase_if(_tracks, [&](const auto &entry) { return entry.first.first == installationId; });
+	std::erase_if(_pendingPlayback, [&](const auto &entry) { return entry.first.first == installationId; });
 	std::erase_if(_grants, [&](const auto &entry) { return entry.second->owner == installationId; });
 }
 } // namespace Ovygram

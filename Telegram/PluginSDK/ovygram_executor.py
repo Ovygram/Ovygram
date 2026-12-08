@@ -64,6 +64,23 @@ class PluginContext:
         self.manager.check_thread()
         self.manager.set_setting(self.installation_id, key, value, account_id)
 
+    def export_settings(self):
+        self.check_active()
+        return copy.deepcopy(self.manager.settings_of[self.installation_id])
+
+    def import_settings(self, snapshot):
+        self.check_active()
+        self.manager.check_thread()
+        current = self.manager.settings_of[self.installation_id]["settings"]
+        updated = self.manager.client.import_settings(self.installation_id, snapshot)
+        self.manager.settings_of[self.installation_id] = updated
+        before = current
+        after = updated["settings"]
+        changed = {key: after.get(key) for key in before.keys() | after.keys()
+                   if key not in before or key not in after or before[key] != after[key]}
+        if changed and self.installation_id in self.manager.loaded:
+            self.manager.settings_changed(self.installation_id, changed)
+
     def log(self, message):
         self.check_active()
         self.manager.logger.info("%s: %s", self.manager.label(self.installation_id), message)
@@ -97,6 +114,7 @@ class Executor:
             "bridge_ready": lambda: self.runtime.ready.set(),
             "bridge_lost": lambda: self.runtime.ready.clear(),
             "native_hook": self.runtime.native_hook, "native_event": self.runtime.native_event,
+            "client_action": self.runtime.client_action,
             "execute_ui": self.runtime.execute_ui, "ui_event": self.runtime.ui_event,
             "command": self.runtime.run_command, "command_suggest": self.runtime.suggest_command,
             "shutdown": self.shutdown,

@@ -5,6 +5,7 @@
 #include "base/concurrent_timer.h"
 #include "ovygram/auto_update_view.h"
 #include "ovygram/details_view.h"
+#include "ovygram/extra_features.h"
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install_view.h"
 #include "ovygram/plugin_list_view.h"
@@ -27,6 +28,7 @@
 #include "ui/vertical_list.h"
 #include "ui/ui_utility.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/menu/menu_item_base.h"
@@ -59,6 +61,7 @@
 #include <QtWidgets/QTextEdit>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -495,6 +498,37 @@ public:
 		} else if (_scenario.startsWith(u"message-info"_q)) {
 			showMessageInfoMenu();
 			finishSoon();
+		} else if (_scenario.startsWith(u"extra-features"_q)) {
+			auto layer = object_ptr<SettingsLayer>(&_layers,
+				Ovygram::Tr(u"Extra features", u"Дополнительные функции"), 520, false);
+			const auto list = layer->content();
+			Ovygram::BuildExtraFeatures(
+				list,
+				_scenario == u"extra-features"_q,
+				[this](Ovygram::ExtraFeature feature) {
+					return _featureValues[int(feature)].value();
+				},
+				[this](Ovygram::ExtraFeature feature, bool enabled) {
+					_featureValues[int(feature)] = enabled;
+				},
+				[this](auto build) {
+					_layers.showBox(Box(std::move(build)),
+						Ui::LayerOption::KeepOther, anim::type::instant);
+				});
+			_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+			finishSoon();
+		} else if (_scenario == u"history-start"_q) {
+			_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+			_messageMenu->deleteOnHide(false);
+			Ovygram::AddHistoryStartAction(_messageMenu.get(), [this] {
+				_messageMenuActivations.push_back(u"history-start"_q);
+			});
+			_captureWindow = _messageMenu.get();
+			_messageMenu->popup(mapToGlobal(QPoint(width() / 2, height() / 4)));
+			finishSoon();
+		} else if (_scenario.startsWith(u"inline-poll-results"_q)) {
+			showInlinePoll();
+			finishSoon();
 		} else if (_scenario == u"proxies"_q) {
 			showProxies();
 			finishSoon();
@@ -544,6 +578,7 @@ private:
 	void showPluginMessageMenu(const QJsonObject &sample = {});
 	void showProfileInfo();
 	void showMessageInfoMenu();
+	void showInlinePoll();
 	void showStackedDrafts();
 	Ui::PopupMenu *openDraftSendMenu();
 	void verifyStackedDrafts();
@@ -821,6 +856,7 @@ private:
 	int _settingsOptionSequence = 0;
 	QString _settingsFocusField;
 	QStringList _messageMenuActivations;
+	std::array<rpl::variable<bool>, 5> _featureValues;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	bool _telemetryEnabled = true;
 	QProcess _process;
@@ -1173,11 +1209,65 @@ void Preview::showMessageInfoMenu() {
 				u"Встречаемся в субботу в 16:00 на втором этаже. Принесите книгу, которую хотели бы порекомендовать участникам клуба.") : QString(),
 			.allowCopy = allowed,
 		};
+		const auto voice = (_scenario == u"message-info-voice"_q);
+		const auto video = (_scenario == u"message-info-video"_q);
+		if (voice || video) {
+			info.text.clear();
+			info.rows.emplace_back(Ovygram::Tr(u"Media", u"Медиа"), voice
+				? Ovygram::Tr(u"Voice message", u"Голосовое сообщение")
+				: Ovygram::Tr(u"Video message", u"Видеосообщение"));
+		}
+		if (video) {
+			info.mediaDate = rpl::single(std::pair(
+				Ovygram::Tr(u"Media date", u"Дата медиа"),
+				Ovygram::Tr(u"Reading the file…", u"Читаем файл…")
+			)) | rpl::then(rpl::single(std::pair(
+				Ovygram::Tr(u"Recording date", u"Дата записи"),
+				u"2026-11-26 18:40:12 +02:00"_q)));
+		}
 		_layers.showBox(Box(Ovygram::BuildMessageInfoBox, std::move(info)),
 			Ui::LayerOption::KeepOther, anim::type::instant);
 	});
 	_captureWindow = _messageMenu.get();
 	_messageMenu->popup(mapToGlobal(QPoint(width() / 3, height() / 4)));
+}
+
+void Preview::showInlinePoll() {
+	const auto px = [](int value) { return style::ConvertScale(value); };
+	const auto chat = Ui::CreateChild<Ui::RpWidget>(this);
+	chat->resize(px(384), px(190));
+	chat->paintOn([=](QPainter &p) {
+		p.fillRect(chat->rect(), st::dialogsBg->c);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::msgInBg->c);
+		p.drawRoundedRect(chat->rect().adjusted(px(16), px(16), -px(48), -px(16)),
+			px(12), px(12));
+	});
+	const auto title = Ui::CreateChild<Ui::FlatLabel>(chat,
+		Ovygram::Tr(u"When should we meet?", u"Когда встречаемся?"), st::boxTitle);
+	title->move(px(30), px(29));
+	const auto subtitle = Ui::CreateChild<Ui::FlatLabel>(chat,
+		Ovygram::Tr(u"Anonymous poll", u"Анонимный опрос"), st::defaultSubTextLabel);
+	subtitle->move(px(30), px(54));
+	const auto first = Ovygram::Tr(u"Friday", u"Пятница");
+	const auto second = Ovygram::Tr(u"Saturday", u"Суббота");
+	const auto showResults = (_scenario == u"inline-poll-results"_q);
+	const auto add = [&](const QString &text, int top, int percent, const QString &votes) {
+		const auto answer = Ui::CreateChild<Ui::Checkbox>(chat, text);
+		answer->resizeToWidth(px(205));
+		answer->move(px(30), px(top));
+		if (showResults) {
+			const auto value = Ui::CreateChild<Ui::FlatLabel>(chat,
+				Ovygram::FormatInlinePollVotes(percent, votes), st::defaultSubTextLabel);
+			value->moveToRight(
+				px(62), px(top) + (answer->height() - value->height()) / 2, chat->width());
+		}
+	};
+	add(first, 80, 25, u"2"_q);
+	add(second, 115, 75, u"6"_q);
+	chat->show();
+	_captureWindow = chat;
 }
 
 void Preview::showPluginMessageMenu(const QJsonObject &sample) {
@@ -1187,10 +1277,12 @@ void Preview::showPluginMessageMenu(const QJsonObject &sample) {
 		Ovygram::Tr(u"Reply", u"Ответить"), [this] {
 			_messageMenuActivations.push_back(u"native_reply"_q);
 		}, &st::menuIconReply);
-	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"copy_text"_q,
-		Ovygram::Tr(u"Copy Text", u"Копировать текст"), [this] {
-			_messageMenuActivations.push_back(u"native_copy"_q);
-		}, &st::menuIconCopy);
+	if (!sample.value(u"context"_q).toObject().value(u"copy_protected"_q).toBool()) {
+		Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"copy_text"_q,
+			Ovygram::Tr(u"Copy Text", u"Копировать текст"), [this] {
+				_messageMenuActivations.push_back(u"native_copy"_q);
+			}, &st::menuIconCopy);
+	}
 	_messageMenu->addSeparator();
 	Ovygram::AddNamedPopupMenuAction(_messageMenu.get(), u"forward"_q,
 		Ovygram::Tr(u"Forward", u"Переслать"), [] {}, &st::menuIconForward);
@@ -1200,6 +1292,13 @@ void Preview::showPluginMessageMenu(const QJsonObject &sample) {
 		const auto context = sample.value(u"context"_q);
 		for (const auto &value : sample.value(u"rules"_q).toArray()) {
 			const auto rule = value.toObject();
+			const auto selection = context.toObject();
+			if (!Ovygram::MatchesPluginMessageMenuSelection(
+					rule.value(u"when"_q).toString(),
+					!selection.value(u"selected_text"_q).toString().isEmpty(),
+					!selection.value(u"selected_messages"_q).toArray().isEmpty())) {
+				continue;
+			}
 			const auto target = rule.value(u"target"_q).toString();
 			const auto text = rule.value(u"text"_q).toString();
 			const auto anchor = Ovygram::PluginPopupMenuAnchor{
@@ -1627,7 +1726,79 @@ void Preview::runPreviewAction(int index) {
 }
 
 void Preview::verify() {
-	if (_scenario == u"stacked-drafts"_q) {
+	if (_scenario.startsWith(u"extra-features"_q)) {
+		const auto forwarding = Ovygram::Tr(u"Forward from another account",
+			u"Пересылка с другого аккаунта");
+		const auto capture = Ovygram::Tr(u"Hide window from capture",
+			u"Скрывать окно от захвата");
+		const auto links = Ovygram::Tr(u"Show destinations of suspicious links",
+			u"Показывать адрес подозрительных ссылок");
+		const auto polls = Ovygram::Tr(u"Poll results before voting",
+			u"Результаты опросов до голосования");
+		const auto save = Ovygram::Tr(u"Copy and forward content",
+			u"Копирование и пересылка контента");
+		Check(ByName(this, forwarding) && ByName(this, links) && ByName(this, polls)
+			&& ByName(this, save),
+			"Extra feature switches are missing.");
+		Check(!_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
+			"The link setting should start off.");
+		Click(this, links);
+		Check(_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
+			"The link switch did not write the new setting.");
+		Click(this, links);
+		Check(!_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
+			"The link switch did not turn off.");
+		Check(bool(ByName(this, capture)) == (_scenario == u"extra-features"_q),
+			"The capture switch must match platform capability.");
+		Check(!_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
+			"Protected media save must start off.");
+		Click(this, save);
+		const auto acknowledge = Ovygram::Tr(u"I understand and acknowledge this",
+			u"Я понимаю и осознаю");
+		const auto enable = Ovygram::Tr(u"Enable", u"Включить");
+		Check(ByName(this, acknowledge) && ByName(this, enable),
+			"Protected media save warning is incomplete.");
+		auto enableButton = ByName(this, enable);
+		while (enableButton && !dynamic_cast<Ui::RoundButton*>(enableButton)) {
+			enableButton = enableButton->parentWidget();
+		}
+		Check(enableButton && static_cast<Ui::RoundButton*>(enableButton)->isDisabled(),
+			"Enable must require acknowledgement.");
+		if (_scenario != u"extra-features-warning"_q) {
+			Click(this, acknowledge);
+			Check(!static_cast<Ui::RoundButton*>(enableButton)->isDisabled(),
+				"Acknowledgement did not unlock enabling.");
+			QTest::mouseClick(enableButton, Qt::LeftButton);
+			QApplication::processEvents();
+			Check(_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
+				"Protected media save was not enabled.");
+			QTest::qWait(450);
+			Click(this, save);
+			Check(!_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
+				"Protected media save was not disabled.");
+		}
+	} else if (_scenario == u"history-start"_q) {
+		if (_captureWindow) {
+			const auto action = _messageMenu->actions().front();
+			_messageMenu->menu()->itemForAction(action)->setClicked(
+				Ui::Menu::TriggeredSource::Keyboard);
+			QApplication::processEvents();
+			_captureWindow.clear();
+		}
+		Check(_messageMenuActivations == QStringList{ u"history-start"_q },
+			"The history start action was not triggered.");
+	} else if (_scenario.startsWith(u"inline-poll-results"_q)) {
+		const auto visible = (_scenario == u"inline-poll-results"_q);
+		Check(bool(ByName(this, u"25% · 2"_q)) == visible
+			&& bool(ByName(this, u"75% · 6"_q)) == visible,
+			"The inline counts must match the availability of results.");
+		const auto first = Ovygram::Tr(u"Friday", u"Пятница");
+		const auto answer = dynamic_cast<Ui::Checkbox*>(ByName(this, first));
+		Check(answer && !answer->checked(), "The poll should start unvoted.");
+		Click(this, first);
+		Check(answer->checked(), "The choice should remain selectable.");
+		Click(this, first);
+	} else if (_scenario == u"stacked-drafts"_q) {
 		verifyStackedDrafts();
 	} else if (_scenario == u"stacked-drafts-menu"_q) {
 		Check(_captureWindow, "The draft send menu should be open.");
@@ -1767,13 +1938,30 @@ void Preview::verify() {
 		Check(ByName(this, u"1842"_q), "Message ID is missing.");
 		const auto copy = Ovygram::Tr(u"Copy details", u"Скопировать сведения");
 		if (_scenario == u"message-info-protected"_q) {
-			Check(!ByName(this, copy) && !ByName(this, Ovygram::Tr(u"Message text", u"Текст сообщения")),
+			Check(!ByName(this, copy)
+				&& !ByName(this, Ovygram::Tr(u"Message text", u"Текст сообщения"))
+				&& !ByName(this, Ovygram::Tr(u"Media date", u"Дата медиа")),
 				"Protected message exposes content or a copy action.");
 		} else {
 			Click(this, copy);
 			const auto text = QGuiApplication::clipboard()->text();
-			Check(text.contains(u"1842"_q) && text.contains(u"18:42:07"_q) && text.contains(u"16:00"_q),
-				"Copy details did not include metadata and message text.");
+			const auto voice = (_scenario == u"message-info-voice"_q);
+			const auto video = (_scenario == u"message-info-video"_q);
+			const auto detail = video
+				? u"2026-11-26 18:40:12 +02:00"_q
+				: voice
+				? Ovygram::Tr(u"Voice message", u"Голосовое сообщение")
+				: u"16:00"_q;
+			Check(text.contains(u"1842"_q) && text.contains(u"18:42:07"_q)
+				&& text.contains(detail), "Copy details did not include the expected value.");
+			if (video || voice) {
+				Check(ByName(this, detail), "Media information is missing from the dialog.");
+			}
+			if (voice) {
+				const auto caption = Ovygram::Tr(u"Media date", u"Дата медиа");
+				Check(!ByName(this, caption) && !text.contains(caption),
+					"Voice message details include a media date.");
+			}
 			if (height() == 360) {
 				Check(Scrolls(this), "Message details should scroll in a short window.");
 			}
@@ -1975,7 +2163,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, stacked-drafts, stacked-drafts-menu."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -1999,7 +2187,13 @@ int main(int argc, char **argv) {
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
-			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"message-info"_q, u"message-info-protected"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
+			u"plugin-selection-text"_q, u"plugin-selection-messages"_q, u"plugin-selection-protected"_q,
+			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q,
+			u"message-info"_q, u"message-info-protected"_q, u"message-info-video"_q,
+			u"message-info-voice"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
+			u"extra-features"_q, u"extra-features-linux"_q,
+			u"extra-features-warning"_q, u"history-start"_q,
+			u"inline-poll-results"_q, u"inline-poll-results-hidden"_q,
 			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");
 		Check(!plugin.isEmpty() || !(parser.isSet(u"menu"_q) || parser.isSet(u"setting"_q)),

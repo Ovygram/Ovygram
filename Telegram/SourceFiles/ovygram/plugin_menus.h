@@ -1,6 +1,7 @@
 #pragma once
 
 #include "data/data_msg_id.h"
+#include "ui/text/text_entity.h"
 
 #include <QtCore/QJsonObject>
 
@@ -45,7 +46,7 @@ void FillProfileMenu(PeerData *peer, const Ui::Menu::MenuCallback &addAction);
 
 struct MessageMenuContext {
 	std::vector<FullMsgId> selected;
-	QString selectedText;
+	TextWithEntities selectedText;
 };
 
 // The message context menu in either history implementation. The source is

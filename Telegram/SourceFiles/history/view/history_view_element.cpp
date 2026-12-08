@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_text.h"
+
 #include "history/view/history_view_element.h"
 
 #include "apiwrap.h"
@@ -2247,6 +2249,16 @@ void Element::validateText() {
 		clearRichPage();
 		return;
 	}
+#ifdef OVYGRAM_ENABLED
+	if (!(_flags & Flag::ServiceMessage)) {
+		if (const auto replacement = Ovygram::PluginText::Get(
+				_textItem->history()->peer, u"message_text"_q, _textItem)) {
+			setTextWithLinks(TextWithEntities{ *replacement });
+			clearRichPage();
+			return;
+		}
+	}
+#endif // OVYGRAM_ENABLED
 	const auto &text = _textItem->_text;
 	auto richPage = std::shared_ptr<const Iv::RichPage>();
 	if (!summaryShownChanged && _text.isEmpty() == text.empty()) {

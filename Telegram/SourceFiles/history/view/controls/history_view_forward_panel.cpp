@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_forward_panel.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/forward_copy.h"
+#endif
 
 #include "history/history.h"
 #include "history/history_item.h"
@@ -429,6 +432,12 @@ Data::ForwardOptions NormalizeForwardOptions(
 		not_null<Main::Session*> session,
 		const HistoryItemsList &list,
 		Data::ForwardOptions options) {
+#ifdef OVYGRAM_ENABLED
+	if (ranges::any_of(list, Ovygram::NeedsForwardCopy)) {
+		return (options == Data::ForwardOptions::NoNamesAndCaptions)
+			? options : Data::ForwardOptions::NoSenderNames;
+	}
+#endif
 	return CanHideForwardAuthor(session, list)
 		? options
 		: Data::ForwardOptions::PreserveInfo;

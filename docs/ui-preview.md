@@ -51,6 +51,9 @@ tools/ovygram/ui-preview --scenario message-info --lang ru --click 'Информ
 tools/ovygram/ui-preview --scenario message-info-protected --lang en --click 'Information' --check
 tools/ovygram/ui-preview --scenario settings-autosave --check
 tools/ovygram/ui-preview --scenario settings-reset --check
+tools/ovygram/ui-preview --scenario extra-features --lang ru --check
+tools/ovygram/ui-preview --scenario extra-features-linux --lang en --check
+tools/ovygram/ui-preview --scenario extra-features-warning --lang ru --check
 tools/ovygram/ui-preview --scenario install-update --theme light --scale 125 \
   --width 1000 --height 760 --click 'Подробности файла' --screenshot /tmp/file-details.png
 ```
@@ -97,6 +100,19 @@ tools/ovygram/ui-preview --scenario plugin-message-menu \
 tools/ovygram/ui-preview --scenario settings-reset \
   --plugin tools/ovygram/examples/lifecycle.ovyplugin --lang ru \
   --click 'Сбросить настройки' --screenshot /tmp/plugin-settings-reset.png
+```
+
+Для условий меню выделения используйте `selection_menu.ovyplugin`. Текст,
+несколько сообщений и запрет копирования задаются сценариями `plugin-selection-text`,
+`plugin-selection-messages` и `plugin-selection-protected`.
+
+```sh
+tools/ovygram/ui-preview --scenario plugin-selection-text --lang ru \
+  --plugin tools/ovygram/examples/selection_menu.ovyplugin \
+  --click 'Показать выделенный текст' --screenshot /tmp/plugin-selection-text.png
+tools/ovygram/ui-preview --scenario plugin-selection-protected --lang en \
+  --plugin tools/ovygram/examples/selection_menu.ovyplugin \
+  --screenshot /tmp/plugin-selection-protected.png
 ```
 
 Без `--menu` и `--setting` открывается поверхность, которую плагин показывает

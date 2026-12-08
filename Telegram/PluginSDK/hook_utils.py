@@ -29,4 +29,6 @@ class HookError(RuntimeError):
 
 
 class HookCancelled(HookError):
-    pass
+    def __init__(self, reason, installation_id=""):
+        super().__init__(reason)
+        self.installation_id = installation_id

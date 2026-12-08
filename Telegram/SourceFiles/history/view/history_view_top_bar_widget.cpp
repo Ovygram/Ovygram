@@ -5,7 +5,14 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_text.h"
+
 #include "history/view/history_view_top_bar_widget.h"
+
+#ifdef OVYGRAM_ENABLED
+#include "apiwrap.h"
+#include "ovygram/extra_features.h"
+#endif
 
 #include "history/history.h"
 #include "history/view/history_view_send_action.h"
@@ -421,6 +428,42 @@ void TopBarWidget::showPeerMenu() {
 	}
 	const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
 	Window::FillDialogsEntryMenu(_controller, _activeChat, addAction, _menu.get());
+#ifdef OVYGRAM_ENABLED
+	if (_activeChat.key.peer()
+		&& (_activeChat.section == Section::History
+			|| (_activeChat.section == Section::Replies && _activeChat.key.topic())
+			|| _activeChat.section == Section::SavedSublist)) {
+		if (!_menu->empty()) {
+			_menu->addSeparator();
+		}
+		const auto chat = _activeChat.key;
+		Ovygram::AddHistoryStartAction(_menu.get(), [
+			this,
+			weak = base::make_weak(this),
+			chat
+		] {
+			if (!weak || chat != _activeChat.key) {
+				return;
+			}
+			// The date lookup also handles missing initial IDs and migrations.
+			constexpr auto kBeforeTelegram = TimeId(2);
+			_controller->session().api().resolveJumpToTime(chat, kBeforeTelegram,
+				[=, this](not_null<PeerData*> peer, MsgId id) {
+					if (!weak || chat != _activeChat.key || !id) {
+						return;
+					}
+					const auto way = Window::SectionShow::Way::Forward;
+					if (chat.topic() || chat.sublist()) {
+						if (const auto thread = chat.thread()) {
+							_controller->showThread(thread, id, way);
+						}
+					} else {
+						_controller->showPeerHistory(peer, way, id);
+					}
+				});
+		});
+	}
+#endif
 	if (_menu->empty()) {
 		closeMenu();
 	} else if (_narrowRatio > 0.) {
@@ -682,11 +725,19 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			paintStatus(p, statusleft, statustop, statuswidth, width());
 		}
 	} else if (namePeer) {
+#ifdef OVYGRAM_ENABLED
+		const auto revision = Ovygram::PluginText::Revision();
+		if (_titleNameVersion < namePeer->nameVersion() || _pluginTitleRevision != revision) {
+			_pluginTitleRevision = revision;
+			const auto replacement = Ovygram::PluginText::Get(namePeer, u"chat_title"_q);
+#else
 		if (_titleNameVersion < namePeer->nameVersion()) {
+			const auto replacement = std::optional<QString>();
+#endif // OVYGRAM_ENABLED
 			_titleNameVersion = namePeer->nameVersion();
 			_title.setText(
 				st::msgNameStyle,
-				TopBarNameText(namePeer, _activeChat),
+				replacement.value_or(TopBarNameText(namePeer, _activeChat)),
 				Ui::NameTextOptions());
 		}
 		if (const auto info = namePeer->botVerifyDetails()) {
@@ -824,6 +875,14 @@ void TopBarWidget::paintStatus(
 		int outerWidth) {
 	using Section = Dialogs::EntryState::Section;
 	const auto section = _activeChat.section;
+#ifdef OVYGRAM_ENABLED
+	const auto peer = _activeChat.key.peer();
+	if (const auto replacement = Ovygram::PluginText::Get(peer, u"chat_subtitle"_q)) {
+		p.setPen(st::historyStatusFg);
+		p.drawTextLeft(left, top, outerWidth, st::dialogsTextFont->elided(*replacement, availableWidth));
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	if (section == Section::Replies || section == Section::SavedSublist) {
 		p.setPen(st::historyStatusFg);
 		p.drawTextLeft(left, top, outerWidth, _customTitleText);
@@ -1406,6 +1465,9 @@ void TopBarWidget::updateControlsVisibility() {
 		if (!topic || section != Section::Replies) {
 			return false;
 		}
+#ifdef OVYGRAM_ENABLED
+		return true; // The history start action is available for any topic.
+#else
 		auto empty = true;
 		const auto callback = [&](const Ui::Menu::MenuCallback::Args&) {
 			empty = false;
@@ -1416,6 +1478,7 @@ void TopBarWidget::updateControlsVisibility() {
 			_activeChat,
 			Ui::Menu::MenuCallback(callback));
 		return !empty;
+#endif
 	}();
 	const auto hasMenu = (section == Section::History)
 		? !_activeChat.key.folder()

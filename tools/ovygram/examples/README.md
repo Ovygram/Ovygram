@@ -30,6 +30,7 @@ Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
 | [`account_events`](account_events.ovyplugin) | Accounts, typed TL RPC, and events (`new_message`, `account_changed`, `chat_changed`, `reaction_changed`, `theme_changed`, `language_changed`) |
 | [`text_hooks`](text_hooks.ovyplugin), [`rpc_hooks`](rpc_hooks.ovyplugin) | Outgoing send hooks and RPC request/response hooks |
 | [`media_transfer`](media_transfer.ovyplugin) | Native file picker (`media.pick_file`), file upload/download with progress, native download queue (`media.downloads`), and download events |
+| [`selection_menu`](selection_menu.ovyplugin) | SDK 7 menu filters for selected text and whole messages, typed selection context |
 | [`ui_widgets`](ui_widgets.ovyplugin), [`chat_bar`](chat_bar.ovyplugin), [`section`](section.ovyplugin), [`menus`](menus.ovyplugin) | Windows, `Card`/`Divider`/`Progress`/`Slider`/`Canvas`, dialogs with `footer_action`, chat bar, plugin section, and all four menus (`main`, `chat`, `profile`, `message`) |
 | [`top_bar`](top_bar.ovyplugin), [`chat_style`](chat_style.ovyplugin), [`highlight`](highlight.ovyplugin) | Built-in Telegram elements, chat and message decorations, live theme colors, hiding chats |
 | [`panel_buttons`](panel_buttons.ovyplugin) | Native buttons in the chat top bar and compose bar, `PanelContext`, live updates, and cleanup |

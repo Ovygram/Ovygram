@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "settings/sections/settings_active_sessions.h"
 
 #include "settings/settings_common_session.h"
@@ -1234,6 +1236,9 @@ rpl::producer<QString> Sessions::title() {
 }
 
 void Sessions::showFinished() {
+#ifdef OVYGRAM_ENABLED
+	Ovygram::PluginInterfaceEvent(u"active_sessions_opened"_q);
+#endif // OVYGRAM_ENABLED
 	_showFinished.fire({});
 	Section::showFinished();
 }

@@ -22,11 +22,19 @@ public:
 	using Result = Fn<void(QJsonValue)>;
 	using Error = Fn<void(QString)>;
 	void pick(not_null<Main::Session*> session, QString installationId, QString name,
+		const QJsonObject &options, Fn<bool()> pending, Result reply, Error fail);
+	void shareOpenedAttachment(not_null<Main::Session*> session,
+		const QString &owner, const QString &token, const QString &path);
+	void local(not_null<Main::Session*> session, const QJsonObject &command,
 		Fn<bool()> pending, Result reply, Error fail);
 	QJsonValue request(not_null<Main::Session*> session, const QJsonObject &command);
 	void remove(const QString &installationId);
 
 private:
+	struct LocalTrack;
+	using TrackKey = std::pair<QString, QString>;
+	std::map<TrackKey, std::unique_ptr<LocalTrack>> _tracks;
+	std::map<TrackKey, QString> _pendingPlayback;
 	struct Grant;
 	std::map<QString, std::unique_ptr<Grant>> _grants;
 };

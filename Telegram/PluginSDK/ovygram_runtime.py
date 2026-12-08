@@ -492,6 +492,32 @@ class Manager:
             raise ValueError(tr("Plugin is not running.", "Плагин не запущен."))
         self.store_setting(installation_id, key, value, account_id)
 
+    def host_import_settings(self, installation_id, snapshot):
+        if not self.running(installation_id):
+            raise ValueError(tr("Plugin is not running.", "Плагин не запущен."))
+        if not isinstance(snapshot, dict) or snapshot.keys() != {"settings", "account_settings"}:
+            raise ValueError(tr("Invalid settings snapshot.", "Некорректная копия настроек."))
+        data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False)
+        if len(data.encode("utf-8")) > 4 * 1024 * 1024:
+            raise ValueError(tr("Settings snapshot is too large.", "Слишком большая копия настроек."))
+        snapshot = json.loads(data)
+        accounts = snapshot["account_settings"]
+        if not isinstance(accounts, dict):
+            raise ValueError(tr("Invalid account settings.", "Некорректные настройки аккаунтов."))
+        for account in accounts:
+            self.account_key(account)
+        for settings in (snapshot["settings"], *accounts.values()):
+            if not isinstance(settings, dict):
+                raise ValueError(tr("Invalid settings map.", "Некорректный словарь настроек."))
+            for key, value in settings.items():
+                self.validate_setting(key, value)
+        record = self.records[installation_id]
+        self.change_record(installation_id, {**record, **snapshot})
+        for key in tuple(self._settings_option_requests):
+            if key[0] == installation_id:
+                self._settings_option_requests.pop(key)
+        return snapshot
+
     def host_commands(self, installation_id, commands):
         """The commands a plugin declares for the message field."""
         with self._state_lock:
@@ -890,6 +916,8 @@ class Manager:
                 self._loaded[installation_id] = namespace
                 self.errors.pop(installation_id, None)
             succeeded = True
+            self.sdk_event("app_state_changed", {"state": "ready"}, installation_id=installation_id)
+            self.sdk_event("plugin_state_changed", {"state": "loaded", "plugin_id": record["plugin_id"]})
             return True
         except BaseException as error:
             self.commands.remove(installation_id)
@@ -931,6 +959,8 @@ class Manager:
                 self._loaded.pop(installation_id, None)
             self.helpers.stop(installation_id)
             self.commands.remove(installation_id)
+            self.sdk_event("plugin_state_changed", {"state": "unloaded",
+                                                     "plugin_id": self.records[installation_id]["plugin_id"]})
 
     def change_record(self, installation_id, record):
         with self._state_lock:
@@ -948,6 +978,9 @@ class Manager:
                 else:
                     self.records[installation_id] = previous
             raise
+        if previous and record and previous["enabled"] != record["enabled"]:
+            state = "enabled" if record["enabled"] else "disabled"
+            self.sdk_event("plugin_state_changed", {"state": state, "plugin_id": record["plugin_id"]})
 
     @staticmethod
     def read_file(path):
@@ -1271,11 +1304,15 @@ class Manager:
                            settings=record["settings"],
                            account_settings=record.get("account_settings", {}))
 
-    def store_setting(self, installation_id, key, value, account_id=None):
+    @staticmethod
+    def validate_setting(key, value):
         if not isinstance(key, str) or not key or len(key) > 128:
             raise ValueError(tr("Invalid setting key.", "Недопустимый ключ настройки."))
         if len(json.dumps(value, ensure_ascii=False, allow_nan=False)) > 65536:
             raise ValueError(tr("Setting value is too large.", "Слишком большое значение настройки."))
+
+    def store_setting(self, installation_id, key, value, account_id=None):
+        self.validate_setting(key, value)
         record = self.records[installation_id]
         if account_id is not None:
             account = self.account_key(account_id)
@@ -1481,6 +1518,7 @@ class Manager:
             "enable": self.enable,
             "disable": self.disable, "rollback": self.rollback, "remove": self.remove,
             "resume": self.resume, "settings": self.settings, "save_settings": self.save_settings,
+            "settings_opened": self.settings_opened,
             "reset_settings": self.reset_settings,
             "settings_action": self.settings_action, "save_setting_field": self.save_setting_field,
             "setting_options_start": self.setting_options_start, "setting_options_poll": self.setting_options_poll,
@@ -1493,7 +1531,7 @@ class Manager:
             "commands_input": self.commands_input, "commands_key": self.commands_key,
             "commands_pick": self.commands_pick, "commands_submit": self.commands_submit,
             "commands_view": lambda: self.commands_view(self.commands.view()),
-            "native_hook": self.native_hook,
+            "native_hook": self.native_hook, "client_action": self.client_action,
             "client_event": self.client_event,
             "ui_execute": lambda call_id: self.forward("execute_ui", None, call_id=call_id),
             "ui_event": lambda event: self.forward("ui_event", None, event=event),
@@ -1522,6 +1560,29 @@ class Manager:
             self.logger.error("%s: %s", request.get("point"), error)
             return unchanged
 
+    def client_action(self, request):
+        if self.hook_mask & (1 << 18) and self.host.running:
+            try:
+                return self.host.call("client_action", request=request)
+            except HostError as error:
+                self.logger.warning("%s: %s", request.get("action"), error)
+        return {}
+
+    def sdk_event(self, point, details, *, installation_id=None):
+        bits = {"app_state_changed": 20, "plugin_state_changed": 22, "settings_opened": 23}
+        if not self.hook_mask & (1 << bits[point]):
+            return
+        event = {"point": point, "account_id": "", "details": details,
+                 "installation_id": installation_id}
+        try:
+            self.client_event(event)
+        except HostError:
+            self.logger.warning("Could not deliver SDK event %s", point)
+
+    def settings_opened(self, installation_id):
+        if installation_id in self._loaded:
+            self.sdk_event("settings_opened", {}, installation_id=installation_id)
+
     def client_event(self, event):
         if self.hook_mask:
             self.forward("native_event", None, event=event)
@@ -1532,6 +1593,7 @@ class Manager:
             self.closing = True
         self._cancel_marker_timer()
         self.distribution.close()
+        self.sdk_event("app_state_changed", {"state": "stopping"})
         # Unloads every plugin in the reverse order and stops their tasks.
         try:
             self.host.close()

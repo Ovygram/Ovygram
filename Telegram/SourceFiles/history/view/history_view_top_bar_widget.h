@@ -222,6 +222,9 @@ private:
 	Ui::PeerBadge _titleBadge;
 	Ui::Text::String _title;
 	int _titleNameVersion = 0;
+#ifdef OVYGRAM_ENABLED
+	int _pluginTitleRevision = 0;
+#endif // OVYGRAM_ENABLED
 
 	int _selectedCount = 0;
 	bool _canDelete = false;

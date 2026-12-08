@@ -24,6 +24,14 @@ class BasePlugin:
     def set_setting(self, key, value):
         self._desktop_context.set(key, value)
 
+    def export_settings(self):
+        """Return a detached copy of this installation's settings, including accounts."""
+        return self._desktop_context.export_settings()
+
+    def import_settings(self, snapshot):
+        """Replace this installation's settings with a validated snapshot."""
+        self._desktop_context.import_settings(snapshot)
+
     def get_account_setting(self, account_id, key, default=None):
         return self._desktop_context.get(key, default, account_id)
 

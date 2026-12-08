@@ -2,8 +2,10 @@
 
 #include "api/api_common.h"
 #include "base/unixtime.h"
+#include "core/file_location.h"
 #include "data/components/scheduled_messages.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_forum_topic.h"
 #include "data/data_media_types.h"
 #include "data/data_message_reaction_id.h"
@@ -17,7 +19,9 @@
 #include "main/main_session.h"
 #include "ovygram/details_view.h"
 #include "ovygram/i18n.h"
+#include "ovygram/media_metadata.h"
 #include "ovygram/protected_ui.h"
+#include "storage/file_download.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
 #include "window/window_session_controller.h"
@@ -41,6 +45,101 @@ namespace {
 
 [[nodiscard]] QString DateText(TimeId date) {
 	return base::unixtime::parse(date).toString(u"yyyy-MM-dd HH:mm:ss t"_q);
+}
+
+using MediaDateRow = std::pair<QString, QString>;
+
+[[nodiscard]] MediaDateRow MediaDateStatus(QStringView en, QStringView ru) {
+	return { Tr(u"Media date", u"Дата медиа"), Tr(en, ru) };
+}
+
+[[nodiscard]] MediaDateRow DescribeMediaDate(MediaDate date) {
+	switch (date.kind) {
+	case MediaDate::Kind::Recorded:
+		return { Tr(u"Recording date", u"Дата записи"), std::move(date.value) };
+	case MediaDate::Kind::Created:
+		return { Tr(u"Media creation date", u"Дата создания медиа"), std::move(date.value) };
+	case MediaDate::Kind::Tagged:
+		return { Tr(u"Date in media tags", u"Дата в тегах медиа"), std::move(date.value) };
+	case MediaDate::Kind::Missing:
+		return MediaDateStatus(u"No date in the file", u"В файле нет даты");
+	case MediaDate::Kind::Unreadable:
+		return MediaDateStatus(u"Could not read the file", u"Не удалось прочитать файл");
+	}
+	Unexpected("Media date kind.");
+}
+
+[[nodiscard]] bool CanReadMediaDate(not_null<DocumentData*> document) {
+	if (document->isVoiceMessage() || document->forbidsFileSave()) {
+		return false;
+	}
+	const auto mime = document->mimeString();
+	return document->isVideoMessage() || document->isVideoFile()
+		|| document->isAudioFile()
+		|| mime.startsWith(u"video/"_q, Qt::CaseInsensitive)
+		|| mime.startsWith(u"audio/"_q, Qt::CaseInsensitive);
+}
+
+[[nodiscard]] rpl::producer<MediaDateRow> MessageMediaDate(
+		not_null<DocumentData*> document,
+		FullMsgId id) {
+	return rpl::make_producer<MediaDateRow>([=](auto consumer) {
+		auto lifetime = rpl::lifetime();
+		const auto reading = lifetime.make_state<bool>(false);
+		const auto media = document->createMediaView();
+		const auto downloading = [] {
+			return MediaDateStatus(u"Downloading media…", u"Медиа загружается…");
+		};
+		const auto update = [=] {
+			if (*reading) {
+				return;
+			}
+			const auto bytes = media->bytes();
+			const auto location = bytes.isEmpty()
+				? document->location(true)
+				: Core::FileLocation();
+			if (!bytes.isEmpty() || (!location.isEmpty() && !location.inMediaCache())) {
+				*reading = true;
+				consumer.put_next(MediaDateStatus(u"Reading the file…", u"Читаем файл…"));
+				crl::async([=] {
+					auto result = MediaDate();
+					if (!bytes.isEmpty()) {
+						result = ReadMediaDate(QString(), bytes);
+					} else if (location.accessEnable()) {
+						const auto guard = gsl::finally([&] { location.accessDisable(); });
+						result = ReadMediaDate(location.name(), QByteArray());
+					}
+					crl::on_main([consumer, result = std::move(result)]() mutable {
+						consumer.put_next(DescribeMediaDate(std::move(result)));
+						consumer.put_done();
+					});
+				});
+			} else if (document->loading()) {
+				consumer.put_next(downloading());
+			} else if (document->status == FileDownloadFailed) {
+				consumer.put_next(MediaDateStatus(u"Could not download the media",
+					u"Не удалось загрузить медиа"));
+			} else {
+				consumer.put_next(MediaDateStatus(u"Download the media in chat to check",
+					u"Загрузите медиа в чате, чтобы проверить дату"));
+			}
+		};
+		document->owner().documentLoadProgress() | rpl::filter([=](auto changed) {
+			return changed == document && !changed->loading();
+		}) | rpl::on_next(update, lifetime);
+		update();
+		// The normal loader can read small files in memory without exporting a copy.
+		if (!*reading && !document->loading() && !document->cancelled()
+			&& document->status == FileReady && document->hasRemoteLocation()
+			&& !document->uploading() && document->size > 0
+			&& document->size <= Storage::kMaxFileInMemory) {
+			document->save(id, QString());
+			if (document->loading()) {
+				consumer.put_next(downloading());
+			}
+		}
+		return lifetime;
+	});
 }
 
 [[nodiscard]] QString MediaType(not_null<Data::Media*> media) {
@@ -181,6 +280,9 @@ namespace {
 				add(u"MIME type", u"Тип MIME", document->mimeString());
 				if (document->size > 0) {
 					add(u"File size", u"Размер файла", Ui::FormatSizeText(document->size));
+				}
+				if (CanReadMediaDate(document)) {
+					result.mediaDate = MessageMediaDate(document, item->fullId());
 				}
 			} else if (const auto photo = media->photo()) {
 				addId(u"Photo ID", u"ID фото", photo->id);

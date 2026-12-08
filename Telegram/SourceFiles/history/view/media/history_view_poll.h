@@ -136,6 +136,9 @@ private:
 	std::unique_ptr<Options> _optionsPart;
 	std::unique_ptr<AddOption> _addOptionPart;
 	std::unique_ptr<Footer> _footerPart;
+#ifdef OVYGRAM_ENABLED
+	rpl::lifetime _earlyResultsLifetime;
+#endif
 
 };
 

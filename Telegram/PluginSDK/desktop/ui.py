@@ -5,6 +5,7 @@ on_plugin_load, a hook or a background task. The client builds the widgets
 on the main thread, and widget callbacks always run on the main thread.
 """
 
+import base64
 import inspect
 import re
 import uuid
@@ -693,6 +694,8 @@ class WidgetRule:
             runtime.submit_ui(self.owner, "ui.compose.watch", rule_id=self.id, enabled=False)
         elif self.method == "ui.notification.add":
             runtime.submit_ui(self.owner, "ui.notification.remove", rule_id=self.id)
+        elif self.method == "ui.text_override.add":
+            runtime.submit_ui(self.owner, "ui.text_override.remove", rule_id=self.id)
         elif self.method == "ui.menu.add":
             runtime.submit_ui(self.owner, "ui.menu.remove", rule_id=self.id)
         elif self.method == "ui.list_visibility.add":
@@ -1079,6 +1082,25 @@ def insert_compose_text(text):
     owner.manager.runtime.submit_ui(owner, "ui.compose.insert", text=str(text))
 
 
+def override_text(target, field, text):
+    """Set a local label or message override for this installation."""
+    from .models import Chat, Message
+    if isinstance(target, Message):
+        valid = field == "message_text"
+        chat_id, message_id = target.chat_id, target.id
+    elif isinstance(target, Chat):
+        valid = field in ("dialog_name", "chat_title", "chat_subtitle", "profile_phone",
+                          "profile_username", "profile_about", "profile_row_1",
+                          "profile_row_2", "profile_row_3")
+        chat_id, message_id = target.id, 0
+    else:
+        valid = False
+    if not valid or not isinstance(text, str) or len(text.encode("utf-16-le")) > (8192 if message_id else 1024):
+        raise ValueError(tr("Invalid text override.", "Некорректная подмена текста."))
+    return WidgetRule(context(), "ui.text_override.add", account_id=target.account_id,
+                      chat_id=str(chat_id), message_id=message_id, field=field, text=text)
+
+
 def set_clipboard(text):
     """Puts text into the system clipboard."""
     owner = context()
@@ -1119,6 +1141,7 @@ class MenuContext:
     topic_id: int | None = None
     selected_messages: tuple[MenuMessageRef, ...] = ()
     selected_text: str = ""
+    selected_entities: tuple = ()
 
 
 _MENUS = ("main", "chat", "profile", "message", "send")
@@ -1132,7 +1155,7 @@ POPUP_MENU_ACTIONS = {
 }
 
 
-def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None):
+def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None, when=None):
     """Adds an item to a Telegram menu, after its own items.
 
     menu is "main" (the side menu), "chat" (the chat's "⋮" menu and its
@@ -1144,15 +1167,16 @@ def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None):
     the next time the menu opens. Returns a rule with remove()."""
     if not callable(callback):
         raise TypeError("callback должен быть функцией.")
-    return _add_menu_entry(menu, text, callback, kinds, **_menu_anchor(menu, before, after))
+    return _add_menu_entry(menu, text, callback, kinds, when=when, **_menu_anchor(menu, before, after))
 
 
-def add_menu_info(menu, text, *, kinds=None, before=None, after=None, on_open=None):
+def add_menu_info(menu, text, *, kinds=None, before=None, after=None, on_open=None, when=None):
     """Adds a read-only row to a popup. on_open may return its text asynchronously."""
     if menu not in ("message", "chat", "profile", "send"):
         raise ValueError(tr("Informational rows require a popup menu.",
                             "Информационные строки доступны во всплывающих меню."))
     placement = _menu_anchor(menu, before, after)
+    placement["when"] = when
     if on_open is None:
         return _add_menu_entry(menu, text, None, kinds, informational=True, **placement)
     if not callable(on_open):
@@ -1193,7 +1217,7 @@ def modify_menu_item(menu, action, *, hide=False, text=None, before=None, after=
                            **placement)
 
 
-def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None):
+def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None, when=None):
     """Add a native submenu containing (label, callback) pairs."""
     actions = tuple(actions)
     if (menu not in ("message", "chat", "profile", "send") or not 1 <= len(actions) <= 16
@@ -1209,7 +1233,7 @@ def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None
         if type(index) is int and 0 <= index < len(actions):
             return actions[index][1](_menu_context(menu, value))
 
-    return _add_menu_entry(menu, text, clicked, kinds, submenu=[item[0].strip() for item in actions],
+    return _add_menu_entry(menu, text, clicked, kinds, when=when, submenu=[item[0].strip() for item in actions],
                            **_menu_anchor(menu, before, after))
 
 
@@ -1224,8 +1248,14 @@ def _menu_anchor(menu, before, after):
     return {"anchor": anchor, "after": after is not None}
 
 
-def _add_menu_entry(menu, text, callback, kinds, **rule):
+def _add_menu_entry(menu, text, callback, kinds, *, when=None, **rule):
     _choice(menu, _MENUS, "menu")
+    if when is not None:
+        if menu != "message" or when not in ("text_selected", "messages_selected"):
+            raise ValueError(tr(
+                "Selection conditions require a message menu and text_selected or messages_selected.",
+                "Условие выделения доступно в меню сообщения: text_selected или messages_selected."))
+        rule["when"] = when
     if text is None and "target" in rule:
         text = ""
     elif not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
@@ -1255,9 +1285,20 @@ def _add_menu_entry(menu, text, callback, kinds, **rule):
 
 
 def _menu_context(menu, value):
+    from . import tl
     from .models import chat_from_native, message_from_native
     chat = value.get("chat")
     message = value.get("message")
+    selected_text = value.get("selected_text", "")
+    rich = value.get("selected_rich_text")
+    entities = ()
+    if selected_text and rich:
+        try:
+            decoded = tl.decode(base64.b64decode(rich, validate=True), "TextWithEntities")
+        except (TypeError, ValueError):
+            decoded = None
+        if decoded is not None and decoded.text == selected_text:
+            entities = tuple(decoded.entities)
     return MenuContext(
         str(value.get("account_id", "")),
         chat_from_native(chat) if chat else None,
@@ -1268,7 +1309,7 @@ def _menu_context(menu, value):
         selected_messages=tuple(
             MenuMessageRef(int(item["chat_id"]), item["message_id"])
             for item in value.get("selected_messages", ())),
-        selected_text=value.get("selected_text", ""))
+        selected_text=selected_text, selected_entities=entities)
 
 @dataclass(frozen=True)
 class PanelContext:

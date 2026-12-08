@@ -80,6 +80,7 @@ class ExampleTests(unittest.TestCase):
             "rss_feed.ovyplugin": set(),
             "search_links.ovyplugin": {"ui.panel.add"},
             "section.ovyplugin": {"ui.menu.add"},
+            "selection_menu.ovyplugin": {"ui.menu.add"},
             "settings_button.ovyplugin": {"ui.widgets.rule"},
             "shared_files.ovyplugin": {"ui.menu.add"},
             "text_hooks.ovyplugin": set(),

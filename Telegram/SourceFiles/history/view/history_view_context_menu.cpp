@@ -5,6 +5,11 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
+
 #include "history/view/history_view_context_menu.h"
 
 #include "api/api_attached_stickers.h"
@@ -390,7 +395,12 @@ void AddPhotoActions(
 		HistoryItem *item,
 		not_null<ListWidget*> list) {
 	const auto contextId = item ? item->fullId() : FullMsgId();
-	if (!list->hasCopyMediaRestriction(item)) {
+	const auto restricted = list->hasCopyMediaRestriction(item);
+	if (!restricted
+#ifdef OVYGRAM_ENABLED
+		|| Ovygram::CanSaveProtectedMedia(item)
+#endif
+	) {
 		menu->addAction(
 			tr::lng_context_save_image(tr::now),
 			base::fn_delayed(
@@ -398,6 +408,8 @@ void AddPhotoActions(
 				&photo->session(),
 				[=] { SavePhotoToFile(photo); }),
 			&st::menuIconSaveImage);
+	}
+	if (!restricted) {
 		menu->addAction(tr::lng_context_copy_image(tr::now), [=] {
 			const auto item = photo->owner().message(contextId);
 			if (item && !list->showCopyMediaRestriction(item)) {
@@ -1925,11 +1937,22 @@ void FillContextMenuItems(
 				AddMessageMenuAction(result, u"copy_text"_q, tr::lng_context_copy_text(tr::now), [=] {
 					if (const auto item = owner->message(itemId)) {
 						if (!list->showCopyRestriction(item)) {
-							if (asGroup) {
-								if (const auto group = owner->groups().find(item)) {
-									TextUtilities::SetClipboardText(HistoryGroupText(group));
+							const auto group = asGroup ? owner->groups().find(item) : nullptr;
+#ifdef OVYGRAM_ENABLED
+							if (Ovygram::HasPluginClientActions()) {
+								const auto text = group ? HistoryGroupText(group) : HistoryItemText(item);
+								const auto decision = Ovygram::BeforeClientAction(
+									u"copy_text"_q, nullptr, item, text.rich.text);
+								if (decision.cancelled) return;
+								if (decision.text) {
+									QGuiApplication::clipboard()->setText(*decision.text);
 									return;
 								}
+							}
+#endif // OVYGRAM_ENABLED
+							if (group) {
+								TextUtilities::SetClipboardText(HistoryGroupText(group));
+								return;
 							}
 							Iv::SetRichBlocksClipboard(
 								HistoryItemText(item),
@@ -2036,7 +2059,7 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 			context.selected.push_back(selected.msgId);
 		}
 		if (context.selected.empty() && !list->hasCopyRestrictionForSelected()) {
-			context.selectedText = request.selectedText.rich.text;
+			context.selectedText = request.selectedText.rich;
 		}
 	}
 	Ovygram::FillMessageMenu(result.get(), list, item, std::move(context));

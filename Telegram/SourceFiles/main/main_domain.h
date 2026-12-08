@@ -36,8 +36,13 @@ public:
 		std::unique_ptr<Account> account;
 	};
 
+#ifdef OVYGRAM_ENABLED
+	static constexpr auto kMaxAccounts = 100;
+	static constexpr auto kPremiumMaxAccounts = 100;
+#else
 	static constexpr auto kMaxAccounts = 3;
 	static constexpr auto kPremiumMaxAccounts = 6;
+#endif
 
 	explicit Domain(const QString &dataName);
 	~Domain();

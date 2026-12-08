@@ -1,3 +1,5 @@
+#include "ovygram/plugin_client_actions.h"
+
 #include "settings/sections/settings_plugins.h"
 
 #include "core/application.h"
@@ -198,6 +200,7 @@ public:
 	[[nodiscard]] Type id() const override;
 	[[nodiscard]] rpl::producer<QString> title() override;
 	[[nodiscard]] rpl::producer<> sectionShowBack() override;
+	void showFinished() override;
 	[[nodiscard]] static Type Id(QString installationId, QString name, QString focusField = {});
 
 private:
@@ -266,6 +269,12 @@ rpl::producer<QString> PluginDetails::title() {
 
 rpl::producer<> PluginDetails::sectionShowBack() {
 	return _back.events();
+}
+
+void PluginDetails::showFinished() {
+	AbstractSection::showFinished();
+	Request({ { u"action"_q, u"settings_opened"_q },
+		{ u"installation_id"_q, _installationId } }, _notice);
 }
 
 void PluginDetails::refresh() {
@@ -522,6 +531,9 @@ rpl::producer<QString> Plugins::title() {
 }
 
 void Plugins::showFinished() {
+#ifdef OVYGRAM_ENABLED
+	Ovygram::PluginInterfaceEvent(u"plugins_opened"_q);
+#endif // OVYGRAM_ENABLED
 	Section<Plugins>::showFinished();
 	if (std::exchange(_shownOnce, true)) {
 		refresh();

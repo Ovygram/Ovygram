@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "core/application.h"
 
 #ifdef OVYGRAM_ENABLED
@@ -1437,8 +1439,23 @@ void Application::registerWindowActivation(not_null<QWidget*> window) {
 }
 
 bool Application::openLocalUrl(const QString &url, QVariant context) {
-	const auto urlTrimmed = url.trimmed();
+	auto urlTrimmed = url.trimmed();
 	const auto protocol = u"tg://"_q;
+#ifdef OVYGRAM_ENABLED
+	const auto isNavigation = [](const QString &link) {
+		const auto parsed = QUrl(link, QUrl::StrictMode);
+		const auto name = parsed.host();
+		return parsed.isValid() && parsed.scheme() == u"tg"_q && parsed.userInfo().isEmpty()
+			&& (name == u"resolve"_q || name == u"join"_q || name == u"privatepost"_q
+				|| name == u"openmessage"_q || name == u"addstickers"_q || name == u"addemoji"_q);
+	};
+	const auto notify = !passcodeLocked() && isNavigation(urlTrimmed);
+	if (notify) {
+		const auto decision = Ovygram::BeforeClientAction(u"open_tg_link"_q, nullptr, nullptr, urlTrimmed);
+		if (decision.cancelled) return true;
+		if (decision.text && isNavigation(*decision.text)) urlTrimmed = *decision.text;
+	}
+#endif // OVYGRAM_ENABLED
 	if (urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
 		&& !passcodeLocked()) {
 		const auto command = urlTrimmed.mid(protocol.size());
@@ -1449,10 +1466,17 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 			? _lastActivePrimaryWindow->sessionController()
 			: nullptr;
 		if (TryRouterForLocalUrl(controller, command)) {
+#ifdef OVYGRAM_ENABLED
+			if (notify) Ovygram::PluginLinkOpened(urlTrimmed, true);
+#endif // OVYGRAM_ENABLED
 			return true;
 		}
 	}
-	return openCustomUrl("tg://", LocalUrlHandlers(), url, context);
+	const auto result = openCustomUrl("tg://", LocalUrlHandlers(), urlTrimmed, context);
+#ifdef OVYGRAM_ENABLED
+	if (notify) Ovygram::PluginLinkOpened(urlTrimmed, result);
+#endif // OVYGRAM_ENABLED
+	return result;
 }
 
 bool Application::openInternalUrl(const QString &url, QVariant context) {

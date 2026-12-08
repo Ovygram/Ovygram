@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
 
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#include "ovygram/i18n.h"
+#endif
+
 #include "base/unixtime.h"
 #include "lang/lang_keys.h"
 #include "chat_helpers/bot_command.h"
@@ -442,6 +447,22 @@ QString UrlWithoutWebAuthTokens(const QString &url) {
 	}
 	return QString::fromUtf8(parsed.toEncoded());
 }
+
+#ifdef OVYGRAM_ENABLED
+QString HiddenUrlClickHandler::tooltip() const {
+	if (!Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::LinkDestinations)) {
+		return UrlClickHandler::tooltip();
+	}
+	const auto original = originalUrl();
+	const auto external = ExternalUrlFromInternalUrl(original);
+	const auto target = external.isEmpty() ? original : external;
+	if (target.startsWith(u"internal:"_q, Qt::CaseInsensitive)) {
+		return UrlClickHandler::tooltip();
+	}
+	return Ovygram::Tr(u"Link destination", u"Адрес ссылки")
+		+ u"\n\u2066"_q + ShowEncoded(EncodeForOpening(target)) + u"\u2069"_q;
+}
+#endif
 
 QString HiddenUrlClickHandler::copyToClipboardText() const {
 	const auto original = originalUrl();

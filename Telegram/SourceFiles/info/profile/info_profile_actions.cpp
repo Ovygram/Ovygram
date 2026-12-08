@@ -5,6 +5,9 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_text.h"
+#include "ovygram/i18n_rpl.h"
+
 #include "info/profile/info_profile_actions.h"
 
 #include "api/api_blocked_peers.h"
@@ -1580,6 +1583,13 @@ BlockPart DetailsFiller::makeInfo() {
 			padding,
 			stMenu);
 	};
+	const auto pluginText = [peer = _peer](const QString &field, rpl::producer<TextWithEntities> value) {
+#ifdef OVYGRAM_ENABLED
+		return Ovygram::PluginText::ProfileValue(peer, field, std::move(value));
+#else
+		return value;
+#endif // OVYGRAM_ENABLED
+	};
 	const auto addInfoOneLine = [&](
 			v::text::data &&label,
 			rpl::producer<TextWithEntities> &&text,
@@ -1694,7 +1704,7 @@ BlockPart DetailsFiller::makeInfo() {
 
 		const auto phoneLine = addInfoOneLine(
 			tr::lng_info_mobile_label(),
-			PhoneWithSpoilerValue(user, PhoneOrHiddenValue(user)),
+			pluginText(u"profile_phone"_q, PhoneWithSpoilerValue(user, PhoneOrHiddenValue(user))),
 			tr::lng_profile_copy_phone(tr::now),
 			st::infoProfileLabeledPadding,
 			st::popupMenuWithIcons);
@@ -1722,17 +1732,17 @@ BlockPart DetailsFiller::makeInfo() {
 			: tr::lng_info_bio_label();
 		const auto about = addInfoLine(
 			std::move(label),
-			AboutWithAdvancedValue(user));
+			pluginText(u"profile_about"_q, AboutWithAdvancedValue(user)));
 		setupAboutContextMenu(about.text, AboutWithAdvancedValue(user));
 		SetupAboutPeerIdDrag(about.text, user);
 
 		const auto usernameLine = addInfoOneLine(
 			UsernamesSubtext(_peer, tr::lng_info_username_label()),
-			UsernameValue(user, true) | rpl::map([=](TextWithEntities u) {
+			pluginText(u"profile_username"_q, UsernameValue(user, true) | rpl::map([=](TextWithEntities u) {
 				return u.text.isEmpty()
 					? TextWithEntities()
 					: tr::link(u, UsernameUrl(user, u.text.mid(1)));
-			}),
+			})),
 			QString(),
 			st::infoProfileLabeledUsernamePadding);
 		const auto callback = UsernamesLinkCallback(
@@ -1843,7 +1853,7 @@ BlockPart DetailsFiller::makeInfo() {
 			(topicRootId
 				? TopicSubtext(_peer)
 				: UsernamesSubtext(_peer, tr::lng_info_link_label())),
-			std::move(linkText),
+			pluginText(u"profile_username"_q, std::move(linkText)),
 			QString());
 		const auto controller = _controller->parentController();
 		const auto linkCallback = UsernamesLinkCallback(
@@ -1903,7 +1913,7 @@ BlockPart DetailsFiller::makeInfo() {
 
 		const auto about = addInfoLine(tr::lng_info_about_label(), _topic
 			? rpl::single(TextWithEntities())
-			: AboutWithAdvancedValue(_peer));
+			: pluginText(u"profile_about"_q, AboutWithAdvancedValue(_peer)));
 		if (!_topic) {
 			setupAboutContextMenu(about.text, AboutWithAdvancedValue(_peer));
 			SetupAboutPeerIdDrag(about.text, _peer);
@@ -1911,6 +1921,10 @@ BlockPart DetailsFiller::makeInfo() {
 	}
 #ifdef OVYGRAM_ENABLED
 	if (!_topic && !_sublist) {
+		for (auto i = 1; i <= 3; ++i) {
+			addInfoLine(Ovygram::TrValue(u"Plugin information"_q, u"Информация плагина"_q),
+				pluginText(u"profile_row_%1"_q.arg(i), rpl::single(TextWithEntities())));
+		}
 		const auto peer = _peer;
 		const auto user = peer->asUser();
 		const auto kind = user

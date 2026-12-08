@@ -25,6 +25,27 @@ async def accounts():
                     item["active"], item["test_mode"]) for item in await _request("accounts")]
 
 
+async def pick_chats(account, *, kinds=("user", "bot", "group", "channel"), multiple=False,
+                     selected=(), title=""):
+    """Open the client's chat selector and return the chosen chats in this account."""
+    from ovygram_i18n import tr
+    kinds = tuple(kinds)
+    if (not kinds or any(kind not in ("user", "bot", "group", "channel") for kind in kinds)
+            or type(multiple) is not bool or not isinstance(title, str)):
+        raise ValueError(tr("Invalid chat selector options.", "Некорректные параметры выбора чатов."))
+    account_id = _account(account)
+    ids = []
+    for value in selected:
+        if isinstance(value, Chat) and value.account_id == account_id:
+            ids.append(str(value.id))
+        elif type(value) is int and value > 0:
+            ids.append(str(value))
+        else:
+            raise ValueError(tr("Select chats from this account.", "Выберите чаты этого аккаунта."))
+    result = await _request("pick_chats", account_id, kinds=kinds, multiple=multiple, selected=ids, title=title)
+    return [chat_from_native(value) for value in result]
+
+
 async def current_chat(account):
     value = await _request("current_chat", _account(account))
     return chat_from_native(value) if value is not None else None

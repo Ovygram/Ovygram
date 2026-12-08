@@ -101,9 +101,21 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
                 if action is None:
                     raise ValueError(f"Button or link '{selected_setting}' not found.")
                 manager.settings_action(identity, action)
-            elif scenario == "plugin-message-menu":
-                send({"method": "preview.message_menu", "rules": list(message_menu.values()),
-                      "context": MESSAGE_MENU_CONTEXT})
+            elif scenario == "plugin-message-menu" or scenario.startswith("plugin-selection-"):
+                context = dict(MESSAGE_MENU_CONTEXT)
+                if scenario == "plugin-selection-text":
+                    from desktop import tl
+                    import base64
+                    sample = "Saturday" if language != "ru" else "Суббота"
+                    context["selected_text"] = sample
+                    context["selected_rich_text"] = base64.b64encode(tl.encode(tl.textWithEntities(
+                        text=sample, entities=[tl.messageEntityBold(offset=0, length=len(sample))]))).decode("ascii")
+                if scenario == "plugin-selection-messages":
+                    context["selected_messages"] = [{"chat_id": "777", "message_id": 9},
+                                                    {"chat_id": "777", "message_id": 10}]
+                if scenario == "plugin-selection-protected":
+                    context["copy_protected"] = True
+                send({"method": "preview.message_menu", "rules": list(message_menu.values()), "context": context})
             else:
                 plugin = {**manager.describe(identity), "loaded": True}
                 send({"method": "preview.settings", "plugin": plugin, "fields": fields})

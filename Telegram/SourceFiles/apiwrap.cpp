@@ -5,7 +5,15 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+
 #include "apiwrap.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/forward_copy.h"
+#endif
 
 #ifdef OVYGRAM_ENABLED
 #include "api/api_plugins.h"
@@ -3979,6 +3987,17 @@ FullMsgId ApiWrap::forwardMessages(
 		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
 
+#ifdef OVYGRAM_ENABLED
+	if (ranges::any_of(draft.items, Ovygram::NeedsForwardCopy)) {
+		Ovygram::ForwardCopy(_session, std::move(draft), action,
+			[success = std::move(successCallback), sentCallback]() mutable {
+				if (success) success();
+				if (sentCallback) sentCallback({});
+			});
+		return {};
+	}
+#endif
+
 	auto &histories = _session->data().histories();
 
 	for (auto i = begin(draft.items); i != end(draft.items);) {
@@ -4416,6 +4435,18 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
+#ifdef OVYGRAM_ENABLED
+	auto filenames = QJsonArray();
+	for (const auto &file : list.files) {
+		if (filenames.size() == 50) break;
+		filenames.push_back(QFileInfo(file.path).fileName());
+	}
+	if (Ovygram::BeforeClientAction(u"send_attachments"_q, action.history->peer,
+			nullptr, std::nullopt, { { u"count"_q, int(list.files.size()) },
+				{ u"filenames"_q, filenames } }).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	const auto &ephemeral = _session->ephemeralMessages();
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;
@@ -4471,6 +4502,7 @@ void ApiWrap::sendFiles(
 			.archive = file.archive,
 			.idOverride = 0,
 			.displayName = file.displayName,
+			.temporaryPath = std::move(file.temporaryPath),
 		}));
 	}
 	if (album) {

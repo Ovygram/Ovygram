@@ -282,7 +282,8 @@ void GetOpenPathChecked(
 		const QString &filter,
 		Fn<void(OpenResult &&result)> callback,
 		Fn<void()> failed,
-		Fn<bool()> beforeOpen) {
+		Fn<bool()> beforeOpen,
+		bool multiple) {
 	InvokeQueued(QCoreApplication::instance(), [=] {
 		if (beforeOpen && !beforeOpen()) {
 			if (failed) {
@@ -299,13 +300,15 @@ void GetOpenPathChecked(
 			remoteContent,
 			caption,
 			filter,
-			FileDialog::internal::Type::ReadFile);
+			multiple ? FileDialog::internal::Type::ReadFiles : FileDialog::internal::Type::ReadFile);
 		if (success
 			&& ((!files.isEmpty() && !files[0].isEmpty())
 				|| !remoteContent.isEmpty())) {
 			if (callback) {
 				auto result = OpenResult();
-				if (!files.isEmpty() && !files[0].isEmpty()) {
+				if (multiple) {
+					result.paths = std::move(files);
+				} else if (!files.isEmpty() && !files[0].isEmpty()) {
 					result.paths.push_back(files[0]);
 				}
 				result.remoteContent = remoteContent;

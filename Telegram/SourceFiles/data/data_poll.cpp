@@ -174,6 +174,9 @@ bool PollData::applyChanges(const MTPDpoll &poll) {
 		for (const auto &old : newAnswers) {
 			if (const auto current = answerByOption(old.option)) {
 				current->votes = old.votes;
+#ifdef OVYGRAM_ENABLED
+				current->votesKnown = old.votesKnown;
+#endif
 				current->chosen = old.chosen;
 				current->correct = old.correct;
 			}
@@ -302,6 +305,12 @@ bool PollData::applyResultToAnswers(
 		}
 		auto changed = false;
 		if (const auto count = voters.vvoters()) {
+#ifdef OVYGRAM_ENABLED
+			if (!answer->votesKnown) {
+				answer->votesKnown = true;
+				changed = true;
+			}
+#endif
 			if (answer->votes != count->v) {
 				answer->votes = count->v;
 				changed = true;

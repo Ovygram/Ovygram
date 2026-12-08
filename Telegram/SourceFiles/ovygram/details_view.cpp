@@ -151,18 +151,32 @@ void BuildMessageInfoBox(not_null<Ui::GenericBox*> box, MessageInfo info) {
 	box->setWidth(st::boxWideWidth);
 	const auto table = box->addRow(object_ptr<Ui::TableLayout>(box));
 	auto clipboard = QStringList();
-	for (const auto &[caption, value] : info.rows) {
+	const auto addRow = [&](const QString &caption, const QString &value) {
+		auto title = object_ptr<Ui::FlatLabel>(table, caption, st::ovygramMessageInfoCaption);
 		auto label = object_ptr<Ui::FlatLabel>(table, value, st::ovygramMessageInfoValue);
+		const auto widgets = std::pair(title.data(), label.data());
 		if (info.allowCopy) {
 			label->setSelectable(true);
 			label->setContextCopyText(Tr(u"Copy value", u"Скопировать значение"));
-			clipboard.push_back(caption + u": "_q + value);
 		}
-		table->addRow(
-			object_ptr<Ui::FlatLabel>(table, caption, st::ovygramMessageInfoCaption),
-			std::move(label),
+		table->addRow(std::move(title), std::move(label),
 			st::ovygramMessageInfoCellPadding,
 			st::ovygramMessageInfoCellPadding);
+		return widgets;
+	};
+	for (const auto &[caption, value] : info.rows) {
+		addRow(caption, value);
+		if (info.allowCopy) {
+			clipboard.push_back(caption + u": "_q + value);
+		}
+	}
+	auto mediaDate = std::pair<Ui::FlatLabel*, Ui::FlatLabel*>();
+	if (info.mediaDate) {
+		mediaDate = addRow(Tr(u"Media date", u"Дата медиа"), QString());
+		std::move(info.mediaDate) | rpl::on_next([=](const auto &row) {
+			mediaDate.first->setText(row.first);
+			mediaDate.second->setText(row.second);
+		}, table->lifetime());
 	}
 	if (!info.text.isEmpty()) {
 		box->addSkip(st::boxLittleSkip);
@@ -172,15 +186,21 @@ void BuildMessageInfoBox(not_null<Ui::GenericBox*> box, MessageInfo info) {
 			box, info.text, st::boxLabel));
 		label->setSelectable(info.allowCopy);
 		label->setBreakEverywhere(true);
-		if (info.allowCopy) {
-			clipboard.push_back(u"\n"_q + caption + u"\n"_q + info.text);
-		}
 	}
 	box->addSkip(st::boxLittleSkip);
 	if (info.allowCopy) {
 		box->addButton(TrValue(u"Copy details"_q, u"Скопировать сведения"_q),
-			[text = clipboard.join(u'\n')] {
-				QGuiApplication::clipboard()->setText(text);
+			[clipboard = std::move(clipboard), mediaDate, text = std::move(info.text)] {
+				auto rows = clipboard;
+				if (mediaDate.first) {
+					rows.push_back(mediaDate.first->accessibilityName()
+						+ u": "_q + mediaDate.second->accessibilityName());
+				}
+				if (!text.isEmpty()) {
+					rows.push_back(u"\n"_q
+						+ Tr(u"Message text", u"Текст сообщения") + u"\n"_q + text);
+				}
+				QGuiApplication::clipboard()->setText(rows.join(u'\n'));
 			});
 	}
 	box->addButton(TrValue(u"Close"_q, u"Закрыть"_q), [=] { box->closeBox(); });

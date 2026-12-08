@@ -1,6 +1,7 @@
 #include "ovygram/plugin_menus.h"
 
 #include "base/weak_ptr.h"
+#include "api/api_text_entities.h"
 #include "core/application.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -50,6 +51,7 @@ struct Item {
 	std::set<QString> kinds; // Chat kinds, empty for all.
 	bool informational = false;
 	QString target;
+	QString when;
 	PluginPopupMenuAnchor anchor;
 	bool hide = false;
 	bool replace = false;
@@ -242,16 +244,30 @@ static void FillPopup(
 			{ u"message_id"_q, id.msg.bare },
 		});
 	}
+	auto rich = QString();
+	if (!context.selectedText.entities.empty()) {
+		auto data = mtpBuffer();
+		MTP_textWithEntities(MTP_string(context.selectedText.text),
+			Api::EntitiesToMTP(&peer->session(), context.selectedText.entities)).write(data);
+		rich = QString::fromLatin1(QByteArray(
+			reinterpret_cast<const char*>(data.constData()),
+			data.size() * sizeof(mtpPrime)).toBase64());
+	}
 	const auto target = QJsonObject{
 		{ u"window"_q, Widgets::HandleFor(source->window()) },
 		{ u"topic_id"_q, topicId },
 		{ u"selected_messages"_q, std::move(selected) },
-		{ u"selected_text"_q, std::move(context.selectedText) },
+		{ u"selected_text"_q, context.selectedText.text },
+		{ u"selected_rich_text"_q, rich },
 	};
 	auto rows = std::vector<PluginPopupMenuRow>();
 	auto edits = std::vector<PluginPopupMenuEdit>();
 	rows.reserve(items.size());
 	for (const auto &[id, entry] : items) {
+		if (!MatchesPluginMessageMenuSelection(entry.when,
+				!context.selectedText.text.isEmpty(), !context.selected.empty())) {
+			continue;
+		}
 		const auto run = [=, ruleId = id](QJsonObject value) {
 			if (const auto strong = session.get()) {
 				const auto found = itemId ? strong->data().message(itemId) : nullptr;
@@ -370,6 +386,7 @@ void Handle(const QJsonObject &command) {
 			.text = command.value(u"text"_q).toString().trimmed(),
 			.informational = command.value(u"informational"_q).toBool(),
 			.target = command.value(u"target"_q).toString(),
+			.when = command.value(u"when"_q).toString(),
 			.anchor = { command.value(u"anchor"_q).toString(), command.value(u"after"_q).toBool() },
 			.hide = command.value(u"hide"_q).toBool(),
 			.replace = command.value(u"replace"_q).toBool(),
@@ -379,6 +396,11 @@ void Handle(const QJsonObject &command) {
 			throw std::runtime_error(Tr(
 				u"Informational rows require a popup menu."_q,
 				u"Информационные строки доступны во всплывающих меню."_q).toStdString());
+		}
+		if (!item.when.isEmpty() && (item.location != Location::Message
+				|| (item.when != u"text_selected"_q && item.when != u"messages_selected"_q))) {
+			throw std::runtime_error(Tr(u"Invalid menu selection condition."_q,
+				u"Некорректное условие выделения в меню."_q).toStdString());
 		}
 		const auto anchored = !item.anchor.action.isEmpty();
 		const auto editing = !item.target.isEmpty();

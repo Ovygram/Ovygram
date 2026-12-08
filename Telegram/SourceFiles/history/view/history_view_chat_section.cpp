@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #ifdef OVYGRAM_ENABLED
+#include "ovygram/plugin_client_actions.h"
+
 #include "api/api_plugins.h"
 #endif // OVYGRAM_ENABLED
 #include "history/view/history_view_chat_section.h"
@@ -2038,6 +2040,12 @@ void ChatWidget::setupSwipeReplyAndBack() {
 void ChatWidget::chooseAttach(
 		std::optional<bool> overrideSendImagesAsPhotos) {
 	_choosingAttach = false;
+#ifdef OVYGRAM_ENABLED
+	if (_history && Ovygram::BeforeClientAction(
+			u"attachment_menu"_q, _history->peer).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	if (monoforumReplyRequired()) {
 		return;
 	}

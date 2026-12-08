@@ -60,15 +60,27 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/plugin_main_menu.h
     SourceFiles/ovygram/plugin_menus.cpp
     SourceFiles/ovygram/plugin_menus.h
+    SourceFiles/ovygram/plugin_client_actions.h
+    SourceFiles/ovygram/plugin_text.cpp
+    SourceFiles/ovygram/plugin_text.h
     SourceFiles/ovygram/plugin_popup_menu.cpp
     SourceFiles/ovygram/plugin_popup_menu.h
     SourceFiles/ovygram/details_view.cpp
     SourceFiles/ovygram/details_view.h
+    SourceFiles/ovygram/extra_features.cpp
+    SourceFiles/ovygram/forward_copy.cpp
+    SourceFiles/ovygram/forward_copy.h
+    SourceFiles/ovygram/extra_features.h
+    SourceFiles/ovygram/extra_features_view.cpp
+    SourceFiles/settings/sections/settings_extra_features.cpp
+    SourceFiles/settings/sections/settings_extra_features.h
     SourceFiles/ovygram/profile_registration_anchors.h
     SourceFiles/ovygram/stacked_drafts.cpp
     SourceFiles/ovygram/stacked_drafts.h
     SourceFiles/ovygram/stacked_drafts_view.cpp
     SourceFiles/ovygram/stacked_drafts_view.h
+    SourceFiles/ovygram/media_metadata.cpp
+    SourceFiles/ovygram/media_metadata.h
     SourceFiles/ovygram/message_info.cpp
     SourceFiles/ovygram/message_info.h
     SourceFiles/ovygram/plugin_panel_buttons.cpp

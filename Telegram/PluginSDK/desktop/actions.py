@@ -9,6 +9,31 @@ from .models import Chat, Message
 
 
 @dataclass(frozen=True)
+class ClientActionContext:
+    action: str
+    account_id: str
+    chat_id: int | None
+    message_id: int | None
+    text: str | None
+    details: dict
+
+
+_CLIENT_ACTIONS = frozenset({
+    "message_menu", "select_message", "reply", "forward", "attachment_menu", "send_attachments",
+    "copy_text", "open_tg_link", "open_external_link", "open_attachment", "media_viewer", "notification",
+})
+
+
+def before(action, callback, *, priority=0):
+    """Register a synchronous hook for one native client action."""
+    from ovygram_i18n import tr
+    if not isinstance(action, str) or action not in _CLIENT_ACTIONS:
+        raise ValueError(tr("Unknown client action.", "Неизвестное действие клиента."))
+    owner = context()
+    return owner.manager.runtime.register(owner, "before_client_action", callback, priority, action)
+
+
+@dataclass(frozen=True)
 class Invocation:
     source: str
     account_id: str = ""

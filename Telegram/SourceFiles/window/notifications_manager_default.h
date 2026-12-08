@@ -120,6 +120,7 @@ private:
 		int forwardedCount = 0;
 		bool fromScheduled = false;
 		bool ordinaryMessage = false;
+		std::optional<QString> pluginText;
 	};
 	std::deque<QueuedNotification> _queuedNotifications;
 
@@ -214,6 +215,7 @@ public:
 		int forwardedCount,
 		bool fromScheduled,
 		bool ordinaryMessage,
+		std::optional<QString> pluginText,
 		QPoint startPosition,
 		int shift,
 		Direction shiftDirection);
@@ -302,6 +304,7 @@ private:
 	int _forwardedCount = 0;
 	bool _fromScheduled = false;
 	bool _ordinaryMessage = false;
+	std::optional<QString> _pluginText;
 	object_ptr<Ui::IconButton> _close;
 	object_ptr<Ui::RoundButton> _reply;
 	object_ptr<Background> _background = { nullptr };

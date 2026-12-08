@@ -84,6 +84,9 @@ public:
 	QString copyToClipboardText() const override;
 	QString copyToClipboardContextItemText() const override;
 	QString dragText() const override;
+#ifdef OVYGRAM_ENABLED
+	QString tooltip() const override;
+#endif
 
 	static void Open(QString url, QVariant context = {});
 	static void OpenTranslated(tr::phrase<> phrase, QVariant context = {});

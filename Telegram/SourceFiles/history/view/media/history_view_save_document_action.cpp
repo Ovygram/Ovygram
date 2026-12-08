@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_save_document_action.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
 
 #include "base/call_delayed.h"
 #include "data/data_document.h"
@@ -51,7 +54,10 @@ void AddSaveDocumentAction(
 			document,
 			DocumentSaveClickHandler::Mode::ToNewFile);
 	});
-	if (!document->isMusicForProfile() || (fromSaved && inProfile)) {
+	if (!document->isMusicForProfile()
+		|| (fromSaved && inProfile)
+		|| !item->history()->peer->allowsForwarding()
+		|| item->forbidsSaving()) {
 		const auto text = document->isVideoFile()
 			? tr::lng_context_save_video(tr::now)
 			: document->isVoiceMessage()
@@ -119,7 +125,15 @@ void AddSaveDocumentAction(
 		HistoryItem *item,
 		not_null<DocumentData*> document,
 		not_null<ListWidget*> list) {
-	if (!item || list->hasCopyMediaRestriction(item) || ItemHasTtl(item)) {
+	if (!item || ItemHasTtl(item)) {
+		return;
+	}
+	const auto restricted = list->hasCopyMediaRestriction(item);
+	if (restricted
+#ifdef OVYGRAM_ENABLED
+		&& !Ovygram::CanSaveProtectedMedia(item)
+#endif
+	) {
 		return;
 	}
 	AddSaveDocumentAction(

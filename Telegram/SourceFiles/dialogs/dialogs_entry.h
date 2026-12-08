@@ -215,6 +215,9 @@ private:
 	mutable Ui::PeerBadge _chatListPeerBadge;
 	mutable Ui::Text::String _chatListNameText;
 	mutable int _chatListNameVersion = 0;
+#ifdef OVYGRAM_ENABLED
+	mutable int _pluginNameRevision = 0;
+#endif // OVYGRAM_ENABLED
 	mutable DateTextCache _chatListDateCache;
 	TimeId _timeId = 0;
 	Flags _flags;

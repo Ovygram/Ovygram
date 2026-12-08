@@ -23,6 +23,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h" // Account::sessionValue.
 #include "main/main_domain.h"
 #include "core/application.h"
+#ifdef OVYGRAM_ENABLED
+#include "core/core_screenshot_protection.h"
+#include "ovygram/extra_features.h"
+#endif
 #include "core/sandbox.h"
 #include "core/shortcuts.h"
 #include "core/update_channel.h"
@@ -572,6 +576,15 @@ QRect MainWindow::desktopRect() const {
 
 void MainWindow::init() {
 	initHook();
+
+#ifdef OVYGRAM_ENABLED
+	if (Platform::ScreenshotProtectionSupported()) {
+		Core::App().screenshotProtection().addContentReason(
+			this,
+			Ovygram::ExtraFeatureValue(Ovygram::ExtraFeature::HideFromCapture),
+			lifetime());
+	}
+#endif
 
 	updatePalette();
 

@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "dialogs/dialogs_widget.h"
 #include "data/data_media_types.h"
 #ifdef OVYGRAM_ENABLED
@@ -1988,6 +1990,10 @@ void Widget::updateHasFocus(not_null<QWidget*> focused) {
 		|| (focused == _search->rawTextEdit());
 	if (_searchHasFocus != has) {
 		_searchHasFocus = has;
+#ifdef OVYGRAM_ENABLED
+		Ovygram::PluginInterfaceEvent(u"dialogs_search_focus"_q, nullptr,
+			{ { u"active"_q, has } });
+#endif // OVYGRAM_ENABLED
 		if (_postponeProcessSearchFocusChange) {
 			return;
 		} else if (has) {

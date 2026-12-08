@@ -80,7 +80,8 @@ void GetOpenPathChecked(
 	const QString &filter,
 	Fn<void(OpenResult &&result)> callback,
 	Fn<void()> failed,
-	Fn<bool()> beforeOpen);
+	Fn<bool()> beforeOpen,
+	bool multiple = false);
 void GetOpenPaths(
 	QPointer<QWidget> parent,
 	const QString &caption,

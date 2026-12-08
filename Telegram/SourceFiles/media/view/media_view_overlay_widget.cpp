@@ -5,7 +5,13 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "media/view/media_view_overlay_widget.h"
+
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
 
 #include "apiwrap.h"
 #include "api/api_attached_stickers.h"
@@ -686,6 +692,14 @@ OverlayWidget::OverlayWidget()
 	updateSpeedBoost();
 	return isSpeedBoostShown();
 }) {
+#ifdef OVYGRAM_ENABLED
+	if (Platform::ScreenshotProtectionSupported()) {
+		Ovygram::ExtraFeatureValue(Ovygram::ExtraFeature::HideFromCapture
+		) | rpl::on_next([=] {
+			refreshScreenshotProtection();
+		}, lifetime());
+	}
+#endif
 	_layerBg->setStyleOverrides(&st::groupCallBox, &st::groupCallLayerBox);
 	_layerBg->setHideByBackgroundClick(true);
 	_layerBg->layerShownValue(
@@ -1490,8 +1504,16 @@ bool OverlayWidget::hasCopyMediaRestriction(bool skipPremiumCheck) const {
 			: !story->canDownloadChecked();
 	}
 	return (_history && !_history->peer->allowsForwarding())
-		|| (_message && _message->forbidsSaving())
-		|| (_history && _screenshotProtected);
+		|| (_message && _message->forbidsSaving());
+}
+
+bool OverlayWidget::hasSaveMediaRestriction(bool skipPremiumCheck) const {
+#ifdef OVYGRAM_ENABLED
+	if (!_stories && Ovygram::CanSaveProtectedMedia(_message)) {
+		return false;
+	}
+#endif
+	return hasCopyMediaRestriction(skipPremiumCheck);
 }
 
 bool OverlayWidget::showCopyMediaRestriction(bool skipPRemiumCheck) {
@@ -2500,7 +2522,7 @@ void OverlayWidget::fillContextMenuActions(
 			[=] { deleteMedia(); },
 			&st::mediaMenuIconDelete);
 	}
-	if (!hasCopyMediaRestriction(true)) {
+	if (!hasSaveMediaRestriction(true)) {
 		addAction(
 			tr::lng_mediaview_save_as(tr::now),
 			[=] { saveAs(); },
@@ -3421,9 +3443,10 @@ void OverlayWidget::notifyFileDialogShown(bool shown) {
 }
 
 void OverlayWidget::saveAs() {
-	if (showCopyMediaRestriction(true)) {
+	if (hasSaveMediaRestriction(true)) {
+		showCopyMediaRestriction(true);
 		return;
-	} else if (hasCopyMediaRestriction()) {
+	} else if (hasSaveMediaRestriction()) {
 		Assert(_stories != nullptr);
 		showPremiumDownloadPromo();
 		return;
@@ -3605,8 +3628,8 @@ void OverlayWidget::downloadMedia() {
 		return;
 	} else if (Core::App().settings().askDownloadPath()) {
 		return saveAs();
-	} else if (hasCopyMediaRestriction()) {
-		if (_stories && !hasCopyMediaRestriction(true)) {
+	} else if (hasSaveMediaRestriction()) {
+		if (_stories && !hasSaveMediaRestriction(true)) {
 			showPremiumDownloadPromo();
 		}
 		return;
@@ -4696,6 +4719,14 @@ void OverlayWidget::show(OpenRequest request) {
 			}
 		}
 	}
+#ifdef OVYGRAM_ENABLED
+	if (!story && !call && (photo || document) && contextItem
+		&& !request.continueStreaming() && !_reShow
+		&& Ovygram::BeforeClientAction(u"media_viewer"_q, contextPeer, contextItem,
+			std::nullopt, { { u"kind"_q, photo ? u"photo"_q : u"document"_q } }).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	if (isHidden() || isMinimized()) {
 		// Count top notch on macOS before counting geometry.
 		_helper->beforeShow(_fullscreen);
@@ -6251,6 +6282,12 @@ void OverlayWidget::setSystemMediaControls(
 }
 
 bool OverlayWidget::contentNeedsScreenshotProtection() const {
+#ifdef OVYGRAM_ENABLED
+	if (Platform::ScreenshotProtectionSupported()
+		&& Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::HideFromCapture)) {
+		return true;
+	}
+#endif
 	if (const auto story = _stories ? _stories->story() : nullptr) {
 		return story->forbidsForward();
 	}

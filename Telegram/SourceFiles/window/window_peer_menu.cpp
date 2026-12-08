@@ -5,7 +5,16 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "window/window_peer_menu.h"
+
+#ifdef OVYGRAM_ENABLED
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "ovygram/extra_features.h"
+#include "ovygram/i18n.h"
+#endif
 
 #include "base/call_delayed.h"
 #include "menu/menu_check_item.h"
@@ -3183,6 +3192,95 @@ base::weak_qptr<Ui::BoxContent> ShowChooseRecipientBox(
 		typesRestriction));
 }
 
+#ifdef OVYGRAM_ENABLED
+namespace {
+
+void ChooseForwardWithAccount(
+		std::shared_ptr<ChatHelpers::Show> show,
+		not_null<Main::Session*> target,
+		Data::ForwardDraft draft,
+		const QString &sourceUsername,
+		Fn<void()> successCallback,
+		Fn<bool()> active,
+		Fn<void()> closeSourceBox) {
+	const auto sourceId = draft.ids.front().peer;
+	const auto unavailable = [=] {
+		if (active()) {
+			show->showToast(Ovygram::Tr(
+				u"The selected account cannot forward these messages",
+				u"Выбранный аккаунт не может переслать эти сообщения"));
+		}
+	};
+	const auto load = [=] {
+		if (!active()) {
+			return;
+		}
+		const auto source = target->data().peerLoaded(sourceId);
+		if (!source || !source->isChannel() || !source->allowsForwarding()) {
+			unavailable();
+			return;
+		}
+		const auto open = [=, weak = base::make_weak(target.get())] {
+			const auto session = weak.get();
+			if (!session || !active() || Core::App().passcodeLocked()) {
+				return;
+			}
+			for (const auto &id : draft.ids) {
+				const auto item = session->data().message(id);
+				if (!item || item->isEmpty() || !item->allowsForward()) {
+					unavailable();
+					return;
+				}
+			}
+			const auto window = Core::App().ensureSeparateWindowFor(
+				SeparateId(&session->account()));
+			const auto controller = window->sessionController();
+			if (!controller || &controller->session() != session) {
+				unavailable();
+				return;
+			}
+			window->activate();
+			if (ShowForwardMessagesBox(
+					controller, Data::ForwardDraft(draft), Fn<void()>(successCallback))) {
+				closeSourceBox();
+			}
+		};
+		auto missing = MessageIdsList();
+		for (const auto &id : draft.ids) {
+			if (!target->data().message(id)) {
+				missing.push_back(id);
+			}
+		}
+		if (missing.empty()) {
+			open();
+			return;
+		}
+		const auto remaining = std::make_shared<int>(missing.size());
+		for (const auto &id : missing) {
+			target->api().requestMessageData(source, id.msg, [=] {
+				if (!--*remaining) {
+					open();
+				}
+			});
+		}
+	};
+	if (target->data().peerLoaded(sourceId) || sourceUsername.isEmpty()) {
+		load();
+	} else {
+		target->api().request(MTPcontacts_ResolveUsername(
+			MTP_flags(0), MTP_string(sourceUsername), MTP_string()
+		)).done([=](const MTPcontacts_ResolvedPeer &result) {
+			const auto &data = result.c_contacts_resolvedPeer();
+			target->data().processUsers(data.vusers());
+			target->data().processChats(data.vchats());
+			load();
+		}).fail(unavailable).send();
+	}
+}
+
+} // namespace
+#endif
+
 base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		std::shared_ptr<ChatHelpers::Show> show,
 		Data::ForwardDraft &&draft,
@@ -3190,6 +3288,13 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto session = &show->session();
 	const auto owner = &session->data();
 	const auto itemsList = owner->idsToItems(draft.ids);
+#ifdef OVYGRAM_ENABLED
+	if (!itemsList.empty() && Ovygram::BeforeClientAction(
+			u"forward"_q, nullptr, itemsList.front(),
+			std::nullopt, { { u"count"_q, int(itemsList.size()) } }).cancelled) {
+		return nullptr;
+	}
+#endif // OVYGRAM_ENABLED
 	const auto msgIds = owner->itemsToIds(itemsList);
 	const auto sendersCount = ItemsForwardSendersCount(itemsList);
 	const auto captionsCount = ItemsForwardCaptionsCount(itemsList);
@@ -3597,6 +3702,66 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		auto state = State{ boxRaw, controllerRaw };
 		return boxRaw->lifetime().make_state<State>(std::move(state));
 	}();
+
+#ifdef OVYGRAM_ENABLED
+	const auto sourcePeer = itemsList.front()->history()->peer;
+	const auto feature = Ovygram::ExtraFeature::ForwardFromAccount;
+	if (Ovygram::ExtraFeatureEnabled(feature) && sourcePeer->isChannel()
+		&& ranges::all_of(itemsList, [=](not_null<HistoryItem*> item) {
+			return item->history()->peer == sourcePeer && item->allowsForward();
+		})) {
+		auto accounts = std::vector<base::weak_ptr<Main::Session>>();
+		for (const auto account : session->domain().orderedAccounts()) {
+			if (account != &session->account() && account->sessionExists()) {
+				accounts.push_back(base::make_weak(&account->session()));
+			}
+		}
+		if (!accounts.empty()) {
+			const auto top = state->box->addTopButton(st::boxTitleMenu);
+			top->setAccessibleName(Ovygram::Tr(
+				u"Forward from another account", u"Пересылка с другого аккаунта"));
+			const auto popup = top->lifetime().make_state<
+				base::unique_qptr<Ui::PopupMenu>>();
+			const auto lastRequest = std::make_shared<int>(0);
+			top->setClickedCallback([=, accounts = std::move(accounts)] {
+				if (!Ovygram::ExtraFeatureEnabled(feature)) {
+					return;
+				}
+				*popup = base::make_unique_q<Ui::PopupMenu>(top, st::popupMenuWithIcons);
+				for (const auto &weak : accounts) {
+					if (const auto other = weak.get()) {
+						(*popup)->addAction(
+							Ovygram::Tr(u"Forward from ", u"Переслать от ")
+								+ other->user()->name(),
+							[=, box = base::make_weak(state->box.get())] {
+								const auto sourceBox = box.get();
+								const auto target = weak.get();
+								if (!sourceBox || !target) {
+									return;
+								}
+								const auto request = ++*lastRequest;
+								ChooseForwardWithAccount(
+									show,
+									target,
+									{ msgIds, sourceBox->forwardOptionsData() },
+									sourcePeer->username(),
+									successCallback,
+									[=] { return box && request == *lastRequest; },
+									[=] {
+										if (const auto sourceBox = box.get()) {
+											sourceBox->closeBox();
+										}
+									});
+							}, &st::menuIconForward);
+					}
+				}
+				if (!(*popup)->empty()) {
+					(*popup)->popup(top->mapToGlobal(QPoint(top->width(), top->height())));
+				}
+			});
+		}
+	}
+#endif
 
 	{ // Chosen a single.
 		auto chosen = [show, draft = std::move(draft)](

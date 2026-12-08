@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/i18n_rpl.h"
+#include "settings/sections/settings_extra_features.h"
 #include "settings/sections/settings_plugins.h"
 #include "window/main_window.h"
 #endif
@@ -447,6 +448,13 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	});
 
 #ifdef OVYGRAM_ENABLED
+	builder.addButton({
+		.id = u"main/extra-features"_q,
+		.title = Ovygram::TrValue(u"Extra features"_q, u"Дополнительные функции"_q),
+		.icon = { &st::menuIconManage },
+		.onClick = [=] { showOther(ExtraFeaturesId()); },
+		.keywords = { u"features"_q, u"функции"_q },
+	});
 	builder.addButton({
 		.id = u"main/plugins"_q,
 		.title = Ovygram::TrValue(u"Plugins"_q, u"Плагины"_q),

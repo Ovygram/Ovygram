@@ -5,9 +5,12 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "history/history_inner_widget.h"
 
 #ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
 #include "ovygram/message_info.h"
 #include "ovygram/plugin_menus.h"
 #endif // OVYGRAM_ENABLED
@@ -2858,6 +2861,12 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 	}
 
+#ifdef OVYGRAM_ENABLED
+	if (_dragStateItem && Ovygram::BeforeClientAction(
+			u"message_menu"_q, nullptr, _dragStateItem).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	const auto link = ClickHandler::getActive();
 	if (_controller->showFrozenError()) {
 		return;
@@ -3149,10 +3158,17 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	const auto addPhotoActions = [&](not_null<PhotoData*> photo, HistoryItem *item) {
 		const auto media = photo->activeMediaView();
 		const auto itemId = item ? item->fullId() : FullMsgId();
-		if (!photo->isNull() && media && media->loaded() && !hasCopyMediaRestriction(item)) {
+		const auto canSave = !hasCopyMediaRestriction(item)
+#ifdef OVYGRAM_ENABLED
+			|| Ovygram::CanSaveProtectedMedia(item)
+#endif
+			;
+		if (!photo->isNull() && media && media->loaded() && canSave) {
 			_menu->addAction(tr::lng_context_save_image(tr::now), base::fn_delayed(st::defaultDropdownMenu.menu.ripple.hideDuration, this, [=] {
 				savePhotoToFile(photo);
 			}), &st::menuIconSaveImage);
+		}
+		if (!photo->isNull() && media && media->loaded() && !hasCopyMediaRestriction(item)) {
 			_menu->addAction(tr::lng_context_copy_image(tr::now), [=] {
 				copyContextImage(photo, itemId);
 			}, &st::menuIconCopy);
@@ -3198,16 +3214,22 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				showContextInFolder(document);
 			}, &st::menuIconShowInFolder);
 		}
-		if (item
-			&& !hasCopyMediaRestriction(item)
-			&& !HistoryView::ItemHasTtl(item)) {
-			HistoryView::AddSaveSoundForNotifications(
-				_menu,
+		const auto unrestricted = item && !hasCopyMediaRestriction(item);
+		const auto canSave = unrestricted
+#ifdef OVYGRAM_ENABLED
+			|| Ovygram::CanSaveProtectedMedia(item)
+#endif
+			;
+		if (item && canSave && !HistoryView::ItemHasTtl(item)) {
+			HistoryView::AddSaveDocumentAction(
+				Ui::Menu::CreateAddActionCallback(_menu),
 				item,
 				document,
 				controller);
-			HistoryView::AddSaveDocumentAction(
-				Ui::Menu::CreateAddActionCallback(_menu),
+		}
+		if (item && unrestricted && !HistoryView::ItemHasTtl(item)) {
+			HistoryView::AddSaveSoundForNotifications(
+				_menu,
 				item,
 				document,
 				controller);
@@ -3940,8 +3962,8 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	Ovygram::FillMessageMenu(_menu.get(), this, _dragStateItem, {
 		.selected = (isUponSelected == 2) ? getSelectedItems() : MessageIdsList(),
 		.selectedText = (isUponSelected == 1 && !hasCopyRestrictionForSelected())
-			? getSelectedText().rich.text
-			: QString(),
+			? getSelectedText().rich
+			: TextWithEntities(),
 	});
 #endif // OVYGRAM_ENABLED
 
@@ -4076,6 +4098,17 @@ void HistoryInner::copySelectedText(bool withImageText) {
 	if (text.empty() && (!withImageText || text.images.empty())) {
 		return;
 	}
+#ifdef OVYGRAM_ENABLED
+	if (!withImageText && Ovygram::HasPluginClientActions()) {
+		const auto decision = Ovygram::BeforeClientAction(
+			u"copy_text"_q, _history->peer, _selectedTextItem, text.composed().rich.text);
+		if (decision.cancelled) return;
+		if (decision.text) {
+			QGuiApplication::clipboard()->setText(*decision.text);
+			return;
+		}
+	}
+#endif // OVYGRAM_ENABLED
 	HistoryView::CopySelection({
 		.show = _controller->uiShow(),
 		.session = &session(),
@@ -4180,7 +4213,20 @@ void HistoryInner::saveContextGif(FullMsgId itemId) {
 void HistoryInner::copyContextText(FullMsgId itemId) {
 	if (const auto item = session().data().message(itemId)) {
 		if (!showCopyRestriction(item)) {
-			if (const auto group = session().data().groups().find(item)) {
+			const auto group = session().data().groups().find(item);
+#ifdef OVYGRAM_ENABLED
+			if (Ovygram::HasPluginClientActions()) {
+				const auto text = group ? HistoryGroupText(group) : HistoryItemText(item);
+				const auto decision = Ovygram::BeforeClientAction(
+					u"copy_text"_q, nullptr, item, text.rich.text);
+				if (decision.cancelled) return;
+				if (decision.text) {
+					QGuiApplication::clipboard()->setText(*decision.text);
+					return;
+				}
+			}
+#endif // OVYGRAM_ENABLED
+			if (group) {
 				TextUtilities::SetClipboardText(HistoryGroupText(group));
 			} else {
 				Iv::SetRichBlocksClipboard(
@@ -6148,6 +6194,12 @@ void HistoryInner::changeSelection(
 	if (add
 		&& goodForSelection(toItems, item, total)
 		&& total <= MaxSelectedItems) {
+#ifdef OVYGRAM_ENABLED
+		if (toItems.get() == &_selected && Ovygram::BeforeClientAction(
+				u"select_message"_q, nullptr, item).cancelled) {
+			return;
+		}
+#endif // OVYGRAM_ENABLED
 		addToSelection(toItems, item);
 	} else {
 		removeFromSelection(toItems, item);

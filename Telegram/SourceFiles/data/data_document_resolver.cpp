@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "data/data_document_resolver.h"
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/plugin_install.h"
@@ -304,6 +306,11 @@ void ResolveDocument(
 		}
 		const auto path = document->filepath(true);
 		if (!path.isEmpty()) {
+#ifdef OVYGRAM_ENABLED
+			if (Ovygram::BeforePluginOpenAttachment(item, path)) {
+				return;
+			}
+#endif // OVYGRAM_ENABLED
 			auto context = QVariant();
 			if (item) {
 				auto clickHandlerContext = ClickHandlerContext();

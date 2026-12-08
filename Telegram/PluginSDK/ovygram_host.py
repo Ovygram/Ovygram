@@ -66,11 +66,16 @@ class Client:
         self.channel.send({"event": "command_suggestions", "token": token, "items": items})
 
     def set_setting(self, installation_id, key, value, account_id):
-        # Runs on the main thread inside a call of the client, which answers
-        # this request before it goes on waiting for the reply to its own.
+        self.request_manager("set_setting", installation_id=installation_id,
+                             key=key, value=value, account_id=account_id)
+
+    def import_settings(self, installation_id, snapshot):
+        return self.request_manager("import_settings", installation_id=installation_id, snapshot=snapshot)
+
+    def request_manager(self, action, **params):
+        # The manager handles the nested request before waiting for our reply.
         identity = next(self.calls)
-        self.channel.send({"call": identity, "action": "set_setting", "params": {
-            "installation_id": installation_id, "key": key, "value": value, "account_id": account_id}})
+        self.channel.send({"call": identity, "action": action, "params": params})
         message = self.channel.receive()
         if message.get("reply") != identity:
             from ovygram_i18n import tr
@@ -80,6 +85,7 @@ class Client:
             ))
         if "error" in message:
             raise ValueError(message["error"])
+        return message.get("result")
 
 
 def main():

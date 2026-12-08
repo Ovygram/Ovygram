@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "history/view/history_view_scheduled_section.h"
 
 #include "history/view/controls/history_view_compose_controls.h"
@@ -544,6 +546,11 @@ void ScheduledWidget::setupComposeControls() {
 }
 
 void ScheduledWidget::chooseAttach() {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::BeforeClientAction(u"attachment_menu"_q, _history->peer).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	if (const auto error = Data::AnyFileRestrictionError(_history->peer)) {
 		Data::ShowSendErrorToast(controller(), _history->peer, error);
 		return;

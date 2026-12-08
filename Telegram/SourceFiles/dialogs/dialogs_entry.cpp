@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_text.h"
+
 #include "dialogs/dialogs_entry.h"
 
 #include "dialogs/dialogs_key.h"
@@ -334,11 +336,21 @@ void Entry::notifyUnreadStateChange(const UnreadState &wasState) {
 
 const Ui::Text::String &Entry::chatListNameText() const {
 	const auto version = chatListNameVersion();
+#ifdef OVYGRAM_ENABLED
+	const auto revision = Ovygram::PluginText::Revision();
+	if (_chatListNameVersion < version || _pluginNameRevision != revision) {
+		_pluginNameRevision = revision;
+		const auto history = asHistory();
+		const auto replacement = history ? Ovygram::PluginText::Get(
+			history->peer, u"dialog_name"_q) : std::nullopt;
+#else
 	if (_chatListNameVersion < version) {
+		const auto replacement = std::optional<QString>();
+#endif // OVYGRAM_ENABLED
 		_chatListNameVersion = version;
 		_chatListNameText.setText(
 			st::semiboldTextStyle,
-			chatListName(),
+			replacement.value_or(chatListName()),
 			Ui::NameTextOptions());
 	}
 	return _chatListNameText;

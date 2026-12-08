@@ -1,0 +1,30 @@
+from base_plugin import BasePlugin
+from desktop import ui
+
+__id__ = "selection_menu"
+__name__ = "Selection actions"
+__name_i18n__ = {"en": "Selection actions", "ru": "Действия над выделением"}
+__description__ = "Adds context actions for selected text and selected messages."
+__description_i18n__ = {"en": "Adds context actions for selected text and selected messages.", "ru": "Добавляет действия для выделенного текста и выбранных сообщений."}
+__author__ = "Ovygram"
+__version__ = "1.0"
+__platform__ = "desktop"
+__desktop_sdk__ = 7
+__release__ = False
+
+
+class SelectionMenu(BasePlugin):
+    def on_plugin_load(self):
+        ui.add_menu_item("message", self.tr({"en": "Show selected text", "ru": "Показать выделенный текст"}),
+                         self.show_text, after="copy_text", when="text_selected")
+        ui.add_menu_item("message", self.tr({"en": "Show selected messages", "ru": "Показать выбранные сообщения"}),
+                         self.show_messages, when="messages_selected")
+
+    def show_text(self, context):
+        title = self.tr({"en": "Selected text", "ru": "Выделенный текст"})
+        ui.show_dialog(ui.Text(context.selected_text, selectable=True), title=title)
+
+    def show_messages(self, context):
+        title = self.tr({"en": "Selected messages", "ru": "Выбранные сообщения"})
+        refs = "\n".join(f"{item.chat_id} / {item.message_id}" for item in context.selected_messages)
+        ui.show_dialog(ui.Text(refs, selectable=True), title=title)

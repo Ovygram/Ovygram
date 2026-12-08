@@ -146,14 +146,36 @@ async def send_album(chat, items, *, progress=None, silent=False):
         peer=chat.input_peer, multi_media=group, silent=silent))
 
 
-async def pick_file(account):
-    """Ask the user to share a file and copy it into this installation's account data."""
+async def pick_file(account, *, title="", filter=""):
+    """Copy one user-selected file into this installation's account data."""
+    account_id = _account(account)
+    selected = await _request("media.pick", account_id, title=title, filter=filter)
+    return await _copy_selected_file(account_id, selected) if selected is not None else None
+
+
+async def pick_files(account, *, title="", filter=""):
+    """Copy up to four selected files into this installation's account data."""
+    account_id = _account(account)
+    selected = await _request("media.pick", account_id, title=title, filter=filter, multiple=True)
+    if selected is None:
+        return []
+    copied = []
+    remaining = iter(selected)
+    try:
+        for item in remaining:
+            copied.append(await _copy_selected_file(account_id, item))
+    except BaseException:
+        for path in copied:
+            await asyncio.to_thread(path.unlink, missing_ok=True)
+        for item in remaining:
+            await _release_file(account_id, item["token"])
+        raise
+    return copied
+
+
+async def _copy_selected_file(account_id, selected):
     from file_utils import get_plugin_data_dir
 
-    account_id = _account(account)
-    selected = await _request("media.pick", account_id)
-    if selected is None:
-        return None
     partial = None
     stream = None
     try:
@@ -183,11 +205,110 @@ async def pick_file(account):
             await asyncio.to_thread(stream.close)
         if partial is not None:
             await asyncio.to_thread(partial.unlink, missing_ok=True)
-        try:
-            await _request("media.release", account_id, token=selected["token"])
-        except (RpcError, RuntimeError):
-            # Logging out or unloading also revokes the native file handle.
-            pass
+        await _release_file(account_id, selected["token"])
+
+
+async def _release_file(account_id, token):
+    try:
+        await _request("media.release", account_id, token=token)
+    except (RpcError, RuntimeError):
+        # Logging out or unloading also revokes the native file handle.
+        pass
+
+
+def on_file_open(extension, callback, *, priority=0):
+    """Handle opening a downloaded chat document of this extension.
+
+    The selected message is identified in the action context. The handler can
+    obtain a managed copy with open_attachment_copy(). A handler replaces the
+    normal opener, and may be synchronous or asynchronous.
+    """
+    from ovygram_i18n import tr
+    from hook_utils import CANCEL, HookResult
+    from . import actions
+    from ._runtime import context
+
+    suffix = str(extension).lower().lstrip(".")
+    if not suffix or len(suffix) > 24 or not suffix.isascii() or not suffix.isalnum() or not callable(callback):
+        raise ValueError(tr("Invalid file handler.", "Некорректный обработчик файлов."))
+    owner = context()
+
+    async def run(action):
+        result = callback(action)
+        if inspect.isawaitable(result):
+            await result
+
+    def opened(action):
+        if action.details.get("extension") == suffix:
+            owner.manager.runtime.schedule(owner, run(action))
+            return HookResult(CANCEL)
+
+    return actions.before("open_attachment", opened, priority=priority)
+
+
+async def open_attachment_copy(action):
+    """Copy the file opened by the user into this installation's data."""
+    from ovygram_i18n import tr
+    token = action.details.get("copy_token")
+    if action.action != "open_attachment" or not token:
+        raise ValueError(tr("An attachment action is required.", "Требуется действие над вложением."))
+    selected = await _request("media.claim_open", action.account_id, token=token)
+    return await _copy_selected_file(action.account_id, selected)
+
+
+async def _local_data(path):
+    from ovygram_i18n import tr
+    limit = 12 * 1024 * 1024
+
+    def read():
+        with Path(path).open("rb") as stream:
+            return stream.read(limit + 1)
+
+    data = await asyncio.to_thread(read)
+    if not 0 < len(data) <= limit:
+        raise ValueError(tr("Local files must have 1 byte to 12 MiB.",
+                            "Размер локального файла должен быть от 1 байта до 12 МиБ."))
+    return base64.b64encode(data).decode("ascii")
+
+
+async def local_info(account, path):
+    """Read duration and dimensions or audio tags from a local file."""
+    return await _request("media.local_info", _account(account), data=await _local_data(path))
+
+
+async def video_frame(account, path, position_ms=0):
+    """Get a PNG frame at position_ms, or None when it cannot be decoded."""
+    from ovygram_i18n import tr
+    if type(position_ms) is not int or not 0 <= position_ms <= 2**31 - 1:
+        raise ValueError(tr("Invalid frame position.", "Некорректная позиция кадра."))
+    value = await _request("media.local_frame", _account(account),
+                           data=await _local_data(path), position_ms=position_ms)
+    return base64.b64decode(value, validate=True) if value is not None else None
+
+
+async def play_local_audio(account, path):
+    """Play a local audio file for this installation. Replaces its previous track."""
+    return await _request("media.local_play", _account(account), data=await _local_data(path))
+
+
+async def stop_local_audio(account):
+    return await _request("media.local_stop", _account(account))
+
+
+async def sticker_cache(account, kind="sets"):
+    """Read cached sticker sets, recent/favorite stickers, or saved GIFs."""
+    from ovygram_i18n import tr
+    if kind not in ("sets", "recent", "favorites", "gifs"):
+        raise ValueError(tr("Unknown sticker cache.", "Неизвестный кэш стикеров."))
+    return await _request("media.sticker_cache", _account(account), kind=kind)
+
+
+async def sticker_set(account, set_id):
+    """Read the documents of a single already-cached sticker set."""
+    from ovygram_i18n import tr
+    if type(set_id) is not int or not 0 < set_id < 2**64:
+        raise ValueError(tr("Invalid sticker set ID.", "Некорректный ID набора стикеров."))
+    return await _request("media.sticker_cache", _account(account), kind="set", set_id=str(set_id))
 
 
 async def downloads(account):

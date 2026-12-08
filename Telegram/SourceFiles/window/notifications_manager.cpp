@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "window/notifications_manager.h"
 
 #include "base/options.h"
@@ -1756,11 +1758,24 @@ std::optional<QString> Manager::pluginPreview(
 }
 
 void Manager::showNotification(NotificationFields fields) {
-	if (!PluginRules().empty() && !fields.reactionFrom && fields.pollVoteOption.isEmpty() && !fields.forwardedCount) {
+	auto checkPluginRules = !PluginRules().empty();
+#ifdef OVYGRAM_ENABLED
+	checkPluginRules = checkPluginRules || Ovygram::HasPluginClientActions();
+#endif // OVYGRAM_ENABLED
+	if (checkPluginRules && !fields.reactionFrom
+		&& fields.pollVoteOption.isEmpty() && !fields.forwardedCount) {
 		const auto options = getNotificationOptions(fields.item, Data::ItemNotificationType::Message);
 		if (!options.hideNameAndPhoto && !options.hideMessageText
 				&& !options.spoilerLoginCode && !Core::App().screenIsLocked()) {
 			const auto preview = TextWithPermanentSpoiler(fields.item->notificationText({}));
+#ifdef OVYGRAM_ENABLED
+			if (!fields.item->groupId()) {
+				const auto decision = Ovygram::BeforeClientAction(
+					u"notification"_q, nullptr, fields.item, preview);
+				if (decision.cancelled) return;
+				fields.pluginText = decision.text;
+			}
+#endif // OVYGRAM_ENABLED
 			const auto context = ItemContextId(fields.item);
 			const auto now = crl::now();
 			std::vector<PluginRule*> grouping;
@@ -1832,7 +1847,9 @@ void NativeManager::doShowNotification(NotificationFields &&fields) {
 		? QString()
 		: item->notificationHeader();
 	const auto override = (!reactionFrom && !pollVote && !fields.forwardedCount)
-		? pluginPreview(item, options)
+		? (fields.pluginText && !options.hideMessageText && !options.hideNameAndPhoto
+				&& !options.spoilerLoginCode && !Core::App().screenIsLocked()
+			? fields.pluginText : pluginPreview(item, options))
 		: std::nullopt;
 	const auto text = override ? *override : pollVote
 		? TextWithPermanentSpoiler(ComposePollVoteNotification(

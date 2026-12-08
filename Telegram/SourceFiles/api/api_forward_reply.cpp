@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_forward_reply.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/forward_copy.h"
+#endif
 
 #include "apiwrap.h"
 #include "chat_helpers/compose/compose_show.h"
@@ -21,6 +24,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 
 bool CanReplyToForward(const HistoryItemsList &items) {
+#ifdef OVYGRAM_ENABLED
+	if (ranges::any_of(items, Ovygram::NeedsForwardCopy)) {
+		return false;
+	}
+#endif
 	return (items.size() == 1) && !items.front()->isSavedMusicItem();
 }
 

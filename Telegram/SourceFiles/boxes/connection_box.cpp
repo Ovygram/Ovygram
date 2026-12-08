@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "boxes/connection_box.h"
 
 #include "base/call_delayed.h"
@@ -1291,6 +1293,9 @@ void ProxiesBox::prepare() {
 }
 
 void ProxiesBox::showFinished() {
+#ifdef OVYGRAM_ENABLED
+	Ovygram::PluginInterfaceEvent(u"proxies_opened"_q);
+#endif // OVYGRAM_ENABLED
 	if (_highlightId == u"proxy/add-proxy"_q) {
 		if (_addProxyButton) {
 			_highlightId = QString();

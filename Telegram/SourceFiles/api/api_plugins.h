@@ -3,6 +3,7 @@
 #include "base/weak_ptr.h"
 #include "data/data_types.h"
 #include "mtproto/mtp_instance.h"
+#include "ovygram/plugin_client_actions.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
@@ -35,6 +36,7 @@ namespace Api {
 enum class PluginEventBit : unsigned {
 	Reaction = 10, Read = 11, Topic = 12, Selection = 13,
 	DownloadStarted = 14, DownloadFinished = 15, Theme = 16, Language = 17,
+	ClientAction = 18, LinkOpened = 19, AppState = 20, Interface = 21,
 };
 
 class PluginClient final : public QObject {
@@ -44,6 +46,8 @@ public:
 	void showPluginProxies(Fn<void()> onClosed = {});
 	[[nodiscard]] bool observes(PluginEventBit bit) const;
 	void postLocalEvent(PluginEventBit bit, QJsonObject event);
+	[[nodiscard]] Ovygram::ClientActionDecision clientAction(QJsonObject request);
+	[[nodiscard]] bool beforeOpenAttachment(not_null<HistoryItem*> item, const QString &path);
 
 	bool beforeRpc(
 		MTP::Instance *instance,

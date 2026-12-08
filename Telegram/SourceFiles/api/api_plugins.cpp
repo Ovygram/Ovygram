@@ -1,5 +1,9 @@
 #include "api/api_plugins.h"
 
+#include "boxes/peer_list_box.h"
+#include "boxes/peer_list_controllers.h"
+#include "ui/layers/box_content.h"
+
 #include "ovygram/telemetry.h"
 #include "webview/webview_embed.h"
 #include "ovygram/plugin_install.h"
@@ -46,9 +50,12 @@
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QUuid>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
+#include <QtGui/QGuiApplication>
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <cstring>
@@ -119,6 +126,81 @@ QJsonObject Chat(Main::Session &session, not_null<PeerData*> peer) {
 			? u"channel"_q : peerIsChat(peer->id) ? u"chat"_q : u"user"_q },
 	};
 }
+
+class PluginPeerPicker final : public ChatsListBoxController {
+public:
+	PluginPeerPicker(
+		not_null<Main::Session*> session,
+		QStringList kinds,
+		std::set<PeerListRowId> selected,
+		bool multiple,
+		Fn<void(not_null<PeerData*>)> choose,
+		QString title)
+	: ChatsListBoxController(session)
+	, _session(session)
+	, _kinds(std::move(kinds))
+	, _preselected(std::move(selected))
+	, _multiple(multiple)
+	, _choose(std::move(choose))
+	, _title(std::move(title)) {
+	}
+
+	Main::Session &session() const override {
+		return *_session;
+	}
+
+	void rowClicked(not_null<PeerListRow*> row) override {
+		if (_multiple) {
+			const auto checked = row->checked();
+			if (checked || delegate()->peerListSelectedRowsCount() < 100) {
+				delegate()->peerListSetRowChecked(row, !checked);
+			}
+		} else {
+			const auto choose = _choose;
+			choose(row->peer());
+		}
+	}
+
+protected:
+	std::unique_ptr<Row> createRow(not_null<History*> history) override {
+		const auto peer = history->peer;
+		const auto kind = peer->isBot() ? u"bot"_q
+			: peer->isUser() ? u"user"_q
+			: peer->isBroadcast() ? u"channel"_q : u"group"_q;
+		if (!_kinds.contains(kind)) return nullptr;
+		const auto id = peer->id.value;
+		if (_multiple && _preselected.contains(id)) {
+			const auto alive = std::weak_ptr<int>(_alive);
+			QTimer::singleShot(0, QCoreApplication::instance(), [=, this] {
+				if (!alive.expired()) {
+					if (const auto row = delegate()->peerListFindRow(id)) {
+						updateRowHook(static_cast<Row*>(row));
+					}
+				}
+			});
+		}
+		return std::make_unique<Row>(history);
+	}
+
+	void prepareViewHook() override {
+		delegate()->peerListSetTitle(rpl::single(_title));
+	}
+
+	void updateRowHook(not_null<Row*> row) override {
+		if (_multiple && _preselected.erase(row->id())) {
+			delegate()->peerListSetRowChecked(row, true);
+		}
+	}
+
+private:
+	const not_null<Main::Session*> _session;
+	const QStringList _kinds;
+	std::set<PeerListRowId> _preselected;
+	const bool _multiple;
+	const Fn<void(not_null<PeerData*>)> _choose;
+	const QString _title;
+	const std::shared_ptr<int> _alive = std::make_shared<int>(0);
+};
 
 QJsonObject Message(Main::Session &session, not_null<HistoryItem*> item) {
 	auto result = QJsonObject{
@@ -209,6 +291,14 @@ PluginClient::PluginClient(not_null<Core::PluginRuntime*> runtime)
 		}
 	}, _lifetime);
 	watchAccounts();
+	connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [=](Qt::ApplicationState state) {
+		postLocalEvent(PluginEventBit::AppState, {
+			{ u"point"_q, u"app_state_changed"_q },
+			{ u"account_id"_q, QString() },
+			{ u"details"_q, QJsonObject{ { u"state"_q,
+				state == Qt::ApplicationActive ? u"active"_q : u"inactive"_q } } },
+		});
+	});
 	style::PaletteChanged() | rpl::on_next([=] {
 		if (!observes(PluginEventBit::Theme)) return;
 		const auto active = Core::App().domain().started()
@@ -373,7 +463,9 @@ Main::Session *PluginClient::session(MTP::Instance *instance) const {
 QJsonValue PluginClient::dispatch(QJsonObject request) {
 	if (Ovygram::InstallationUiActive()) {
 		const auto action = request.value(u"action"_q).toString();
-		if (action == u"native_hook"_q) {
+		if (action == u"client_action"_q) {
+			return QJsonObject();
+		} else if (action == u"native_hook"_q) {
 			const auto original = request.value(u"request"_q).toObject();
 			return QJsonObject{ { u"data"_q, original.value(u"data"_q) }, { u"error"_q, original.value(u"error"_q) } };
 		} else if (action == u"client_event"_q || action == u"ui_event"_q || action == u"ui_execute"_q) {
@@ -761,6 +853,72 @@ void PluginClient::receive(const QByteArray &request) {
 				u"Аккаунт недоступен."_q));
 			return;
 		}
+		if (method == u"pick_chats"_q) {
+			if (Core::App().passcodeLocked() || Ovygram::ProtectedSurfaceExists()
+				|| Ovygram::InstallationUiActive()) {
+				throw std::runtime_error(Ovygram::Tr(u"Chat selection is unavailable."_q,
+					u"Выбор чата сейчас недоступен."_q).toStdString());
+			}
+			auto window = static_cast<Window::SessionController*>(nullptr);
+			for (const auto item : Core::App().windowStack()) {
+				const auto controller = item->sessionController();
+				if (controller && &controller->session() == owner) {
+					window = controller;
+					break;
+				}
+			}
+			if (!window) {
+				throw std::runtime_error(Ovygram::Tr(u"Open a window for this account."_q,
+					u"Откройте окно этого аккаунта."_q).toStdString());
+			}
+			const auto installation = command.value(u"installation_id"_q).toString();
+			const auto plugin = dispatch({ { u"action"_q, u"installation_plugin_id"_q },
+				{ u"installation_id"_q, installation } }).toString();
+			const auto multiple = command.value(u"multiple"_q).toBool();
+			auto kinds = QStringList();
+			for (const auto value : command.value(u"kinds"_q).toArray()) {
+				const auto kind = value.toString();
+				if (kind == u"user"_q || kind == u"bot"_q || kind == u"group"_q || kind == u"channel"_q) {
+					kinds.push_back(kind);
+				}
+			}
+			auto selected = std::set<PeerListRowId>();
+			for (const auto value : command.value(u"selected"_q).toArray()) {
+				if (selected.size() >= 100) break;
+				const auto peerId = value.toString().toULongLong();
+				if (peerId) selected.insert(peerId);
+			}
+			const auto weak = base::make_weak(owner);
+			const auto ref = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
+			const auto done = std::make_shared<bool>(false);
+			const auto complete = [=](const std::vector<not_null<PeerData*>> &peers) {
+				if (std::exchange(*done, true)) return;
+				auto result = QJsonArray();
+				if (const auto session = weak.get(); session && !Core::App().passcodeLocked()) {
+					for (const auto peer : peers) result.push_back(Chat(*session, peer));
+				}
+				reply(id, result);
+				if (const auto box = ref->get()) box->closeBox();
+			};
+			const auto choose = [=](not_null<PeerData*> peer) { complete({ peer }); };
+			const auto requested = command.value(u"title"_q).toString().simplified().left(160);
+			const auto title = Ovygram::Tr(u"Select chats for "_q, u"Выбор чатов для "_q) + plugin
+				+ (requested.isEmpty() ? QString() : u" — "_q + requested);
+			*ref = window->show(Box<PeerListBox>(
+				std::make_unique<PluginPeerPicker>(owner, std::move(kinds),
+					std::move(selected), multiple, choose, title),
+				[=](not_null<PeerListBox*> box) {
+					Ovygram::ProtectSurface(box);
+					if (multiple) box->addButton(Ovygram::TrValue(u"Done"_q, u"Готово"_q), [=] {
+						complete(box->collectSelectedRows());
+					});
+					box->addButton(Ovygram::TrValue(u"Cancel"_q, u"Отмена"_q), [=] { box->closeBox(); });
+					box->boxClosing() | rpl::on_next([=] {
+						if (!std::exchange(*done, true)) reply(id, QJsonArray());
+					}, box->lifetime());
+				}));
+			return;
+		}
 		if (method == u"media.pick"_q) {
 			const auto installation = command.value(u"installation_id"_q).toString();
 			const auto name = dispatch({ { u"action"_q, u"installation_plugin_id"_q },
@@ -774,9 +932,23 @@ void PluginClient::receive(const QByteArray &request) {
 					return false;
 				}
 			};
-			_media->pick(owner, installation, name, pending,
+			_media->pick(owner, installation, name, command, pending,
 				[=](QJsonValue value) { reply(id, std::move(value)); },
 				[=](QString message) { fail(id, u"FILE_ERROR"_q, message); });
+			return;
+		} else if (method.startsWith(u"media.local_"_q)) {
+			const auto installation = command.value(u"installation_id"_q).toString();
+			const auto pending = [=] {
+				try {
+					return dispatch({ { u"action"_q, u"client_pending"_q }, { u"request_id"_q, id },
+						{ u"installation_id"_q, installation } }).toBool();
+				} catch (const std::exception &) {
+					return false;
+				}
+			};
+			_media->local(owner, command, pending,
+				[=](QJsonValue value) { reply(id, std::move(value)); },
+				[=](QString message) { fail(id, u"MEDIA_ERROR"_q, std::move(message)); });
 			return;
 		} else if (method.startsWith(u"media."_q)) {
 			reply(id, _media->request(owner, command));
@@ -1431,8 +1603,65 @@ void PluginClient::postLocalEvent(PluginEventBit bit, QJsonObject event) {
 				|| !Ovygram::Widgets::Resolve(event.value(u"details"_q).toObject().value(u"window"_q)))) {
 			return;
 		}
-		if (observes(bit) && session(event.value(u"account_id"_q).toString())) emitEvent(event);
+		if ((bit == PluginEventBit::Interface || bit == PluginEventBit::LinkOpened)
+			&& (Core::App().passcodeLocked() || Core::App().screenIsLocked())) {
+			return;
+		}
+		const auto account = event.value(u"account_id"_q).toString();
+		if (observes(bit) && (account.isEmpty() || session(account))) emitEvent(event);
 	});
+}
+
+Ovygram::ClientActionDecision PluginClient::clientAction(QJsonObject request) {
+	if (!observes(PluginEventBit::ClientAction)
+		|| Core::App().passcodeLocked()
+		|| Core::App().screenIsLocked()
+		|| Ovygram::InstallationUiActive()
+		|| Ovygram::ProtectedSurfaceExists()
+		|| !QCoreApplication::instance()
+		|| QThread::currentThread() != QCoreApplication::instance()->thread()) {
+		return {};
+	}
+	try {
+		const auto result = dispatch({
+			{ u"action"_q, u"client_action"_q },
+			{ u"request"_q, std::move(request) },
+		}).toObject();
+		const auto text = result.value(u"text"_q);
+		return {
+			.cancelled = result.value(u"cancelled"_q).toBool(),
+			.text = text.isString() ? std::optional<QString>(text.toString()) : std::nullopt,
+			.installationId = result.value(u"installation_id"_q).toString(),
+		};
+	} catch (const HookCancellation &) {
+		return { .cancelled = true };
+	} catch (const std::exception &error) {
+		LOG(("Ovygram client action: %1").arg(QString::fromUtf8(error.what())));
+		return {};
+	}
+}
+
+bool PluginClient::beforeOpenAttachment(not_null<HistoryItem*> item, const QString &path) {
+	const auto peer = item->history()->peer;
+	if (!observes(PluginEventBit::ClientAction) || item->forbidsForward() || item->isEphemeral()) {
+		return false;
+	}
+	const auto file = QFileInfo(path);
+	const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	const auto decision = clientAction({
+		{ u"action"_q, u"open_attachment"_q },
+		{ u"account_id"_q, AccountId(peer->session()) },
+		{ u"chat_id"_q, QString::number(peer->id.value) },
+		{ u"message_id"_q, qint64(item->id.bare) },
+		{ u"details"_q, QJsonObject{
+			{ u"name"_q, file.fileName() }, { u"extension"_q, file.suffix().toLower() },
+			{ u"copy_token"_q, token },
+		} },
+	});
+	if (decision.cancelled && !decision.installationId.isEmpty()) {
+		_media->shareOpenedAttachment(&peer->session(), decision.installationId, token, path);
+	}
+	return decision.cancelled;
 }
 
 void PluginSelectionChanged(History &history, QWidget *window, const MessageIdsList &ids) {
@@ -1481,3 +1710,73 @@ void PluginChatChanged(Main::Session &session, PeerData *peer) {
 }
 
 } // namespace Api
+
+namespace Ovygram {
+namespace {
+
+QString EventAccount(PeerData *peer) {
+	return peer ? QString::number(peer->session().uniqueId()) : QString();
+}
+
+} // namespace
+
+bool HasPluginClientActions() {
+	const auto client = Core::App().pluginClient();
+	return client && client->observes(Api::PluginEventBit::ClientAction);
+}
+
+ClientActionDecision BeforeClientAction(
+		const QString &action,
+		PeerData *peer,
+		HistoryItem *item,
+		std::optional<QString> text,
+		QJsonObject details) {
+	const auto client = Core::App().pluginClient();
+	if (!client || !client->observes(Api::PluginEventBit::ClientAction)) {
+		return {};
+	}
+	if (item) {
+		peer = item->history()->peer;
+	}
+	auto request = QJsonObject{
+		{ u"action"_q, action },
+		{ u"account_id"_q, EventAccount(peer) },
+		{ u"details"_q, std::move(details) },
+	};
+	if (peer) request.insert(u"chat_id"_q, QString::number(peer->id.value));
+	if (item) request.insert(u"message_id"_q, qint64(item->id.bare));
+	if (text) request.insert(u"text"_q, text->left(32768));
+	return client->clientAction(std::move(request));
+}
+
+bool BeforePluginOpenAttachment(HistoryItem *item, const QString &path) {
+	const auto client = Core::App().pluginClient();
+	return item && client && client->beforeOpenAttachment(item, path);
+}
+
+void PluginInterfaceEvent(const QString &name, PeerData *peer, QJsonObject details) {
+	if (const auto client = Core::App().pluginClient();
+			client && client->observes(Api::PluginEventBit::Interface)) {
+		details.insert(u"name"_q, name);
+		auto event = QJsonObject{
+			{ u"point"_q, u"interface_event"_q },
+			{ u"account_id"_q, EventAccount(peer) },
+			{ u"details"_q, std::move(details) },
+		};
+		if (peer) event.insert(u"chat_id"_q, QString::number(peer->id.value));
+		client->postLocalEvent(Api::PluginEventBit::Interface, std::move(event));
+	}
+}
+
+void PluginLinkOpened(const QString &url, bool handled, PeerData *peer) {
+	if (const auto client = Core::App().pluginClient();
+			client && client->observes(Api::PluginEventBit::LinkOpened)) {
+		client->postLocalEvent(Api::PluginEventBit::LinkOpened, {
+			{ u"point"_q, u"link_opened"_q },
+			{ u"account_id"_q, EventAccount(peer) },
+			{ u"details"_q, QJsonObject{ { u"url"_q, url }, { u"handled"_q, handled } } },
+		});
+	}
+}
+
+} // namespace Ovygram

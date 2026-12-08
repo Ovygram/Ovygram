@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "chat_helpers/field_autocomplete.h"
 
 #include "api/api_chat_participants.h"
@@ -400,6 +402,12 @@ void FieldAutocomplete::showFiltered(
 
 	_emoji = nullptr;
 
+#ifdef OVYGRAM_ENABLED
+	if (query.startsWith('@') || query.startsWith('#')) {
+		Ovygram::PluginInterfaceEvent(u"autocomplete_requested"_q, peer,
+			{ { u"query"_q, query.left(256) } });
+	}
+#endif // OVYGRAM_ENABLED
 	query = query.toLower();
 	auto type = Type::Stickers;
 	auto plainQuery = QStringView(query);

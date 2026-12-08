@@ -26,11 +26,12 @@ from ovygram_sandbox import SandboxError, confine, python_read_only_mounts, rele
 
 START_TIMEOUT = 30
 # Seconds the client waits for plugin code before it stops the host.
-TIMEOUTS = {"load": 120, "unload": 30, "settings": 30, "settings_action": 30, "shutdown": 10}
+TIMEOUTS = {"load": 120, "unload": 30, "settings": 30, "settings_action": 30, "shutdown": 10,
+            "client_action": 0.1}
 HOOK_TIMEOUT = 10
 MAX_ERROR = 4096
 MAX_LOG = 16384
-MASK_BITS = (1 << 18) - 1
+MASK_BITS = (1 << 24) - 1
 _WINDOWS_ENV_ALLOWLIST = (
     "SystemRoot", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
     "NUMBER_OF_PROCESSORS", "OS", "PROCESSOR_ARCHITECTURE",
@@ -355,12 +356,15 @@ class ProcessHost:
         """A request of plugin code that needs the main thread of the client."""
         reply = {"reply": message["call"]}
         try:
-            if message.get("action") != "set_setting":
+            handlers = {"set_setting": self.manager.host_set_setting,
+                        "import_settings": self.manager.host_import_settings}
+            handler = handlers.get(message.get("action"))
+            if handler is None:
                 raise ValueError(tr(
                     "Unknown request from the plugin process.",
                     "Неизвестный запрос процесса плагинов.",
                 ))
-            self.manager.host_set_setting(**message["params"])
+            reply["result"] = handler(**message["params"])
         except Exception as error:
             reply["error"] = str(error) or type(error).__name__
         try:
@@ -383,6 +387,9 @@ class LocalClient:
 
     def set_setting(self, installation_id, key, value, account_id):
         self.manager.host_set_setting(installation_id, key, value, account_id)
+
+    def import_settings(self, installation_id, snapshot):
+        return self.manager.host_import_settings(installation_id, snapshot)
 
     def mask_changed(self, mask):
         self.manager.hook_mask = mask

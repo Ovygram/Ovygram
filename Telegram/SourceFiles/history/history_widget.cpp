@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ovygram/plugin_client_actions.h"
+
 #include "history/history_widget.h"
 #ifdef OVYGRAM_ENABLED
 #include "api/api_plugins.h"
@@ -6651,6 +6653,11 @@ void HistoryWidget::finishAnimating() {
 
 void HistoryWidget::chooseAttach(
 		std::optional<bool> overrideSendImagesAsPhotos) {
+#ifdef OVYGRAM_ENABLED
+	if (_peer && Ovygram::BeforeClientAction(u"attachment_menu"_q, _peer).cancelled) {
+		return;
+	}
+#endif // OVYGRAM_ENABLED
 	if (_editMsgId) {
 		if (_replaceMedia) {
 			startMediaReplace();
@@ -10219,6 +10226,12 @@ void HistoryWidget::refreshPinnedBarButton(bool many, HistoryItem *item) {
 	if (!_pinnedBar) {
 		return; // It can be in process of hiding.
 	}
+#ifdef OVYGRAM_ENABLED
+	Ovygram::PluginInterfaceEvent(u"pinned_bar_changed"_q, _peer, {
+		{ u"message_id"_q, item ? qint64(item->id.bare) : qint64(0) },
+		{ u"multiple"_q, many },
+	});
+#endif // OVYGRAM_ENABLED
 	const auto openSection = [=] {
 		const auto id = _pinnedTracker
 			? _pinnedTracker->currentMessageId()
@@ -10788,6 +10801,9 @@ void HistoryWidget::replyToMessage(
 	}
 	fields.messageId = item->fullId();
 #ifdef OVYGRAM_ENABLED
+	if (Ovygram::BeforeClientAction(u"reply"_q, _peer, item).cancelled) {
+		return;
+	}
 	if (_stackedDrafts && !editingMessage() && _stackedDrafts->replyToFocused(fields)) {
 		return;
 	}
