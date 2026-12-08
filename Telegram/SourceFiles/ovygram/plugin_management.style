@@ -340,3 +340,15 @@ settingsPluginInstallDetails: SettingsButton(settingsPluginLinkRow) {
 	textFg: windowActiveTextFg;
 	textFgOver: windowActiveTextFg;
 }
+
+forwardAccountStripHeight: 52px;
+forwardAccountStripPadding: margins(16px, 6px, 16px, 6px);
+forwardAccountAvatarSize: 32px;
+forwardAccountAvatarRing: 2px;
+forwardAccountAvatarGap: 2px;
+forwardAccountItemSize: 40px;
+forwardAccountItemSkip: 6px;
+forwardAccountLabelSkip: 10px;
+forwardAccountLabelMinWidth: 72px;
+forwardAccountLabelFont: font(13px semibold);
+forwardAccountRingDuration: 150;

@@ -32,6 +32,10 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/chat_list_filter.cpp
     SourceFiles/ovygram/chat_list_filter.h
     SourceFiles/ovygram/chat_decorations.h
+    SourceFiles/ovygram/cross_account_forward.cpp
+    SourceFiles/ovygram/cross_account_forward.h
+    SourceFiles/ovygram/forward_account_strip.cpp
+    SourceFiles/ovygram/forward_account_strip.h
     SourceFiles/ovygram/i18n.cpp
     SourceFiles/ovygram/i18n.h
     SourceFiles/ovygram/i18n_rpl.h

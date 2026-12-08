@@ -68,7 +68,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
-
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/cross_account_forward.h"
+#endif // OVYGRAM_ENABLED
 #include "styles/style_boxes.h"
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
@@ -471,6 +473,19 @@ void ShareBox::prepare() {
 
 	_select->raise();
 
+#ifdef OVYGRAM_ENABLED
+	if (_descriptor.createAccountStrip) {
+		if (auto created = _descriptor.createAccountStrip(this)) {
+			_accountStrip = created.release();
+			_accountStrip->resizeToWidth(st::boxWideWidth);
+			_accountStrip->moveToLeft(0, 0);
+			_accountStrip->show();
+			_accountStrip->raise();
+			_select->moveToLeft(0, _accountStrip->height());
+		}
+	}
+#endif // OVYGRAM_ENABLED
+
 	{
 		const auto chatsFilters = AddChatFiltersTabsStrip(
 			this,
@@ -490,7 +505,12 @@ void ShareBox::prepare() {
 			scrollToY(0);
 		}, lifetime());
 		_select->heightValue() | rpl::on_next([=](int h) {
+#ifdef OVYGRAM_ENABLED
+			const auto stripHeight = _accountStrip ? _accountStrip->height() : 0;
+			chatsFilters->moveToLeft(0, stripHeight + h);
+#else // OVYGRAM_ENABLED
 			chatsFilters->moveToLeft(0, h);
+#endif // OVYGRAM_ENABLED
 		}, chatsFilters->lifetime());
 		_chatsFilters = chatsFilters;
 	}
@@ -498,6 +518,9 @@ void ShareBox::prepare() {
 
 int ShareBox::getTopScrollSkip() const {
 	return (_select->isHidden() ? 0 : _select->height())
+#ifdef OVYGRAM_ENABLED
+		+ (_accountStrip ? _accountStrip->height() : 0)
+#endif // OVYGRAM_ENABLED
 		+ ((_chatsFilters && _inner && _inner->isFilterEmpty())
 			? _chatsFilters->height()
 			: 0);
@@ -613,8 +636,18 @@ void ShareBox::setInnerFocus() {
 void ShareBox::resizeEvent(QResizeEvent *e) {
 	BoxContent::resizeEvent(e);
 
+#ifdef OVYGRAM_ENABLED
+	const auto stripHeight = _accountStrip ? _accountStrip->height() : 0;
+	if (_accountStrip) {
+		_accountStrip->resizeToWidth(width());
+		_accountStrip->moveToLeft(0, 0);
+	}
+	_select->resizeToWidth(width());
+	_select->moveToLeft(0, stripHeight);
+#else // OVYGRAM_ENABLED
 	_select->resizeToWidth(width());
 	_select->moveToLeft(0, 0);
+#endif // OVYGRAM_ENABLED
 
 	updateScrollSkips();
 
@@ -2351,6 +2384,22 @@ ShareBoxStyleOverrides DarkShareBoxStyle() {
 	};
 }
 
+#ifdef OVYGRAM_ENABLED
+namespace {
+
+void FastShareMessageForAccount(
+		std::shared_ptr<Main::SessionShow> show,
+		not_null<HistoryItem*> item,
+		not_null<Main::Session*> targetSession,
+		ShareBoxStyleOverrides st,
+		Window::SessionController *controller) {
+	const auto history = item->history();
+	const auto owner = &history->owner();
+	const auto sourceSession = &history->session();
+	const auto isCrossAccount = (targetSession != sourceSession);
+	const auto session = targetSession;
+	const auto msgIds = owner->itemOrItsGroup(item);
+#else // OVYGRAM_ENABLED
 void FastShareMessage(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<HistoryItem*> item,
@@ -2360,6 +2409,7 @@ void FastShareMessage(
 	const auto owner = &history->owner();
 	const auto session = &history->session();
 	const auto msgIds = owner->itemOrItsGroup(item);
+#endif // OVYGRAM_ENABLED
 	const auto isGame = item->getMessageBot()
 		&& item->media()
 		&& (item->media()->game() != nullptr);
@@ -2378,7 +2428,11 @@ void FastShareMessage(
 		});
 	const auto canShowRichForwardOptions
 		= !HistoryView::Controls::HasRichPage(items)
+#ifdef OVYGRAM_ENABLED
+		|| HistoryView::Controls::CanHideForwardAuthor(sourceSession, items);
+#else // OVYGRAM_ENABLED
 		|| HistoryView::Controls::CanHideForwardAuthor(session, items);
+#endif // OVYGRAM_ENABLED
 
 	auto copyCallback = [=] {
 		const auto item = owner->message(msgIds[0]);
@@ -2391,8 +2445,13 @@ void FastShareMessage(
 		} else if (const auto bot = item->getMessageBot()) {
 			if (const auto media = item->media()) {
 				if (const auto game = media->game()) {
+#ifdef OVYGRAM_ENABLED
+					const auto link = sourceSession->createInternalLinkFull(
+						bot->username() + u"?game="_q + game->shortName);
+#else // OVYGRAM_ENABLED
 					const auto link = session->createInternalLinkFull(
 						bot->username() + u"?game="_q + game->shortName);
+#endif // OVYGRAM_ENABLED
 
 					QGuiApplication::clipboard()->setText(link);
 
@@ -2424,16 +2483,47 @@ void FastShareMessage(
 	auto copyLinkCallback = canCopyLink
 		? Fn<void()>(std::move(copyCallback))
 		: Fn<void()>();
+#ifdef OVYGRAM_ENABLED
+	auto submitCallback = isCrossAccount
+		? ShareBox::SubmitCallback([=](
+				std::vector<not_null<Data::Thread*>> &&result,
+				Fn<bool()> checkPaid,
+				TextWithTags &&comment,
+				Api::SendOptions options,
+				Data::ForwardOptions forwardOptions) {
+			if (result.empty() || !checkPaid()) {
+				return;
+			}
+			Ovygram::ForwardMessagesAcrossAccounts({
+				.show = show,
+				.sourceSession = sourceSession,
+				.targetSession = targetSession,
+				.msgIds = msgIds,
+				.targets = std::move(result),
+				.comment = std::move(comment),
+				.options = options,
+				.forwardOptions = forwardOptions,
+			});
+			if (show->valid()) {
+				show->hideLayer();
+			}
+		})
+		: ShareBox::DefaultForwardCallback(show, history, msgIds);
+#endif // OVYGRAM_ENABLED
 	auto descriptor = ShareBox::Descriptor{
 		.session = session,
 		.copyCallback = std::move(copyLinkCallback),
 		.countMessagesCallback = ShareBox::DefaultForwardCountMessages(
 			history,
 			msgIds),
+#ifdef OVYGRAM_ENABLED
+		.submitCallback = std::move(submitCallback),
+#else // OVYGRAM_ENABLED
 		.submitCallback = ShareBox::DefaultForwardCallback(
 			show,
 			history,
 			msgIds),
+#endif // OVYGRAM_ENABLED
 		.filterCallback = std::move(filterCallback),
 		.st = st,
 		.forwardOptions = {
@@ -2443,8 +2533,42 @@ void FastShareMessage(
 				&& canShowRichForwardOptions,
 		},
 		.moneyRestrictionError = ShareMessageMoneyRestrictionError(),
+#ifdef OVYGRAM_ENABLED
+		.createAccountStrip = [
+			show,
+			sourceSession,
+			targetSession,
+			itemId = item->fullId(),
+			st,
+			weakController = base::make_weak(controller)
+		](not_null<Ui::RpWidget*> parent) -> object_ptr<Ui::RpWidget> {
+			const auto bgOverride = st.peerList ? &st.peerList->bg : nullptr;
+			auto strip = Ovygram::CreateForwardAccountStrip(
+				parent,
+				sourceSession,
+				targetSession,
+				[=](not_null<Main::Session*> nextTarget) {
+					if (const auto currentItem = sourceSession->data().message(itemId)) {
+						FastShareMessageForAccount(
+							show,
+							currentItem,
+							nextTarget,
+							st,
+							weakController.get());
+					}
+				},
+				bgOverride);
+			return strip
+				? object_ptr<Ui::RpWidget>::fromRaw(strip.release())
+				: object_ptr<Ui::RpWidget>{ nullptr };
+		},
+#endif // OVYGRAM_ENABLED
 	};
-	if (controller && Media::Stories::CanRepostMessageToStory(item)) {
+	if (controller
+#ifdef OVYGRAM_ENABLED
+		&& !isCrossAccount
+#endif // OVYGRAM_ENABLED
+		&& Media::Stories::CanRepostMessageToStory(item)) {
 		const auto repostId = item->fullId();
 		descriptor.repostStoryCallback = [=] {
 			if (const auto item = owner->message(repostId)) {
@@ -2456,6 +2580,23 @@ void FastShareMessage(
 		Box<ShareBox>(std::move(descriptor)),
 		Ui::LayerOption::CloseOther);
 }
+
+#ifdef OVYGRAM_ENABLED
+} // namespace
+
+void FastShareMessage(
+		std::shared_ptr<Main::SessionShow> show,
+		not_null<HistoryItem*> item,
+		ShareBoxStyleOverrides st,
+		Window::SessionController *controller) {
+	FastShareMessageForAccount(
+		std::move(show),
+		item,
+		&item->history()->session(),
+		std::move(st),
+		controller);
+}
+#endif // OVYGRAM_ENABLED
 
 void FastShareMessageToSelf(
 		std::shared_ptr<Main::SessionShow> show,

@@ -154,6 +154,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_window.h" // st::windowMinWidth
 
 #ifdef OVYGRAM_ENABLED
+#include "ovygram/cross_account_forward.h"
 #include "ovygram/plugin_menus.h"
 #include "ovygram/plugin_popup_menu.h"
 #endif // OVYGRAM_ENABLED
@@ -3130,106 +3131,24 @@ base::weak_qptr<Ui::BoxContent> ShowChooseRecipientBox(
 #ifdef OVYGRAM_ENABLED
 namespace {
 
-void ChooseForwardWithAccount(
+base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBoxForAccount(
 		std::shared_ptr<ChatHelpers::Show> show,
-		not_null<Main::Session*> target,
-		Data::ForwardDraft draft,
-		const QString &sourceUsername,
-		Fn<void()> successCallback,
-		Fn<bool()> active,
-		Fn<void()> closeSourceBox) {
-	const auto sourceId = draft.ids.front().peer;
-	const auto unavailable = [=] {
-		if (active()) {
-			show->showToast(Ovygram::Tr(
-				u"The selected account cannot forward these messages",
-				u"Выбранный аккаунт не может переслать эти сообщения"));
-		}
-	};
-	const auto load = [=] {
-		if (!active()) {
-			return;
-		}
-		const auto source = target->data().peerLoaded(sourceId);
-		if (!source || !source->isChannel() || !source->allowsForwarding()) {
-			unavailable();
-			return;
-		}
-		const auto open = [=, weak = base::make_weak(target.get())] {
-			const auto session = weak.get();
-			if (!session || !active() || Core::App().passcodeLocked()) {
-				return;
-			}
-			for (const auto &id : draft.ids) {
-				const auto item = session->data().message(id);
-				if (!item || item->isEmpty() || !item->allowsForward()) {
-					unavailable();
-					return;
-				}
-			}
-			const auto window = Core::App().ensureSeparateWindowFor(
-				SeparateId(&session->account()));
-			const auto controller = window->sessionController();
-			if (!controller || &controller->session() != session) {
-				unavailable();
-				return;
-			}
-			window->activate();
-			if (ShowForwardMessagesBox(
-					controller, Data::ForwardDraft(draft), Fn<void()>(successCallback))) {
-				closeSourceBox();
-			}
-		};
-		auto missing = MessageIdsList();
-		for (const auto &id : draft.ids) {
-			if (!target->data().message(id)) {
-				missing.push_back(id);
-			}
-		}
-		if (missing.empty()) {
-			open();
-			return;
-		}
-		const auto remaining = std::make_shared<int>(missing.size());
-		for (const auto &id : missing) {
-			target->api().requestMessageData(source, id.msg, [=] {
-				if (!--*remaining) {
-					open();
-				}
-			});
-		}
-	};
-	if (target->data().peerLoaded(sourceId) || sourceUsername.isEmpty()) {
-		load();
-	} else {
-		target->api().request(MTPcontacts_ResolveUsername(
-			MTP_flags(0), MTP_string(sourceUsername), MTP_string()
-		)).done([=](const MTPcontacts_ResolvedPeer &result) {
-			const auto &data = result.c_contacts_resolvedPeer();
-			target->data().processUsers(data.vusers());
-			target->data().processChats(data.vchats());
-			load();
-		}).fail(unavailable).send();
-	}
-}
-
-} // namespace
-#endif
-
+		not_null<Main::Session*> targetSession,
+		Data::ForwardDraft &&draft,
+		std::shared_ptr<Fn<void()>> sharedSuccess) {
+	const auto sourceSession = &show->session();
+	const auto isCrossAccount = (targetSession != sourceSession);
+	const auto session = targetSession;
+	const auto owner = &sourceSession->data();
+#else // OVYGRAM_ENABLED
 base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		std::shared_ptr<ChatHelpers::Show> show,
 		Data::ForwardDraft &&draft,
 		Fn<void()> &&successCallback) {
 	const auto session = &show->session();
 	const auto owner = &session->data();
-	const auto itemsList = owner->idsToItems(draft.ids);
-#ifdef OVYGRAM_ENABLED
-	if (!itemsList.empty() && Ovygram::BeforeClientAction(
-			u"forward"_q, nullptr, itemsList.front(),
-			std::nullopt, { { u"count"_q, int(itemsList.size()) } }).cancelled) {
-		return nullptr;
-	}
 #endif // OVYGRAM_ENABLED
+	const auto itemsList = owner->idsToItems(draft.ids);
 	const auto msgIds = owner->itemsToIds(itemsList);
 	const auto sendersCount = ItemsForwardSendersCount(itemsList);
 	const auto captionsCount = ItemsForwardCaptionsCount(itemsList);
@@ -3238,15 +3157,30 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		&& HistoryView::Controls::HasOnlyForcedForwardedInfo(itemsList);
 	const auto showForwardOptions = !hasOnlyForcedForwardedInfo
 		&& (!hasRichPage
+#ifdef OVYGRAM_ENABLED
+			|| HistoryView::Controls::CanHideForwardAuthor(
+				sourceSession,
+				itemsList));
+	draft.options = HistoryView::Controls::NormalizeForwardOptions(
+		sourceSession,
+		itemsList,
+		draft.options);
+#else // OVYGRAM_ENABLED
 			|| HistoryView::Controls::CanHideForwardAuthor(session, itemsList));
 	draft.options = HistoryView::Controls::NormalizeForwardOptions(
 		session,
 		itemsList,
 		draft.options);
+#endif // OVYGRAM_ENABLED
 	if (msgIds.empty()) {
 		return nullptr;
 	}
 	const auto suggestedChannel = [&]() -> ChannelData* {
+#ifdef OVYGRAM_ENABLED
+		if (isCrossAccount) {
+			return nullptr;
+		}
+#endif // OVYGRAM_ENABLED
 		const auto peer = itemsList.front()->history()->peer;
 		return peer->amMonoforumAdmin() ? peer->monoforumBroadcast() : nullptr;
 	}();
@@ -3353,7 +3287,11 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 		Controller(
 			not_null<Main::Session*> session,
-			ChannelData *suggestedChannel)
+			ChannelData *suggestedChannel
+#ifdef OVYGRAM_ENABLED
+			, bool crossAccount = false
+#endif // OVYGRAM_ENABLED
+		)
 		: ChooseRecipientBoxController({
 			.session = session,
 			.callback = [=](Chosen thread) {
@@ -3361,7 +3299,11 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			},
 			.moneyRestrictionError = WriteMoneyRestrictionError,
 		})
-		, _suggestedChannel(suggestedChannel) {
+		, _suggestedChannel(suggestedChannel)
+#ifdef OVYGRAM_ENABLED
+		, _crossAccount(crossAccount)
+#endif // OVYGRAM_ENABLED
+		{
 		}
 
 		std::unique_ptr<PeerListRow> createRestoredRow(
@@ -3380,6 +3322,17 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			if (showLockedError(row)
 				|| (count && (forum || monoforum || community))) {
 				return;
+#ifdef OVYGRAM_ENABLED
+			} else if (_crossAccount
+				&& !count
+				&& !forum
+				&& !monoforum
+				&& !community
+				&& !row->peer()->isSelf()) {
+				delegate()->peerListSetRowChecked(row, true);
+				_selectionChanges.fire({});
+				refreshSuggestionChecked();
+#endif // OVYGRAM_ENABLED
 			} else if (!count || forum || monoforum || community) {
 				ChooseRecipientBoxController::rowClicked(row);
 			} else if (count) {
@@ -3526,6 +3479,9 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		}
 
 		ChannelData * const _suggestedChannel = nullptr;
+#ifdef OVYGRAM_ENABLED
+		const bool _crossAccount = false;
+#endif // OVYGRAM_ENABLED
 		Ui::SlideWrap<Ui::VerticalLayout> *_suggestionWrap = nullptr;
 		PeerListContentDelegateSimple *_suggestionDelegate = nullptr;
 		PeerListRow *_suggestionRow = nullptr;
@@ -3586,11 +3542,48 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto state = [&] {
 		auto controller = std::make_unique<Controller>(
 			session,
-			suggestedChannel);
+			suggestedChannel
+#ifdef OVYGRAM_ENABLED
+			, isCrossAccount
+#endif // OVYGRAM_ENABLED
+		);
 		const auto controllerRaw = controller.get();
 		auto init = [=](not_null<ListBox*> box) {
 			controllerRaw->setSearchNoResultsText(
 				tr::lng_bot_chats_not_found(tr::now));
+#ifdef OVYGRAM_ENABLED
+			const auto accountStrip = [&]() -> Ovygram::ForwardAccountStrip* {
+				auto created = Ovygram::CreateForwardAccountStrip(
+					box,
+					sourceSession,
+					targetSession,
+					[=](not_null<Main::Session*> nextTarget) {
+						auto nextDraft = draft;
+						nextDraft.options = box->forwardOptionsData();
+						box->closeBox();
+						ShowForwardMessagesBoxForAccount(
+							show,
+							nextTarget,
+							std::move(nextDraft),
+							sharedSuccess);
+					});
+				if (!created) {
+					return nullptr;
+				}
+				const auto raw = created.release();
+				raw->resizeToWidth(box->width() ? box->width() : st::boxWidth);
+				raw->moveToLeft(0, 0);
+				raw->show();
+				raw->raise();
+				box->widthValue() | rpl::on_next([=](int w) {
+					raw->resizeToWidth(w);
+				}, raw->lifetime());
+				raw->heightValue() | rpl::on_next([=](int h) {
+					box->setAboveSearchSkip(h);
+				}, raw->lifetime());
+				return raw;
+			}();
+#endif // OVYGRAM_ENABLED
 			const auto lastFilterId = box->lifetime().make_state<FilterId>(0);
 			const auto chatsFilters = Ui::AddChatFiltersTabsStrip(
 				box,
@@ -3620,9 +3613,20 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			) | rpl::on_next([box](int h, bool hasQuery) {
 				box->setAddedTopScrollSkip(hasQuery ? 0 : h);
 			}, box->lifetime());
+#ifdef OVYGRAM_ENABLED
+			rpl::combine(
+				box->multiSelectHeightValue(),
+				(accountStrip
+					? accountStrip->heightValue()
+					: (rpl::single(0) | rpl::type_erased))
+			) | rpl::on_next([=](int h, int stripHeight) {
+				chatsFilters->moveToLeft(0, stripHeight + h);
+			}, chatsFilters->lifetime());
+#else // OVYGRAM_ENABLED
 			box->multiSelectHeightValue() | rpl::on_next([=](int h) {
 				chatsFilters->moveToLeft(0, h);
 			}, chatsFilters->lifetime());
+#endif // OVYGRAM_ENABLED
 		};
 		auto box = Box<ListBox>(std::move(controller), std::move(init));
 		const auto boxRaw = box.data();
@@ -3638,69 +3642,30 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		return boxRaw->lifetime().make_state<State>(std::move(state));
 	}();
 
-#ifdef OVYGRAM_ENABLED
-	const auto sourcePeer = itemsList.front()->history()->peer;
-	const auto feature = Ovygram::ExtraFeature::ForwardFromAccount;
-	if (Ovygram::ExtraFeatureEnabled(feature) && sourcePeer->isChannel()
-		&& ranges::all_of(itemsList, [=](not_null<HistoryItem*> item) {
-			return item->history()->peer == sourcePeer && item->allowsForward();
-		})) {
-		auto accounts = std::vector<base::weak_ptr<Main::Session>>();
-		for (const auto account : session->domain().orderedAccounts()) {
-			if (account != &session->account() && account->sessionExists()) {
-				accounts.push_back(base::make_weak(&account->session()));
-			}
-		}
-		if (!accounts.empty()) {
-			const auto top = state->box->addTopButton(st::boxTitleMenu);
-			top->setAccessibleName(Ovygram::Tr(
-				u"Forward from another account", u"Пересылка с другого аккаунта"));
-			const auto popup = top->lifetime().make_state<
-				base::unique_qptr<Ui::PopupMenu>>();
-			const auto lastRequest = std::make_shared<int>(0);
-			top->setClickedCallback([=, accounts = std::move(accounts)] {
-				if (!Ovygram::ExtraFeatureEnabled(feature)) {
-					return;
-				}
-				*popup = base::make_unique_q<Ui::PopupMenu>(top, st::popupMenuWithIcons);
-				for (const auto &weak : accounts) {
-					if (const auto other = weak.get()) {
-						(*popup)->addAction(
-							Ovygram::Tr(u"Forward from ", u"Переслать от ")
-								+ other->user()->name(),
-							[=, box = base::make_weak(state->box.get())] {
-								const auto sourceBox = box.get();
-								const auto target = weak.get();
-								if (!sourceBox || !target) {
-									return;
-								}
-								const auto request = ++*lastRequest;
-								ChooseForwardWithAccount(
-									show,
-									target,
-									{ msgIds, sourceBox->forwardOptionsData() },
-									sourcePeer->username(),
-									successCallback,
-									[=] { return box && request == *lastRequest; },
-									[=] {
-										if (const auto sourceBox = box.get()) {
-											sourceBox->closeBox();
-										}
-									});
-							}, &st::menuIconForward);
-					}
-				}
-				if (!(*popup)->empty()) {
-					(*popup)->popup(top->mapToGlobal(QPoint(top->width(), top->height())));
-				}
-			});
-		}
-	}
-#endif
-
 	{ // Chosen a single.
-		auto chosen = [show, draft = std::move(draft)](
-				not_null<Data::Thread*> thread) mutable {
+		auto chosen = [
+			show,
+			draft = std::move(draft)
+#ifdef OVYGRAM_ENABLED
+			, sourceSession
+			, targetSession
+			, isCrossAccount
+			, boxRaw = state->box
+#endif // OVYGRAM_ENABLED
+		](not_null<Data::Thread*> thread) mutable {
+#ifdef OVYGRAM_ENABLED
+			if (isCrossAccount) {
+				Ovygram::ForwardMessagesAcrossAccounts({
+					.show = show,
+					.sourceSession = sourceSession,
+					.targetSession = targetSession,
+					.msgIds = draft.ids,
+					.targets = { thread },
+					.forwardOptions = boxRaw->forwardOptionsData(),
+				});
+				return true;
+			}
+#endif // OVYGRAM_ENABLED
 			const auto peer = thread->peer();
 			if (peer->isSelf()
 				&& !draft.ids.empty()
@@ -3739,9 +3704,15 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			} else if (const auto strong = weak.get()) {
 				strong->closeBox();
 			}
+#ifdef OVYGRAM_ENABLED
+			if (sharedSuccess && *sharedSuccess) {
+				(*sharedSuccess)();
+			}
+#else // OVYGRAM_ENABLED
 			if (successCallback) {
 				successCallback();
 			}
+#endif // OVYGRAM_ENABLED
 		};
 		state->controller->singleChosen(
 		) | rpl::on_next(std::move(callback), state->box->lifetime());
@@ -3756,7 +3727,11 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			tr::lng_photos_comment()),
 		st::shareCommentPadding);
 
+#ifdef OVYGRAM_ENABLED
+	const auto history = sourceSession->data().message(msgIds.front())->history();
+#else // OVYGRAM_ENABLED
 	const auto history = session->data().message(msgIds.front())->history();
+#endif // OVYGRAM_ENABLED
 	const auto send = ShareBox::DefaultForwardCallback(
 		show,
 		history,
@@ -3825,9 +3800,43 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			return true;
 		};
 		auto forwardOptions = HistoryView::Controls::NormalizeForwardOptions(
+#ifdef OVYGRAM_ENABLED
+			sourceSession,
+#else // OVYGRAM_ENABLED
 			session,
+#endif // OVYGRAM_ENABLED
 			itemsList,
 			state->box->forwardOptionsData());
+#ifdef OVYGRAM_ENABLED
+		if (isCrossAccount) {
+			if (!checkPaid()) {
+				return;
+			}
+			auto threads = ranges::views::all(
+				peers
+			) | ranges::views::transform([&](
+					not_null<PeerData*> peer) -> Controller::Chosen {
+				return peer->owner().history(peer);
+			}) | ranges::to_vector;
+			Ovygram::ForwardMessagesAcrossAccounts({
+				.show = show,
+				.sourceSession = sourceSession,
+				.targetSession = targetSession,
+				.msgIds = msgIds,
+				.targets = std::move(threads),
+				.comment = std::move(comment),
+				.options = options,
+				.forwardOptions = forwardOptions,
+			});
+			if (const auto strong = weak.get()) {
+				strong->closeBox();
+			}
+			if (sharedSuccess && *sharedSuccess) {
+				(*sharedSuccess)();
+			}
+			return;
+		}
+#endif // OVYGRAM_ENABLED
 		send(
 			ranges::views::all(
 				peers
@@ -3839,9 +3848,15 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			std::move(comment),
 			options,
 			forwardOptions);
+#ifdef OVYGRAM_ENABLED
+		if (!state->submit && sharedSuccess && *sharedSuccess) {
+			(*sharedSuccess)();
+		}
+#else // OVYGRAM_ENABLED
 		if (!state->submit && successCallback) {
 			successCallback();
 		}
+#endif // OVYGRAM_ENABLED
 	};
 
 	const auto sendMenuType = [=] {
@@ -3951,7 +3966,13 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	}, field->lifetime());
 	InitMessageFieldHandlers({
 		.session = session,
+#ifdef OVYGRAM_ENABLED
+		.show = isCrossAccount
+			? Main::MakeSessionShow(show, targetSession)
+			: std::shared_ptr<Main::SessionShow>(show),
+#else // OVYGRAM_ENABLED
 		.show = show,
+#endif // OVYGRAM_ENABLED
 		.field = field,
 		.customEmojiPaused = [=] {
 			return show->paused(GifPauseReason::Layer);
@@ -4003,6 +4024,31 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 	return base::make_weak(state->box);
 }
+
+#ifdef OVYGRAM_ENABLED
+} // namespace
+
+base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::ForwardDraft &&draft,
+		Fn<void()> &&successCallback) {
+	const auto sourceSession = &show->session();
+	const auto itemsList = sourceSession->data().idsToItems(draft.ids);
+	if (!itemsList.empty() && Ovygram::BeforeClientAction(
+			u"forward"_q, nullptr, itemsList.front(),
+			std::nullopt, { { u"count"_q, int(itemsList.size()) } }).cancelled) {
+		return nullptr;
+	}
+	auto sharedSuccess = successCallback
+		? std::make_shared<Fn<void()>>(std::move(successCallback))
+		: std::shared_ptr<Fn<void()>>();
+	return ShowForwardMessagesBoxForAccount(
+		std::move(show),
+		sourceSession,
+		std::move(draft),
+		std::move(sharedSuccess));
+}
+#endif // OVYGRAM_ENABLED
 
 base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		not_null<Window::SessionNavigation*> navigation,

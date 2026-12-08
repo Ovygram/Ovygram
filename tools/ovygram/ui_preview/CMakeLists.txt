@@ -62,6 +62,7 @@ add_executable(ovygram-ui-preview
     ${src_loc}/ovygram/auto_update_view.cpp
     ${src_loc}/ovygram/details_view.cpp
     ${src_loc}/ovygram/extra_features_view.cpp
+    ${src_loc}/ovygram/forward_account_strip.cpp
     ${src_loc}/ovygram/stacked_drafts_view.cpp
     ${src_loc}/ovygram/i18n.cpp
     ${src_loc}/ovygram/plugin_management_view.cpp

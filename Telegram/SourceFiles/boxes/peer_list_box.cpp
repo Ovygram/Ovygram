@@ -160,12 +160,23 @@ void PeerListBox::setAddedTopScrollSkip(int skip, bool aboveSearch) {
 	updateScrollSkips();
 }
 
+#ifdef OVYGRAM_ENABLED
+void PeerListBox::setAboveSearchSkip(int skip) {
+	_aboveSearchSkip = skip;
+	_scrollBottomFixed = false;
+	updateScrollSkips();
+}
+#endif // OVYGRAM_ENABLED
+
 void PeerListBox::showFinished() {
 	_controller->showFinished();
 }
 
 int PeerListBox::topScrollSkip() const {
 	auto result = _addedTopScrollSkip;
+#ifdef OVYGRAM_ENABLED
+	result += _aboveSearchSkip;
+#endif // OVYGRAM_ENABLED
 	if (_select && !_select->isHidden()) {
 		result += _select->height();
 	}
@@ -173,7 +184,11 @@ int PeerListBox::topScrollSkip() const {
 }
 
 int PeerListBox::topSelectSkip() const {
-	return _addedTopScrollAboveSearch ? _addedTopScrollSkip : 0;
+	auto result = _addedTopScrollAboveSearch ? _addedTopScrollSkip : 0;
+#ifdef OVYGRAM_ENABLED
+	result += _aboveSearchSkip;
+#endif // OVYGRAM_ENABLED
+	return result;
 }
 
 void PeerListBox::updateScrollSkips() {

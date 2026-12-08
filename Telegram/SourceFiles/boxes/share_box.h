@@ -143,6 +143,9 @@ public:
 		using MoneyRestrictionError = RecipientMoneyRestrictionError;
 		Fn<MoneyRestrictionError(
 			not_null<UserData*>)> moneyRestrictionError;
+#ifdef OVYGRAM_ENABLED
+		Fn<object_ptr<Ui::RpWidget>(not_null<Ui::RpWidget*>)> createAccountStrip;
+#endif // OVYGRAM_ENABLED
 	};
 	ShareBox(QWidget*, Descriptor &&descriptor);
 
@@ -210,6 +213,9 @@ private:
 	mtpRequestId _peopleRequest = 0;
 
 	RpWidget *_chatsFilters = nullptr;
+#ifdef OVYGRAM_ENABLED
+	RpWidget *_accountStrip = nullptr;
+#endif // OVYGRAM_ENABLED
 
 	using PeopleCache = QMap<QString, MTPcontacts_Found>;
 	PeopleCache _peopleCache;

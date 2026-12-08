@@ -19,7 +19,9 @@ November 2026; the higher it is, the more likely a merge conflict.
 | `Telegram/SourceFiles/dialogs/dialogs_entry.cpp` | include, a check at the start of `Entry::setChatListExistence()`, and `keepPinned` in `Entry::removeFromChatList()` | 9 | Chats hidden by plugins (`ui.hide_chats`) |
 | `Telegram/SourceFiles/history/view/history_view_message.cpp` | include and a `gsl::finally` guard after the `isHidden()` return in `Message::draw()` | 150 | Message decorations (`ui.decorate_message`) |
 | `Telegram/SourceFiles/window/window_main_menu.cpp` | include and `FillMainMenu()` at the end of `MainMenu::setupMenu()` | 25 | Plugin items in the side menu (`ui.add_menu_item("main")`) |
-| `Telegram/SourceFiles/window/window_peer_menu.cpp` | include and `FillChatMenu()` after `Filler::fill()` in `FillDialogsEntryMenu()` | 82 | Plugin items in the chat menu (`"chat"`) |
+| `Telegram/SourceFiles/window/window_peer_menu.cpp` | include, `FillChatMenu()` after `Filler::fill()` in `FillDialogsEntryMenu()`, and cross-account avatar switcher in `ShowForwardMessagesBox()` | 82 | Plugin items in the chat menu (`"chat"`) and cross-account message forwarding |
+| `Telegram/SourceFiles/boxes/peer_list_box.{h,cpp}` | `setAboveSearchSkip()` | not measured | Reserves top space above search for the cross-account avatar switcher |
+| `Telegram/SourceFiles/boxes/share_box.{h,cpp}` | `createAccountStrip` in `ShareBox::Descriptor` and `FastShareMessageForAccount()` | not measured | Cross-account avatar switcher in quick message share box |
 | `Telegram/SourceFiles/history/view/history_view_context_menu.cpp` | include and `FillMessageMenu()` after `FillContextMenuItems()` in `FillContextMenu()` | 83 | Plugin items in the message menu (`"message"`) |
 | `Telegram/SourceFiles/platform/linux/specific_linux.cpp` | `psAppDataPath()` skips `~/.TelegramDesktop`; the app ID in `Platform::start()` | 10 | Runs next to Telegram Desktop: own data, `.desktop` file, D-Bus name |
 | `Telegram/SourceFiles/api/api_updates.cpp` | 7 | not measured | Update hooks and message events |

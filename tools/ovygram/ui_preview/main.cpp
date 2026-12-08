@@ -6,6 +6,7 @@
 #include "ovygram/auto_update_view.h"
 #include "ovygram/details_view.h"
 #include "ovygram/extra_features.h"
+#include "ovygram/forward_account_strip.h"
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install_view.h"
 #include "ovygram/plugin_list_view.h"
@@ -24,6 +25,7 @@
 #include "ui/layers/layer_widget.h"
 #include "info/profile/info_profile_text.h"
 #include "ui/main_queue_processor.h"
+#include "ui/painter.h"
 #include "ui/style/style_core_palette.h"
 #include "ui/vertical_list.h"
 #include "ui/ui_utility.h"
@@ -538,6 +540,9 @@ public:
 		} else if (_scenario == u"update-channel"_q || _scenario == u"update-channel-ready"_q) {
 			showUpdateChannel(_scenario == u"update-channel-ready"_q);
 			finishSoon();
+		} else if (_scenario == u"forward-accounts"_q || _scenario == u"forward-accounts-many"_q) {
+			showForwardAccounts(_scenario == u"forward-accounts-many"_q);
+			finishSoon();
 		} else if (_scenario == u"diagnostics"_q) {
 			showDiagnostics();
 			finishSoon();
@@ -749,6 +754,318 @@ private:
 		}), Ui::LayerOption::KeepOther, anim::type::instant);
 	}
 
+	void showForwardAccounts(bool many) {
+		struct SampleChat {
+			QString name;
+			QString status;
+			QString initials;
+			QColor color;
+			bool saved = false;
+		};
+		struct SampleAccount {
+			uint64 id = 0;
+			QString name;
+			QString username;
+			QString initials;
+			QColor color;
+			bool isSource = false;
+			QStringList folders;
+			std::vector<SampleChat> chats;
+		};
+
+		auto accounts = std::vector<SampleAccount>{
+			{
+				.id = 101,
+				.name = Ovygram::Tr(u"Alexey", u"Алексей"),
+				.username = u"alexey_main"_q,
+				.initials = u"A"_q,
+				.color = QColor(0x3a, 0x8d, 0xd6),
+				.isSource = true,
+				.folders = {
+					Ovygram::Tr(u"All", u"Все"),
+					Ovygram::Tr(u"DMs", u"Лс"),
+					Ovygram::Tr(u"Study", u"Учёба"),
+					u"Python"_q,
+					Ovygram::Tr(u"Channels", u"Каналы"),
+				},
+				.chats = {
+					{
+						Ovygram::Tr(u"Saved Messages", u"Избранное"),
+						Ovygram::Tr(u"Forward here to save", u"Сохранить на память"),
+						u"★"_q,
+						QColor(0x4f, 0xa5, 0xe8),
+						true,
+					},
+					{
+						u"George Viznyuk"_q,
+						Ovygram::Tr(u"last seen recently", u"был(а) недавно"),
+						u"GV"_q,
+						QColor(0x7c, 0x67, 0xd8),
+					},
+					{
+						u"Obsidian Chat"_q,
+						Ovygram::Tr(u"group", u"группа"),
+						u"OC"_q,
+						QColor(0x4b, 0xa1, 0x5c),
+					},
+					{
+						u"Python Community"_q,
+						Ovygram::Tr(u"group", u"группа"),
+						u"PC"_q,
+						QColor(0xd9, 0x86, 0x3b),
+					},
+				},
+			},
+			{
+				.id = 202,
+				.name = Ovygram::Tr(u"Work", u"Работа"),
+				.username = u"alexey_work"_q,
+				.initials = u"W"_q,
+				.color = QColor(0x49, 0xa8, 0x64),
+				.folders = {
+					Ovygram::Tr(u"All", u"Все"),
+					Ovygram::Tr(u"Team", u"Команда"),
+					Ovygram::Tr(u"Clients", u"Клиенты"),
+					Ovygram::Tr(u"Alerts", u"Алерты"),
+				},
+				.chats = {
+					{
+						Ovygram::Tr(u"Saved Messages", u"Избранное"),
+						Ovygram::Tr(u"Forward here to save", u"Сохранить на память"),
+						u"★"_q,
+						QColor(0x4f, 0xa5, 0xe8),
+						true,
+					},
+					{
+						Ovygram::Tr(u"Design Review", u"Дизайн-ревью"),
+						Ovygram::Tr(u"group", u"группа"),
+						u"DR"_q,
+						QColor(0xca, 0x5e, 0x7b),
+					},
+					{
+						Ovygram::Tr(u"Backend Ops", u"Бэкенд Ops"),
+						Ovygram::Tr(u"group", u"группа"),
+						u"BO"_q,
+						QColor(0x3f, 0x9b, 0xb5),
+					},
+					{
+						Ovygram::Tr(u"Elena (PM)", u"Елена (PM)"),
+						Ovygram::Tr(u"online", u"в сети"),
+						u"EP"_q,
+						QColor(0x9b, 0x67, 0xd4),
+					},
+				},
+			},
+			{
+				.id = 303,
+				.name = Ovygram::Tr(u"Channel Admin", u"Админ канала"),
+				.username = u"ovy_news"_q,
+				.initials = u"CA"_q,
+				.color = QColor(0xd9, 0x6b, 0x45),
+				.folders = {
+					Ovygram::Tr(u"All", u"Все"),
+					Ovygram::Tr(u"Drafts", u"Черновики"),
+				},
+				.chats = {
+					{
+						Ovygram::Tr(u"Saved Messages", u"Избранное"),
+						Ovygram::Tr(u"Forward here to save", u"Сохранить на память"),
+						u"★"_q,
+						QColor(0x4f, 0xa5, 0xe8),
+						true,
+					},
+					{
+						u"Ovygram News"_q,
+						Ovygram::Tr(u"channel", u"канал"),
+						u"ON"_q,
+						QColor(0x3a, 0x8d, 0xd6),
+					},
+				},
+			},
+		};
+		if (many) {
+			accounts.push_back({
+				.id = 404,
+				.name = u"Dev Test"_q,
+				.username = u"dev_sandbox"_q,
+				.initials = u"DT"_q,
+				.color = QColor(0x8e, 0x5d, 0xc7),
+				.folders = { Ovygram::Tr(u"All", u"Все") },
+				.chats = accounts[0].chats,
+			});
+			accounts.push_back({
+				.id = 505,
+				.name = u"QA Bot"_q,
+				.username = u"qa_acc"_q,
+				.initials = u"QA"_q,
+				.color = QColor(0x3d, 0xa1, 0x92),
+				.folders = { Ovygram::Tr(u"All", u"Все") },
+				.chats = accounts[1].chats,
+			});
+			accounts.push_back({
+				.id = 606,
+				.name = u"Archive"_q,
+				.username = u"archive_acc"_q,
+				.initials = u"AR"_q,
+				.color = QColor(0xc7, 0x7d, 0x3b),
+				.folders = { Ovygram::Tr(u"All", u"Все") },
+				.chats = accounts[2].chats,
+			});
+		}
+
+		const auto sharedAccounts = std::make_shared<std::vector<SampleAccount>>(
+			std::move(accounts));
+		_forwardSelectedAccount = sharedAccounts->front().id;
+
+		_layers.showBox(Box([this, sharedAccounts](not_null<Ui::GenericBox*> box) {
+			box->setTitle(rpl::single(Ovygram::Tr(u"Forward to...", u"Переслать...")));
+			box->setWidth(st::boxWidth);
+			box->setMaxHeight(height() - style::ConvertScale(96));
+
+			auto options = std::vector<Ovygram::ForwardAccountOption>();
+			for (const auto &acc : *sharedAccounts) {
+				const auto color = acc.color;
+				const auto initials = acc.initials;
+				options.push_back({
+					.id = acc.id,
+					.name = acc.name,
+					.username = acc.username,
+					.isSource = acc.isSource,
+					.paintAvatar = [=](QPainter &p, int x, int y, int, int size) {
+						p.setPen(Qt::NoPen);
+						p.setBrush(color);
+						p.drawEllipse(x, y, size, size);
+						p.setPen(Qt::white);
+						auto f = st::semiboldFont->f;
+						f.setPixelSize(std::max(10, size * 42 / 100));
+						p.setFont(f);
+						p.drawText(QRect(x, y, size, size), Qt::AlignCenter, initials);
+					},
+				});
+			}
+
+			const auto contentContainer = box->verticalLayout()->add(
+				object_ptr<Ui::VerticalLayout>(box));
+
+			const auto rebuildList = std::make_shared<Fn<void(uint64)>>();
+			const auto strip = box->verticalLayout()->insert(
+				0,
+				object_ptr<Ovygram::ForwardAccountStrip>(
+					box,
+					std::move(options),
+					_forwardSelectedAccount,
+					[=, this](uint64 id) {
+						_forwardSelectedAccount = id;
+						if (*rebuildList) {
+							(*rebuildList)(id);
+						}
+					}));
+			(void)strip;
+
+			*rebuildList = [=](uint64 accountId) {
+				contentContainer->clear();
+				const SampleAccount *selected = &sharedAccounts->front();
+				for (const auto &acc : *sharedAccounts) {
+					if (acc.id == accountId) {
+						selected = &acc;
+						break;
+					}
+				}
+
+				const auto searchRow = contentContainer->add(
+					object_ptr<Ui::RpWidget>(contentContainer));
+				searchRow->resize(st::boxWidth, style::ConvertScale(40));
+				searchRow->paintRequest() | rpl::on_next([=](QRect clip) {
+					auto p = QPainter(searchRow);
+					p.fillRect(clip, st::boxBg);
+					p.setPen(st::windowSubTextFg);
+					p.setFont(st::normalFont);
+					p.drawText(
+						QRect(style::ConvertScale(18), 0, searchRow->width() - style::ConvertScale(36), searchRow->height()),
+						Qt::AlignLeft | Qt::AlignVCenter,
+						Ovygram::Tr(u"Search", u"Поиск"));
+					p.fillRect(0, searchRow->height() - st::lineWidth, searchRow->width(), st::lineWidth, st::shadowFg);
+				}, searchRow->lifetime());
+
+				const auto folders = selected->folders;
+				const auto tabsRow = contentContainer->add(
+					object_ptr<Ui::RpWidget>(contentContainer));
+				tabsRow->resize(st::boxWidth, style::ConvertScale(38));
+				tabsRow->paintRequest() | rpl::on_next([=](QRect clip) {
+					auto p = QPainter(tabsRow);
+					p.fillRect(clip, st::boxBg);
+					auto x = style::ConvertScale(18);
+					const auto gap = style::ConvertScale(16);
+					const auto fm = QFontMetrics(st::semiboldFont);
+					for (auto i = 0; i < folders.size(); ++i) {
+						const auto w = fm.horizontalAdvance(folders[i]);
+						p.setFont(st::semiboldFont);
+						p.setPen(i == 0 ? st::windowActiveTextFg : st::windowSubTextFg);
+						p.drawText(
+							QRect(x, 0, w, tabsRow->height() - style::ConvertScale(4)),
+							Qt::AlignLeft | Qt::AlignVCenter,
+							folders[i]);
+						if (i == 0) {
+							p.fillRect(
+								x,
+								tabsRow->height() - style::ConvertScale(3),
+								w,
+								style::ConvertScale(3),
+								st::windowActiveTextFg);
+						}
+						x += w + gap;
+					}
+					p.fillRect(0, tabsRow->height() - st::lineWidth, tabsRow->width(), st::lineWidth, st::shadowFg);
+				}, tabsRow->lifetime());
+
+				for (const auto &chat : selected->chats) {
+					const auto row = contentContainer->add(
+						object_ptr<Ui::AbstractButton>(contentContainer));
+					row->setAccessibleName(chat.name);
+					row->resize(st::boxWidth, style::ConvertScale(56));
+					row->setPointerCursor(true);
+					row->paintRequest() | rpl::on_next([=](QRect clip) {
+						auto p = QPainter(row);
+						auto hq = PainterHighQualityEnabler(p);
+						p.fillRect(clip, row->isOver() ? st::windowBgOver : st::boxBg);
+						const auto av = style::ConvertScale(40);
+						const auto ax = style::ConvertScale(16);
+						const auto ay = (row->height() - av) / 2;
+						p.setPen(Qt::NoPen);
+						p.setBrush(chat.color);
+						p.drawEllipse(ax, ay, av, av);
+						p.setPen(Qt::white);
+						auto f = st::semiboldFont->f;
+						f.setPixelSize(style::ConvertScale(15));
+						p.setFont(f);
+						p.drawText(QRect(ax, ay, av, av), Qt::AlignCenter, chat.initials);
+
+						const auto tx = ax + av + style::ConvertScale(12);
+						const auto tw = row->width() - tx - style::ConvertScale(16);
+						p.setFont(st::semiboldFont);
+						p.setPen(st::windowBoldFg);
+						p.drawText(
+							QRect(tx, ay + style::ConvertScale(2), tw, style::ConvertScale(19)),
+							Qt::AlignLeft | Qt::AlignVCenter,
+							chat.name);
+						p.setFont(st::normalFont);
+						p.setPen(st::windowSubTextFg);
+						p.drawText(
+							QRect(tx, ay + style::ConvertScale(21), tw, style::ConvertScale(17)),
+							Qt::AlignLeft | Qt::AlignVCenter,
+							chat.status);
+					}, row->lifetime());
+				}
+				contentContainer->resizeToWidth(st::boxWidth);
+			};
+
+			(*rebuildList)(_forwardSelectedAccount);
+			box->addButton(rpl::single(Ovygram::Tr(u"Cancel", u"Отмена")), [=] {
+				box->closeBox();
+			});
+		}), Ui::LayerOption::KeepOther, anim::type::instant);
+	}
+
 	void showRemoval() {
 		if (!_details && !_list) {
 			showDetails(SamplePlugin(), SampleSettings(false));
@@ -858,6 +1175,7 @@ private:
 	QStringList _messageMenuActivations;
 	std::array<rpl::variable<bool>, 5> _featureValues;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
+	uint64 _forwardSelectedAccount = 0;
 	bool _telemetryEnabled = true;
 	QProcess _process;
 	std::map<QString, std::unique_ptr<Surface>> _surfaces;
@@ -2010,6 +2328,21 @@ void Preview::verify() {
 		Click(second, remove);
 		_layers.finishAnimating();
 		Check(_removalChoice == u"delete"_q, "Removal default action did not delete plugin data.");
+	} else if (_scenario == u"forward-accounts"_q || _scenario == u"forward-accounts-many"_q) {
+		const auto top = const_cast<Ui::LayerWidget*>(_layers.topShownLayer());
+		const auto mainAcc = Ovygram::Tr(u"Alexey", u"Алексей");
+		const auto workAcc = Ovygram::Tr(u"Work", u"Работа");
+		const auto workChat = Ovygram::Tr(u"Design Review", u"Дизайн-ревью");
+		Check(top && ByName(top, mainAcc) && ByName(top, workAcc)
+			&& ByName(top, u"George Viznyuk"_q),
+			"Forward account switcher or initial account chats are missing.");
+		Click(top, workAcc);
+		Check(_forwardSelectedAccount == 202 && ByName(top, workChat)
+			&& !ByName(top, u"George Viznyuk"_q),
+			"Clicking another account avatar did not switch the target chat list.");
+		Click(top, mainAcc);
+		Check(_forwardSelectedAccount == 101 && ByName(top, u"George Viznyuk"_q),
+			"Clicking the original account avatar did not restore its chat list.");
 	} else if (_scenario == u"update-channel"_q || _scenario == u"update-channel-ready"_q) {
 		const auto top = const_cast<Ui::LayerWidget*>(_layers.topShownLayer());
 		const auto stable = Ovygram::UpdateChannelTitle(Ovygram::UpdateChannel::Stable);
@@ -2162,7 +2495,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
+		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, forward-accounts, forward-accounts-many, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -2185,6 +2518,7 @@ int main(int argc, char **argv) {
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
 		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
+			u"forward-accounts"_q, u"forward-accounts-many"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
 			u"plugin-selection-text"_q, u"plugin-selection-messages"_q, u"plugin-selection-protected"_q,
 			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q,

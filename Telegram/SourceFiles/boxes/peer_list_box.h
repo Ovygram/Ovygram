@@ -1240,6 +1240,9 @@ public:
 	std::shared_ptr<Main::SessionShow> peerListUiShow() override;
 
 	void setAddedTopScrollSkip(int skip, bool aboveSearch = false);
+#ifdef OVYGRAM_ENABLED
+	void setAboveSearchSkip(int skip);
+#endif // OVYGRAM_ENABLED
 
 	void showFinished() override;
 
@@ -1292,5 +1295,8 @@ private:
 	bool _scrollBottomFixed = false;
 	bool _addedTopScrollAboveSearch = false;
 	int _addedTopScrollSkip = 0;
+#ifdef OVYGRAM_ENABLED
+	int _aboveSearchSkip = 0;
+#endif // OVYGRAM_ENABLED
 
 };
