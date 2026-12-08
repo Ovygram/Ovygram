@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QProcess>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -217,7 +218,8 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 #endif // OVYGRAM_ENABLED && TDESKTOP_DISABLE_AUTOUPDATE
 	}
 
-	const auto binaryPath = (action == UpdaterLaunch::JustRelaunch)
+	const auto relaunch = (action == UpdaterLaunch::JustRelaunch);
+	const auto binaryPath = relaunch
 		? (cExeDir() + cExeName())
 		: (cExeDir() + u"Updater.exe"_q);
 
@@ -225,31 +227,45 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 	const auto pushArgument = [&](const QString &argument) {
 		argumentsList.push_back(argument.trimmed());
 	};
-	if (cLaunchMode() == LaunchModeAutoStart) {
+	if (!cRestarting() && cLaunchMode() == LaunchModeAutoStart) {
 		pushArgument(u"-autostart"_q);
 	}
 	if (Logs::DebugEnabled()) {
 		pushArgument(u"-debug"_q);
 	}
-	if (cStartInTray()) {
+	if (!cRestarting() && cStartInTray()) {
 		pushArgument(u"-startintray"_q);
 	}
 	if (customWorkingDir()) {
 		pushArgument(u"-workdir"_q);
-		pushArgument('"' + cWorkingDir() + '"');
+		pushArgument(relaunch ? cWorkingDir() : ('"' + cWorkingDir() + '"'));
 	}
 	if (cDataFile() != u"data"_q) {
 		pushArgument(u"-key"_q);
-		pushArgument('"' + cDataFile() + '"');
+		pushArgument(relaunch ? cDataFile() : ('"' + cDataFile() + '"'));
 	}
 
-	if (action == UpdaterLaunch::JustRelaunch) {
+	if (relaunch) {
 		if (!_updating || _updateFailed) {
 			pushArgument(u"-noupdate"_q);
 		}
 		if (cRestartingToSettings()) {
 			pushArgument(u"-tosettings"_q);
 		}
+
+		Logs::closeMain();
+		CrashReports::Finish();
+		auto process = QProcess();
+		process.setProgram(QDir::toNativeSeparators(binaryPath));
+		process.setArguments(argumentsList);
+		process.setWorkingDirectory(QDir::toNativeSeparators(cWorkingDir()));
+		if (!process.startDetached()) {
+			WriteUpdateLog({}, u"Could not restart %1: %2"_q.arg(
+				binaryPath,
+				process.errorString()));
+			return false;
+		}
+		return true;
 	} else {
 		pushArgument(u"-update"_q);
 		auto created = FILETIME();

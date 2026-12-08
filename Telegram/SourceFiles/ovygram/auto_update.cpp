@@ -798,13 +798,13 @@ bool AutoUpdate::LaunchUpdater(
 	}
 
 	auto relaunchArgs = QStringList();
-	if (cLaunchMode() == LaunchModeAutoStart) {
+	if (!cRestarting() && cLaunchMode() == LaunchModeAutoStart) {
 		relaunchArgs << u"-autostart"_q;
 	}
 	if (Logs::DebugEnabled()) {
 		relaunchArgs << u"-debug"_q;
 	}
-	if (cStartInTray()) {
+	if (!cRestarting() && cStartInTray()) {
 		relaunchArgs << u"-startintray"_q;
 	}
 	if (customWorkingDir && !workingDir.isEmpty()) {

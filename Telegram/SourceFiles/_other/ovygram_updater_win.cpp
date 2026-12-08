@@ -23,6 +23,7 @@ namespace fs = std::filesystem;
 
 constexpr DWORD kParentExitTimeoutMs = 15000;
 constexpr DWORD kHostExitTimeoutMs = 5000;
+constexpr DWORD kObserveRelaunchMs = 2000;
 constexpr size_t kMaxArchiveEntries = 4096;
 constexpr uint64_t kMaxUncompressedTotal = 1024ULL * 1024 * 1024;
 
@@ -554,7 +555,7 @@ bool SwapPythonDirectory(const fs::path &stagedPython, const fs::path &targetPyt
 	return true;
 }
 
-void RelaunchApp(const fs::path &exePath, const fs::path &workDir, const std::vector<std::wstring> &relaunchArgs) {
+bool RelaunchApp(const fs::path &exePath, const fs::path &workDir, const std::vector<std::wstring> &relaunchArgs) {
 	auto cmd = QuoteArg(exePath.wstring());
 	for (const auto &arg : relaunchArgs) {
 		cmd.push_back(L' ');
@@ -565,7 +566,7 @@ void RelaunchApp(const fs::path &exePath, const fs::path &workDir, const std::ve
 	STARTUPINFOW si = {};
 	si.cb = sizeof(si);
 	PROCESS_INFORMATION pi = {};
-	if (CreateProcessW(
+	if (!CreateProcessW(
 			exePath.c_str(),
 			cmdBuf.data(),
 			nullptr,
@@ -576,11 +577,19 @@ void RelaunchApp(const fs::path &exePath, const fs::path &workDir, const std::ve
 			workDir.c_str(),
 			&si,
 			&pi)) {
-		CloseHandle(pi.hThread);
-		CloseHandle(pi.hProcess);
-	} else {
 		Log(L"CreateProcessW relaunch failed err=" + std::to_wstring(GetLastError()));
+		return false;
 	}
+	CloseHandle(pi.hThread);
+	Log(L"Created Ovygram process with PID " + std::to_wstring(pi.dwProcessId));
+	DWORD exitCode = 0;
+	const auto exited = WaitForSingleObject(pi.hProcess, kObserveRelaunchMs) == WAIT_OBJECT_0
+		&& GetExitCodeProcess(pi.hProcess, &exitCode);
+	if (exited) {
+		Log(L"Ovygram exited during startup with code " + std::to_wstring(exitCode));
+	}
+	CloseHandle(pi.hProcess);
+	return !exited || (exitCode == 0);
 }
 
 } // namespace
@@ -749,6 +758,5 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	}
 
 	Log(L"Update installed successfully; relaunching Ovygram.");
-	RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
-	return 0;
+	return RelaunchApp(targetDir / exeName, targetDir, relaunchArgs) ? 0 : 9;
 }

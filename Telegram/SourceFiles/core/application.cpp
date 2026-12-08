@@ -2424,10 +2424,11 @@ void SetLaunchState(LaunchState state) {
 void Restart() {
    const auto updateReady = !UpdaterDisabled()
 	   && (UpdateChecker().state() == UpdateChecker::State::Ready);
+   // Distinguish an in-app restart from installing an update on startup.
+   cSetRestarting(true);
    if (updateReady) {
 	   cSetRestartingUpdate(true);
    } else {
-	   cSetRestarting(true);
 	   cSetRestartingToSettings(true);
    }
    Quit();
