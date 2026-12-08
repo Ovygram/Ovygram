@@ -1,5 +1,5 @@
 {
-  "schema_sha256": "4f9282f98a5c4044abcbec290143e62ba744a0dcb48b2f5d2f37f7af15b7d454",
+  "schema_sha256": "8a1c4c46f42ec4dc4ce837284494a98b019ae6e8cbcfcf710a39fccdb21dcf41",
   "declarations": [
     {
       "name": "boolFalse",
@@ -5206,6 +5206,10 @@
           "flags.6?true"
         ],
         [
+          "spam",
+          "flags.7?true"
+        ],
+        [
           "peer",
           "Peer"
         ],
@@ -5886,6 +5890,10 @@
           "flags.12?true"
         ],
         [
+          "spam",
+          "flags.21?true"
+        ],
+        [
           "geo_distance",
           "flags.6?int"
         ],
@@ -6085,7 +6093,7 @@
     },
     {
       "name": "userFull",
-      "id": 3104582397,
+      "id": 315061421,
       "fields": [
         [
           "flags",
@@ -6334,6 +6342,10 @@
         [
           "share_theme",
           "flags2.27?ShareTheme"
+        ],
+        [
+          "bot_profile_widget",
+          "flags2.28?BotProfileWidget"
         ]
       ],
       "result": "UserFull",
@@ -10506,6 +10518,102 @@
         [
           "text",
           "string"
+        ]
+      ],
+      "result": "Update",
+      "function": false
+    },
+    {
+      "name": "updateBotProfileWidgetQuery",
+      "id": 2850092326,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "query_id",
+          "long"
+        ],
+        [
+          "query_type",
+          "WidgetQueryType"
+        ],
+        [
+          "user_id",
+          "long"
+        ],
+        [
+          "data",
+          "bytes"
+        ],
+        [
+          "wallet_card",
+          "flags.0?wallet.Card"
+        ]
+      ],
+      "result": "Update",
+      "function": false
+    },
+    {
+      "name": "updateBotProfileWidgetData",
+      "id": 3905297064,
+      "fields": [
+        [
+          "bot_id",
+          "long"
+        ],
+        [
+          "chat_data",
+          "string"
+        ]
+      ],
+      "result": "Update",
+      "function": false
+    },
+    {
+      "name": "updateBotProfileWidget",
+      "id": 2395732973,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "bot_id",
+          "long"
+        ],
+        [
+          "widget",
+          "flags.0?BotProfileWidget"
+        ]
+      ],
+      "result": "Update",
+      "function": false
+    },
+    {
+      "name": "updateReadFeed",
+      "id": 1951948721,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "filter_id",
+          "int"
+        ],
+        [
+          "max_position",
+          "FeedPosition"
+        ],
+        [
+          "unread_count",
+          "flags.0?int"
+        ],
+        [
+          "unread_muted_count",
+          "flags.0?int"
         ]
       ],
       "result": "Update",
@@ -25518,7 +25626,7 @@
     },
     {
       "name": "messages.sponsoredMessages",
-      "id": 4292502893,
+      "id": 2594492063,
       "fields": [
         [
           "flags",
@@ -25535,6 +25643,10 @@
         [
           "between_delay",
           "flags.2?int"
+        ],
+        [
+          "first_after_posts",
+          "flags.3?int"
         ],
         [
           "messages",
@@ -32189,6 +32301,10 @@
           "flags.11?true"
         ],
         [
+          "new",
+          "flags.14?true"
+        ],
+        [
           "id",
           "long"
         ],
@@ -34815,7 +34931,7 @@
     },
     {
       "name": "inputMessageReadMetric",
-      "id": 1076577429,
+      "id": 3935290381,
       "fields": [
         [
           "msg_id",
@@ -34840,6 +34956,30 @@
         [
           "seen_range_ratio_permille",
           "int"
+        ],
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "recommendation_id",
+          "flags.0?long"
+        ],
+        [
+          "recommendation_rank",
+          "flags.1?int"
+        ],
+        [
+          "recommendation_role",
+          "flags.2?string"
+        ],
+        [
+          "surface",
+          "flags.3?string"
+        ],
+        [
+          "event_time",
+          "flags.4?int"
         ]
       ],
       "result": "InputMessageReadMetric",
@@ -36461,6 +36601,18 @@
       "function": false
     },
     {
+      "name": "walletTransactionPeerStaking",
+      "id": 2675409911,
+      "fields": [
+        [
+          "action",
+          "WalletStakingAction"
+        ]
+      ],
+      "result": "WalletTransactionPeer",
+      "function": false
+    },
+    {
       "name": "walletTransaction",
       "id": 2502803779,
       "fields": [
@@ -37717,6 +37869,368 @@
         ]
       ],
       "result": "TranscriptionModel",
+      "function": false
+    },
+    {
+      "name": "botProfileWidget",
+      "id": 2082111522,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "can_query",
+          "flags.0?true"
+        ],
+        [
+          "background_query",
+          "flags.1?true"
+        ],
+        [
+          "payload",
+          "bytes"
+        ],
+        [
+          "public_data",
+          "flags.2?string"
+        ],
+        [
+          "public_data_hash",
+          "flags.2?long"
+        ],
+        [
+          "chat_data",
+          "flags.3?string"
+        ]
+      ],
+      "result": "BotProfileWidget",
+      "function": false
+    },
+    {
+      "name": "feedPosition",
+      "id": 1348066419,
+      "fields": [
+        [
+          "date",
+          "int"
+        ],
+        [
+          "peer",
+          "Peer"
+        ],
+        [
+          "id",
+          "int"
+        ]
+      ],
+      "result": "FeedPosition",
+      "function": false
+    },
+    {
+      "name": "feed.feedMessagesNotModified",
+      "id": 3675927811,
+      "fields": [],
+      "result": "feed.FeedMessages",
+      "function": false
+    },
+    {
+      "name": "feed.feedMessages",
+      "id": 3707196601,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "max_position",
+          "flags.0?FeedPosition"
+        ],
+        [
+          "min_position",
+          "flags.1?FeedPosition"
+        ],
+        [
+          "read_max_position",
+          "flags.2?FeedPosition"
+        ],
+        [
+          "messages",
+          "Vector<Message>"
+        ],
+        [
+          "chats",
+          "Vector<Chat>"
+        ],
+        [
+          "users",
+          "Vector<User>"
+        ]
+      ],
+      "result": "feed.FeedMessages",
+      "function": false
+    },
+    {
+      "name": "feedItemMessage",
+      "id": 2121511845,
+      "fields": [
+        [
+          "message",
+          "Message"
+        ]
+      ],
+      "result": "FeedItem",
+      "function": false
+    },
+    {
+      "name": "feedItemMessageGroup",
+      "id": 1697598577,
+      "fields": [
+        [
+          "messages",
+          "Vector<Message>"
+        ]
+      ],
+      "result": "FeedItem",
+      "function": false
+    },
+    {
+      "name": "feedItemInterestCategories",
+      "id": 1810307195,
+      "fields": [],
+      "result": "FeedItem",
+      "function": false
+    },
+    {
+      "name": "feed.forYouFeed",
+      "id": 3198250685,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "items",
+          "Vector<FeedItem>"
+        ],
+        [
+          "chats",
+          "Vector<Chat>"
+        ],
+        [
+          "users",
+          "Vector<User>"
+        ],
+        [
+          "recommendation_id",
+          "flags.0?long"
+        ]
+      ],
+      "result": "feed.ForYouFeed",
+      "function": false
+    },
+    {
+      "name": "feed.interestCategory",
+      "id": 1816553187,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "id",
+          "int"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "emoji",
+          "flags.0?string"
+        ],
+        [
+          "emoji_document_id",
+          "flags.1?long"
+        ]
+      ],
+      "result": "feed.InterestCategory",
+      "function": false
+    },
+    {
+      "name": "feed.interestCategoriesNotModified",
+      "id": 2043617685,
+      "fields": [],
+      "result": "feed.InterestCategories",
+      "function": false
+    },
+    {
+      "name": "feed.interestCategories",
+      "id": 3971362720,
+      "fields": [
+        [
+          "categories",
+          "Vector<feed.InterestCategory>"
+        ],
+        [
+          "selected",
+          "Vector<int>"
+        ]
+      ],
+      "result": "feed.InterestCategories",
+      "function": false
+    },
+    {
+      "name": "inputFeedEvent",
+      "id": 1871255310,
+      "fields": [
+        [
+          "peer",
+          "InputPeer"
+        ],
+        [
+          "msg_id",
+          "int"
+        ],
+        [
+          "action",
+          "string"
+        ],
+        [
+          "surface",
+          "string"
+        ],
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "recommendation_id",
+          "flags.0?long"
+        ],
+        [
+          "recommendation_rank",
+          "flags.1?int"
+        ],
+        [
+          "recommendation_role",
+          "flags.2?string"
+        ],
+        [
+          "kind",
+          "flags.3?string"
+        ],
+        [
+          "duration_ms",
+          "flags.4?int"
+        ],
+        [
+          "event_time",
+          "flags.5?int"
+        ],
+        [
+          "random_id",
+          "flags.6?long"
+        ]
+      ],
+      "result": "InputFeedEvent",
+      "function": false
+    },
+    {
+      "name": "voipModel",
+      "id": 389459662,
+      "fields": [
+        [
+          "document",
+          "Document"
+        ],
+        [
+          "version",
+          "int"
+        ]
+      ],
+      "result": "VoipModel",
+      "function": false
+    },
+    {
+      "name": "walletStakingInfo",
+      "id": 2012441587,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "halted",
+          "flags.0?true"
+        ],
+        [
+          "deposits_closed",
+          "flags.1?true"
+        ],
+        [
+          "apr",
+          "double"
+        ],
+        [
+          "staked",
+          "long"
+        ],
+        [
+          "available",
+          "long"
+        ],
+        [
+          "pending_ton",
+          "long"
+        ],
+        [
+          "round_closes_at",
+          "int"
+        ]
+      ],
+      "result": "wallet.StakingInfo",
+      "function": false
+    },
+    {
+      "name": "walletStakingPrepared",
+      "id": 1050820527,
+      "fields": [
+        [
+          "destination",
+          "string"
+        ],
+        [
+          "value",
+          "long"
+        ],
+        [
+          "body",
+          "bytes"
+        ]
+      ],
+      "result": "wallet.StakingPrepared",
+      "function": false
+    },
+    {
+      "name": "walletStakingActionDeposit",
+      "id": 1438248251,
+      "fields": [],
+      "result": "WalletStakingAction",
+      "function": false
+    },
+    {
+      "name": "walletStakingActionWithdraw",
+      "id": 253279603,
+      "fields": [],
+      "result": "WalletStakingAction",
+      "function": false
+    },
+    {
+      "name": "walletStakingActionWithdrawPending",
+      "id": 887385256,
+      "fields": [],
+      "result": "WalletStakingAction",
       "function": false
     },
     {
@@ -47137,6 +47651,42 @@
       "function": true
     },
     {
+      "name": "messages.reportFeedEvents",
+      "id": 3835876816,
+      "fields": [
+        [
+          "events",
+          "Vector<InputFeedEvent>"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "messages.reportNotSpam",
+      "id": 3418396603,
+      "fields": [
+        [
+          "peer",
+          "InputPeer"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "messages.getVoipModels",
+      "id": 546169867,
+      "fields": [
+        [
+          "version",
+          "int"
+        ]
+      ],
+      "result": "Vector<VoipModel>",
+      "function": true
+    },
+    {
       "name": "updates.getState",
       "id": 3990128682,
       "fields": [],
@@ -48064,8 +48614,16 @@
     },
     {
       "name": "channels.joinChannel",
-      "id": 2137660962,
+      "id": 1097643276,
       "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "for_news",
+          "flags.0?true"
+        ],
         [
           "channel",
           "InputChannel"
@@ -48873,6 +49431,22 @@
       "function": true
     },
     {
+      "name": "channels.editChannelNews",
+      "id": 3607427461,
+      "fields": [
+        [
+          "channel",
+          "InputChannel"
+        ],
+        [
+          "news",
+          "Bool"
+        ]
+      ],
+      "result": "Updates",
+      "function": true
+    },
+    {
       "name": "bots.sendCustomRequest",
       "id": 2854709741,
       "fields": [
@@ -49569,6 +50143,154 @@
         ]
       ],
       "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "bots.setBotSettings",
+      "id": 2093007050,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "bot",
+          "flags.0?InputUser"
+        ],
+        [
+          "inline_mode",
+          "flags.1?Bool"
+        ],
+        [
+          "inline_placeholder",
+          "flags.2?string"
+        ],
+        [
+          "inline_geo",
+          "flags.3?Bool"
+        ],
+        [
+          "inline_feedback",
+          "flags.4?int"
+        ],
+        [
+          "nochats",
+          "flags.5?Bool"
+        ],
+        [
+          "chat_history",
+          "flags.6?Bool"
+        ],
+        [
+          "business",
+          "flags.7?Bool"
+        ],
+        [
+          "can_manage_bots",
+          "flags.8?Bool"
+        ],
+        [
+          "guestchat",
+          "flags.9?Bool"
+        ],
+        [
+          "guard",
+          "flags.10?Bool"
+        ],
+        [
+          "forum_view",
+          "flags.11?Bool"
+        ],
+        [
+          "forum_can_manage_topics",
+          "flags.12?Bool"
+        ],
+        [
+          "forum_sidebar",
+          "flags.13?Bool"
+        ],
+        [
+          "bot_to_bot_communication_mode",
+          "flags.14?Bool"
+        ],
+        [
+          "callback_mode",
+          "flags.15?string"
+        ]
+      ],
+      "result": "User",
+      "function": true
+    },
+    {
+      "name": "bots.getProfileWidgetQueryAnswer",
+      "id": 2239004788,
+      "fields": [
+        [
+          "bot",
+          "InputUser"
+        ],
+        [
+          "query_type",
+          "WidgetQueryType"
+        ],
+        [
+          "data",
+          "bytes"
+        ]
+      ],
+      "result": "messages.BotWidgetQueryAnswer",
+      "function": true
+    },
+    {
+      "name": "bots.editProfileWidgetData",
+      "id": 905942386,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "cache_time",
+          "flags.0?int"
+        ],
+        [
+          "public_data",
+          "string"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "bots.editProfileWidgetChatData",
+      "id": 4240581465,
+      "fields": [
+        [
+          "user_id",
+          "InputUser"
+        ],
+        [
+          "chat_data",
+          "string"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "bots.getProfileWidgetPublicData",
+      "id": 1923143539,
+      "fields": [
+        [
+          "bot",
+          "InputUser"
+        ],
+        [
+          "hash",
+          "long"
+        ]
+      ],
+      "result": "messages.WidgetPublicData",
       "function": true
     },
     {
@@ -51241,6 +51963,62 @@
         ]
       ],
       "result": "payments.StarGiftOnchainOfferTx",
+      "function": true
+    },
+    {
+      "name": "payments.getResaleStarGiftsMerged",
+      "id": 1831727789,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "sort_by_price",
+          "flags.1?true"
+        ],
+        [
+          "sort_by_num",
+          "flags.2?true"
+        ],
+        [
+          "sort_desc",
+          "flags.4?true"
+        ],
+        [
+          "stars_only",
+          "flags.5?true"
+        ],
+        [
+          "ton_only",
+          "flags.6?true"
+        ],
+        [
+          "attributes_hash",
+          "flags.0?long"
+        ],
+        [
+          "gift_ids",
+          "Vector<long>"
+        ],
+        [
+          "attributes",
+          "flags.3?Vector<StarGiftAttributeId>"
+        ],
+        [
+          "query",
+          "flags.7?string"
+        ],
+        [
+          "offset",
+          "string"
+        ],
+        [
+          "limit",
+          "int"
+        ]
+      ],
+      "result": "payments.ResaleStarGifts",
       "function": true
     },
     {
@@ -54813,6 +55591,209 @@
         ]
       ],
       "result": "wallet.Card",
+      "function": true
+    },
+    {
+      "name": "wallet.getStakingInfo",
+      "id": 2807927035,
+      "fields": [],
+      "result": "wallet.StakingInfo",
+      "function": true
+    },
+    {
+      "name": "wallet.stake",
+      "id": 840788815,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "stake_all",
+          "flags.0?true"
+        ],
+        [
+          "amount",
+          "long"
+        ]
+      ],
+      "result": "wallet.StakingPrepared",
+      "function": true
+    },
+    {
+      "name": "wallet.unstake",
+      "id": 4100932396,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "withdraw_all",
+          "flags.0?true"
+        ],
+        [
+          "amount",
+          "long"
+        ]
+      ],
+      "result": "wallet.StakingPrepared",
+      "function": true
+    },
+    {
+      "name": "feed.getFeed",
+      "id": 2121717715,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "offset_to_max_read",
+          "flags.3?true"
+        ],
+        [
+          "filter_id",
+          "int"
+        ],
+        [
+          "offset_position",
+          "flags.0?FeedPosition"
+        ],
+        [
+          "add_offset",
+          "int"
+        ],
+        [
+          "limit",
+          "int"
+        ],
+        [
+          "max_position",
+          "flags.1?FeedPosition"
+        ],
+        [
+          "min_position",
+          "flags.2?FeedPosition"
+        ],
+        [
+          "hash",
+          "long"
+        ]
+      ],
+      "result": "feed.FeedMessages",
+      "function": true
+    },
+    {
+      "name": "feed.readFeed",
+      "id": 3023487487,
+      "fields": [
+        [
+          "filter_id",
+          "int"
+        ],
+        [
+          "max_position",
+          "FeedPosition"
+        ]
+      ],
+      "result": "Updates",
+      "function": true
+    },
+    {
+      "name": "feed.getForYou",
+      "id": 867755499,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "refresh",
+          "flags.1?true"
+        ],
+        [
+          "query",
+          "flags.0?string"
+        ],
+        [
+          "limit",
+          "int"
+        ]
+      ],
+      "result": "feed.ForYouFeed",
+      "function": true
+    },
+    {
+      "name": "feed.getInterestCategories",
+      "id": 3128565178,
+      "fields": [
+        [
+          "hash",
+          "long"
+        ]
+      ],
+      "result": "feed.InterestCategories",
+      "function": true
+    },
+    {
+      "name": "feed.setInterestCategories",
+      "id": 2670287068,
+      "fields": [
+        [
+          "category_ids",
+          "Vector<int>"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "feed.likePost",
+      "id": 457925246,
+      "fields": [
+        [
+          "peer",
+          "InputPeer"
+        ],
+        [
+          "msg_id",
+          "int"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "feed.dislikePost",
+      "id": 1299191644,
+      "fields": [
+        [
+          "peer",
+          "InputPeer"
+        ],
+        [
+          "msg_id",
+          "int"
+        ]
+      ],
+      "result": "Bool",
+      "function": true
+    },
+    {
+      "name": "feed.getSponsoredMessages",
+      "id": 2276398804,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "for_you",
+          "flags.0?true"
+        ]
+      ],
+      "result": "messages.SponsoredMessages",
       "function": true
     }
   ]

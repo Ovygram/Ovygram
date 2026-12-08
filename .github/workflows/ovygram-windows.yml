@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ startsWith(inputs.mode, 'plugin') && github.repository || 'telegramdesktop/tdesktop' }}
-          ref: ${{ startsWith(inputs.mode, 'plugin') && github.sha || '4f0d56441f3ff57e8597b5c89b369a11f84007d3' }}
+          ref: ${{ startsWith(inputs.mode, 'plugin') && github.sha || 'ba156448df18114601c1ede75cfc7a654a553ed1' }}
           submodules: recursive
           path: TBuild/tdesktop
           persist-credentials: false
@@ -139,6 +139,7 @@ jobs:
           key: ${{ steps.cache-key.outputs.key }}-qt
           restore-keys: |
             ${{ steps.cache-key.outputs.release-fallback-key && format('{0}-qt', steps.cache-key.outputs.release-fallback-key) || '' }}
+            ${{ steps.cache-key.outputs.release-seed-key && format('{0}-qt', steps.cache-key.outputs.release-seed-key) || '' }}
 
       - name: Unpack qt snapshot
         if: (inputs.mode == 'build' || inputs.mode == 'plugins')

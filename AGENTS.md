@@ -39,8 +39,7 @@
   `docs/protected-ui-architecture.md`; the Windows restrictions in
   `ovygram_sandbox_windows.py` stay unverified until they have run on Windows.
 - Keep the registry endpoint and plugin index configurable. Pin trusted public keys in the client.
-- Keep upstream and submodules pinned to the selected official release.
-  The owner requested the update to Telegram Desktop v7.4.3 on 2026-11-13;
-  preserve existing Ovygram changes while merging that release.
+- Keep upstream and submodules pinned to the selected official release,
+  Telegram Desktop v7.5.1. Preserve existing Ovygram changes when merging upstream.
 - Do not report full plan completion from unit-test counts. Track source
   implementation, executed tests, and pending GitHub/manual validation separately.

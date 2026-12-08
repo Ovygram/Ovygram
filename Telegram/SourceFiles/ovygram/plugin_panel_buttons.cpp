@@ -16,10 +16,12 @@
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
 #include <QtGui/QAction>
+#include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
 #include "styles/style_plugin_management.h"
 
+#include <QtCore/QEvent>
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtWidgets/QWidget>
@@ -44,6 +46,7 @@ struct Item {
 	QString panel;
 	QString text;
 	QString tooltip;
+	QString icon;
 	QString accountId;
 	QString chatId;
 	std::set<QString> kinds;
@@ -59,7 +62,7 @@ struct Host {
 	QPointer<Ui::InputField> editor;
 	QString panel;
 	std::function<void()> relayout;
-	std::map<QString, QPointer<Ui::RoundButton>> buttons;
+	std::map<QString, QPointer<Ui::AbstractButton>> buttons;
 	std::vector<QString> placed;
 	std::vector<QString> overflow;
 	QPointer<Ui::RoundButton> more;
@@ -84,6 +87,12 @@ State &Get() {
 Host *Find(QWidget *owner) {
 	const auto i = Get().hosts.find(owner);
 	return i == end(Get().hosts) ? nullptr : i->second.get();
+}
+
+void CloseMenu(Host &host) {
+	if (const auto menu = std::exchange(host.menu, nullptr)) {
+		menu->hideMenu(true);
+	}
 }
 
 QString Kind(not_null<PeerData*> peer) {
@@ -210,11 +219,13 @@ void Handle(const QJsonObject &command) {
 		Get().items.erase(id);
 		RemoveWidgets(id);
 	} else if (method == u"ui.panel.add"_q) {
+		const auto icon = command.value(u"icon"_q);
 		auto item = Item{
 			.installationId = installationId,
 			.panel = command.value(u"panel"_q).toString(),
 			.text = command.value(u"text"_q).toString().trimmed(),
 			.tooltip = command.value(u"tooltip"_q).toString(),
+			.icon = icon.toString(),
 			.accountId = command.value(u"account_id"_q).toString(),
 			.chatId = command.value(u"chat_id"_q).toString(),
 		};
@@ -223,6 +234,11 @@ void Handle(const QJsonObject &command) {
 		}
 		if (item.text.isEmpty() || item.text.size() > 32 || item.tooltip.size() > 256) {
 			throw std::runtime_error("Panel button text/tooltip exceeds its limit.");
+		}
+		if (!icon.isUndefined() && (item.panel != u"chat.top_bar"_q || item.icon != u"notes"_q)) {
+			throw std::runtime_error(Tr(
+				u"The notes icon is available in the chat top bar."_q,
+				u"Иконка заметок доступна в верхней панели чата."_q).toStdString());
 		}
 		if ((!item.accountId.isEmpty() && !Decimal(item.accountId))
 			|| (!item.chatId.isEmpty() && (!Decimal(item.chatId) || item.accountId.isEmpty()))) {
@@ -249,6 +265,9 @@ void Handle(const QJsonObject &command) {
 			item.sequence = ++Get().sequence;
 		} else {
 			item.sequence = existing->second.sequence;
+			if (existing->second.icon != item.icon) {
+				RemoveWidgets(id);
+			}
 		}
 		Get().items[id] = std::move(item);
 	} else {
@@ -271,9 +290,7 @@ void RemovePlugin(const QString &installationId) {
 
 void Hide(QWidget *owner) {
 	if (const auto host = Find(owner)) {
-		if (const auto menu = std::exchange(host->menu, nullptr)) {
-			menu->hideMenu(true);
-		}
+		CloseMenu(*host);
 		host->placed.clear();
 		host->overflow.clear();
 		host->showMore = false;
@@ -314,15 +331,24 @@ int Prepare(QWidget *owner, PeerData *peer, int availableWidth, int rowHeight) {
 	for (const auto &[id, item] : items) {
 		auto &button = host->buttons[id];
 		if (!button) {
-			button = new Ui::RoundButton(owner, rpl::single(item.text), st::settingsPluginProxySelector);
-			button->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+			if (item.icon.isEmpty()) {
+				const auto textButton = new Ui::RoundButton(owner, rpl::single(item.text), st::settingsPluginNeutralButton);
+				textButton->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+				button = textButton;
+			} else {
+				button = new Ui::IconButton(owner, st::ovygramTopBarNotes);
+				button->setFocusPolicy(Qt::StrongFocus);
+			}
 			button->setClickedCallback([owner, id] { Clicked(owner, id); });
 		}
-		button->setText(rpl::single(item.text));
+		if (item.icon.isEmpty()) {
+			const auto textButton = static_cast<Ui::RoundButton*>(button.data());
+			textButton->setText(rpl::single(item.text));
+			textButton->setFullWidth(std::max(style::ConvertScale(item.width), textButton->height()));
+		}
 		button->setToolTip(item.tooltip);
 		button->setAccessibleName(item.tooltip.isEmpty() ? item.text : item.tooltip);
 		button->setDisabled(!item.enabled);
-		button->setFullWidth(std::max(style::ConvertScale(item.width), button->height()));
 		const auto required = button->width() + spacing;
 		if (button->height() > rowHeight || required > availableWidth - used) {
 			host->overflow.push_back(id);
@@ -333,26 +359,38 @@ int Prepare(QWidget *owner, PeerData *peer, int availableWidth, int rowHeight) {
 	}
 	if (host->overflow.empty()) return used;
 	if (!host->more) {
-		host->more = new Ui::RoundButton(owner, rpl::single(u"…"_q), st::settingsPluginProxySelector);
+		host->more = new Ui::RoundButton(owner, rpl::single(u"…"_q), st::settingsPluginNeutralButton);
 		host->more->setFullWidth(host->more->height());
 		host->more->setAccessibleName(Tr(u"More plugin actions"_q, u"Другие действия плагинов"_q));
 		host->more->setFocusPolicy(Qt::StrongFocus);
+		// The popup is a separate Qt window. Hiding the button or its parent
+		// during a native transition does not hide the popup.
+		host->more->events() | rpl::filter([](not_null<QEvent*> event) {
+			return event->type() == QEvent::Hide;
+		}) | rpl::on_next([owner] {
+			if (const auto host = Find(owner)) {
+				CloseMenu(*host);
+			}
+		}, host->more->lifetime());
 		host->more->setClickedCallback([owner] {
 			const auto host = Find(owner);
-			if (!host || !host->showMore || host->menu
+			if (!host || !host->showMore || !host->more
+				|| !host->more->isVisible() || host->menu
 				|| InstallationUiActive() || Core::App().passcodeLocked()
 				|| ProtectedSurfaceExists()) {
 				return;
 			}
 			const auto account = host->session;
 			const auto peer = host->peerId;
-			host->menu = new Ui::PopupMenu(owner, st::settingsPluginPanelPopup);
+			const auto menu = QPointer(new Ui::PopupMenu(owner, st::settingsPluginPanelPopup));
+			host->menu = menu;
 			for (const auto &id : host->overflow) {
 				const auto i = Get().items.find(id);
 				if (i == end(Get().items)) continue;
-				const auto action = host->menu->addAction(i->second.text, [=] {
+				const auto action = menu->addAction(i->second.text, [=] {
 					const auto current = Find(owner);
 					if (current && current->showMore && !ProtectedSurfaceExists()
+						&& menu && current->menu == menu
 						&& current->session.get() == account.get()
 						&& current->peerId == peer
 						&& std::find(current->overflow.begin(), current->overflow.end(), id)
@@ -362,7 +400,7 @@ int Prepare(QWidget *owner, PeerData *peer, int availableWidth, int rowHeight) {
 				});
 				action->setEnabled(i->second.enabled);
 			}
-			host->menu->popup(host->more->mapToGlobal(QPoint(0, host->more->height())));
+			menu->popup(host->more->mapToGlobal(QPoint(0, host->more->height())));
 		});
 	}
 	const auto required = host->more->width() + spacing;

@@ -1,6 +1,6 @@
 pkgbase = ovygram-bin
 	pkgdesc = Telegram Desktop fork with Python plugins
-	pkgver = 0.1.0_7.4.6
+	pkgver = 0.1.2_7.5.0
 	pkgrel = 1
 	url = https://github.com/Ovygram/Ovygram
 	arch = x86_64
@@ -71,7 +71,7 @@ pkgbase = ovygram-bin
 	conflicts = ovygram
 	options = !strip
 	options = !debug
-	source = https://github.com/Ovygram/Ovygram/releases/download/v0.1.0-7.4.6/ovygram-0.1.0-7.4.6-linux-x86_64.tar.xz
+	source = https://github.com/Ovygram/Ovygram/releases/download/v0.1.2-7.5.0/ovygram-0.1.2-7.5.0-linux-x86_64.tar.xz
 	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
 
 pkgname = ovygram-bin

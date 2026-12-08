@@ -851,7 +851,7 @@ private:
 	QPointer<Ui::IconButton> _primaryDraftSend;
 	quint64 _nextDraft = 1;
 	base::unique_qptr<Ui::PopupMenu> _messageMenu;
-	std::map<QString, QPointer<QAction>> _messageInfo;
+	std::map<QString, QPointer<Ui::Menu::ItemBase>> _messageInfo;
 	std::map<QString, QJsonObject> _settingsOptions;
 	int _settingsOptionSequence = 0;
 	QString _settingsFocusField;
@@ -1091,8 +1091,8 @@ void Preview::verifyStackedDrafts() {
 		&& primary->geometry().bottom() == primary->parentWidget()->rect().bottom(),
 		"The primary composer should extend to the chat edges.");
 	const auto popup = openDraftSendMenu();
-	Check(popup && !popup->actions().empty()
-		&& popup->actions().front()->text() == Ovygram::Tr(u"Add draft", u"Добавить черновик"),
+	Check(popup && !popup->items().empty()
+		&& popup->items().front()->text() == Ovygram::Tr(u"Add draft", u"Добавить черновик"),
 		"The send menu is missing Add draft.");
 	QTest::keyClick(popup, Qt::Key_Down);
 	QTest::keyClick(popup, Qt::Key_Return);
@@ -1321,8 +1321,9 @@ void Preview::showPluginMessageMenu(const QJsonObject &sample) {
 					});
 				}
 				if (rule.value(u"dynamic"_q).toBool()) {
-					row.ready = [this, context, id = rule.value(u"rule_id"_q)](QAction *action) {
-						_messageInfo[id.toString()] = action;
+					row.ready = [this, context, id = rule.value(u"rule_id"_q)](
+							not_null<Ui::Menu::ItemBase*> item) {
+						_messageInfo[id.toString()] = item.get();
 						auto data = context.toObject();
 						data.insert(u"request"_q, id);
 						write({ { u"type"_q, u"menu_info_open"_q }, { u"rule_id"_q, id }, { u"value"_q, data } });
@@ -1702,12 +1703,12 @@ void Preview::runPreviewAction(int index) {
 		if (index < _actions.size()) {
 			const auto &action = _actions[index];
 			if (_messageMenu && _captureWindow == _messageMenu.get()) {
-				const auto &items = _messageMenu->actions();
+				const auto &items = _messageMenu->items();
 				const auto found = std::find_if(begin(items), end(items), [&](const auto &item) {
 					return item->isEnabled() && !item->isSeparator() && item->text() == action;
 				});
 				Check(found != end(items), "Expected popup action is not enabled.");
-				_messageMenu->menu()->itemForAction(*found)->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+				(*found)->setClicked(Ui::Menu::TriggeredSource::Keyboard);
 				_captureWindow.clear();
 			} else {
 				Click(_captureWindow ? _captureWindow.data() : this, action);
@@ -1854,7 +1855,7 @@ void Preview::verify() {
 			"Keyboard collapse should hide the rows and restore the sidebar size.");
 	} else if (_scenario == u"plugin-message-menu"_q) {
 		const auto menu = _messageMenu.get();
-		const auto &actions = menu->actions();
+		const auto &actions = menu->items();
 		Check(actions.size() == 6 && actions[4]->isSeparator(),
 			"A hidden action should disappear and a missing anchor should append the new row.");
 		Check(actions[0]->text() == Ovygram::Tr(u"Copy to Clipboard", u"Скопировать в буфер")
@@ -1863,7 +1864,7 @@ void Preview::verify() {
 		Check(!actions[1]->isEnabled() && actions[2]->isEnabled(),
 			"Rows should retain registration order at the same anchor.");
 		for (auto i = 0; i != actions.size(); ++i) {
-			Check(menu->menu()->itemForAction(actions[i])->index() == i,
+			Check(actions[i]->index() == i,
 				"Menu indices must agree with the rendered order.");
 		}
 		actions[0]->trigger();
@@ -1875,7 +1876,7 @@ void Preview::verify() {
 		QTest::keyClick(menu, Qt::Key_Down);
 		QTest::keyClick(menu, Qt::Key_Down);
 		const auto selected = menu->menu()->findSelectedAction();
-		Check(selected && selected->action() == actions[2],
+		Check(selected == actions[2].get(),
 			"Keyboard navigation should skip the information row.");
 		QTest::keyClick(menu, Qt::Key_Return);
 		QApplication::processEvents();
@@ -1894,8 +1895,8 @@ void Preview::verify() {
 		auto event = QContextMenuEvent(QContextMenuEvent::Mouse, position, id->mapToGlobal(position));
 		QApplication::sendEvent(id, &event);
 		const auto popup = dynamic_cast<Ui::PopupMenu*>(QApplication::activePopupWidget());
-		Check(popup && popup->actions().size() == 1
-			&& popup->actions().front()->text() == Ovygram::Tr(u"Copy ID", u"Скопировать ID"),
+		Check(popup && popup->items().size() == 1
+			&& popup->items().front()->text() == Ovygram::Tr(u"Copy ID", u"Скопировать ID"),
 			"The ID context menu is missing.");
 		QTest::keyClick(popup, Qt::Key_Down);
 		QTest::keyClick(popup, Qt::Key_Return);

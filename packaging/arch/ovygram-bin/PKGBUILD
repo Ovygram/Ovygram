@@ -1,7 +1,7 @@
 # Maintainer: bezumnui <bezumnui.mistikgt@gmail.com>
 
 pkgname=ovygram-bin
-_tag=0.1.0-7.4.6
+_tag=0.1.2-7.5.0
 pkgver=${_tag//-/_}
 pkgrel=1
 pkgdesc='Telegram Desktop fork with Python plugins'

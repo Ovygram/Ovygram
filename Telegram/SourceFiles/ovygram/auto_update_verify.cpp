@@ -576,6 +576,10 @@ int CompareReleases(const UpdateRelease &left, const UpdateRelease &right) {
 bool IsReleaseNewer(
 		const UpdateRelease &candidate,
 		const InstalledVersion &current) {
+	// An older Telegram base cannot open data written by a newer one.
+	if (candidate.telegramVersionNum < current.telegramVersionNum) {
+		return false;
+	}
 	// Never re-download the exact same commit we are already running.
 	if (!candidate.commit.isEmpty()
 		&& !current.commit.isEmpty()

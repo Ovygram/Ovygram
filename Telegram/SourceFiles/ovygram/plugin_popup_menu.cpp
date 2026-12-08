@@ -5,26 +5,27 @@
 #include "styles/style_menu_icons.h"
 #include "styles/style_plugin_management.h"
 
-#include <QtGui/QAction>
-#include <QtWidgets/QMenu>
-
 #include <map>
 
 namespace Ovygram {
 namespace {
 
-class NamedAction final : public QAction {
+class NamedAction final : public Ui::Menu::Action {
 public:
-	NamedAction(QWidget *parent, QString id, const QString &text,
-		Fn<void()> activate, const style::icon *icon)
-	: QAction(text, parent)
+	NamedAction(
+		not_null<Ui::PopupMenu*> menu,
+		QString id,
+		const QString &text,
+		Fn<void()> activate,
+		const style::icon *icon)
+	: Ui::Menu::Action(menu->menu(), menu->st().menu, text, [this] {
+		if (const auto call = this->activate) {
+			call();
+		}
+	}, icon, icon)
 	, id(std::move(id))
 	, icon(icon)
 	, activate(std::move(activate)) {
-		connect(this, &QAction::triggered, this, [this] {
-			const auto call = this->activate;
-			if (call) call();
-		}, Qt::QueuedConnection);
 	}
 
 	const QString id;
@@ -33,7 +34,7 @@ public:
 };
 
 int FindAction(not_null<Ui::PopupMenu*> menu, const QString &id) {
-	const auto &actions = menu->actions();
+	const auto &actions = menu->items();
 	for (auto i = 0; i != actions.size(); ++i) {
 		const auto named = dynamic_cast<NamedAction*>(actions[i].get());
 		if (named && named->id == id) return i;
@@ -41,41 +42,29 @@ int FindAction(not_null<Ui::PopupMenu*> menu, const QString &id) {
 	return -1;
 }
 
-void RemoveAction(not_null<Ui::PopupMenu*> menu, int index) {
-	menu->removeAction(index);
-	const auto &actions = menu->actions();
-	// Menu::removeAction leaves the surviving widgets' indices unchanged.
-	for (auto i = index; i != actions.size(); ++i) {
-		menu->menu()->itemForAction(actions[i])->setIndex(i);
-	}
-}
-
 void TrimSeparators(not_null<Ui::PopupMenu*> menu) {
-	const auto &actions = menu->actions();
+	const auto &actions = menu->items();
 	for (auto i = int(actions.size()) - 1; i >= 0; --i) {
 		if (actions[i]->isSeparator() && (i == 0
 			|| i + 1 == actions.size()
 			|| actions[i - 1]->isSeparator())) {
-			RemoveAction(menu, i);
+			menu->removeAction(i);
 		}
 	}
 }
 
 void InsertRow(not_null<Ui::PopupMenu*> menu, int index, PluginPopupMenuRow row) {
-	const auto owner = menu->menu();
 	const auto interactive = row.activate || !row.submenu.empty();
-	const auto action = row.activate
-		? Ui::Menu::CreateAction(owner, row.text, std::move(row.activate)).get()
-		: new QAction(row.text, owner.get());
-	action->setEnabled(interactive);
-	if (!row.submenu.empty()) action->setMenu(new QMenu(owner.get()));
 	const auto icon = interactive ? &st::menuIconCustomize : nullptr;
-	menu->insertAction(index, base::make_unique_q<Ui::Menu::Action>(
-		owner,
+	auto item = base::make_unique_q<Ui::Menu::Action>(
+		menu->menu(),
 		(interactive ? menu->st().menu : st::pluginMessageMenuInfo),
-		action,
+		row.text,
+		std::move(row.activate),
 		icon,
-		icon));
+		icon);
+	item->setEnabled(interactive);
+	const auto action = menu->insertAction(index, std::move(item));
 	if (row.ready) row.ready(action);
 	if (!row.submenu.empty()) {
 		const auto submenu = menu->ensureSubmenu(action, menu->st());
@@ -93,10 +82,8 @@ void AddNamedPopupMenuAction(
 		const QString &text,
 		Fn<void()> activate,
 		const style::icon *icon) {
-	const auto owner = menu->menu();
-	const auto action = new NamedAction(owner.get(), id, text, std::move(activate), icon);
-	menu->addAction(base::make_unique_q<Ui::Menu::Action>(
-		owner, menu->st().menu, action, icon, icon));
+	menu->addAction(base::make_unique_q<NamedAction>(
+		menu, id, text, std::move(activate), icon));
 }
 
 void ApplyPluginPopupMenuRules(
@@ -108,24 +95,21 @@ void ApplyPluginPopupMenuRules(
 		const auto index = FindAction(menu, edit.action);
 		if (index < 0) continue;
 		if (edit.hide) {
-			RemoveAction(menu, index);
+			menu->removeAction(index);
 			removed = true;
 			continue;
 		}
-		const auto action = static_cast<NamedAction*>(menu->actions()[index].get());
+		const auto action = static_cast<NamedAction*>(menu->items()[index].get());
 		if (!edit.text.isEmpty()) action->setText(edit.text);
 		if (edit.activate) action->activate = std::move(edit.activate);
 		const auto anchor = FindAction(menu, edit.anchor.action);
 		if (anchor < 0 || anchor == index) continue;
 		const auto target = anchor - (index < anchor ? 1 : 0) + (edit.anchor.after ? 1 : 0);
 		if (target == index) continue;
-		// Keep the original QAction and its native callback while rebuilding the row.
-		action->setParent(menu.get());
-		RemoveAction(menu, index);
-		const auto owner = menu->menu();
-		action->setParent(owner.get());
-		menu->insertAction(target, base::make_unique_q<Ui::Menu::Action>(
-			owner, menu->st().menu, action, action->icon, action->icon));
+		auto moved = base::make_unique_q<NamedAction>(
+			menu, action->id, action->text(), std::move(action->activate), action->icon);
+		menu->removeAction(index);
+		menu->insertAction(target, std::move(moved));
 		removed = true;
 	}
 	if (removed) TrimSeparators(menu);
@@ -138,11 +122,11 @@ void ApplyPluginPopupMenuRules(
 			const auto offset = row.anchor.after ? ++afterCounts[row.anchor.action] : 0;
 			InsertRow(menu, anchor + offset, std::move(row));
 		} else {
-			if (!appended && !menu->empty() && !menu->actions().back()->isSeparator()) {
+			if (!appended && !menu->empty() && !menu->items().back()->isSeparator()) {
 				menu->addSeparator();
 			}
 			appended = true;
-			InsertRow(menu, int(menu->actions().size()), std::move(row));
+			InsertRow(menu, int(menu->items().size()), std::move(row));
 		}
 	}
 }

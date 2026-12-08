@@ -1718,14 +1718,24 @@ object_ptr<Ui::RpWidget> PluginUiTree::build(
 		result = std::move(slider);
 	} else if (type == u"input"_q) {
 		const auto placeholder = node.value(u"placeholder"_q).toString();
-		auto field = node.value(u"search"_q).toBool()
+		const auto search = node.value(u"search"_q).toBool();
+		const auto multiline = node.value(u"multiline"_q).toBool();
+		if (search && multiline) {
+			throw std::runtime_error(Tr(
+				u"Search fields accept a single line."_q,
+				u"Поле поиска принимает одну строку."_q).toStdString());
+		}
+		auto field = search
 			? object_ptr<Ui::InputField>(object_ptr<SearchField>(parent, placeholder, text))
 			: object_ptr<Ui::InputField>(
 			parent,
-			st::defaultInputField,
-			Ui::InputField::Mode::SingleLine,
+			multiline ? st::settingsPluginMultilineInput : st::defaultInputField,
+			multiline ? Ui::InputField::Mode::MultiLine : Ui::InputField::Mode::SingleLine,
 			rpl::single(placeholder),
 			TextWithTags{ text });
+		if (multiline) {
+			field->setSubmitSettings(Ui::InputField::SubmitSettings::None);
+		}
 		const auto raw = field.data();
 		raw->changes() | rpl::on_next([=] {
 			sender(u"change"_q, raw->getLastText());

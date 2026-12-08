@@ -63,7 +63,8 @@ class Button(Node):
 
 class Input(Node):
     def __init__(self, text: str = "", placeholder: str = "", on_change: Callable[[str], Any] | None = None,
-                 width: Width = None, stretch: int | None = None, *, search: bool = False) -> None: ...
+                 width: Width = None, stretch: int | None = None, *, search: bool = False,
+                 multiline: bool = False) -> None: ...
 
 class Switch(Node):
     def __init__(self, text: Any, value: bool = False, on_toggle: Callable[[bool], Any] | None = None,
@@ -170,7 +171,8 @@ class PanelButton(WidgetRule):
     def __init__(self, panel: Literal["chat.top_bar", "compose", "search.actions"], text: str,
                  callback: Callable[[PanelContext], Any], *, tooltip: str = "", width: int = 40,
                  priority: int = 0, enabled: bool = True, visible: bool = True,
-                 chat: Chat | None = None, kinds: Iterable[str] | None = None) -> None: ...
+                 chat: Chat | None = None, kinds: Iterable[str] | None = None,
+                 icon: Literal["notes"] | None = None) -> None: ...
     def update(self, text: str | None = None, tooltip: str | None = None, width: int | None = None,
                priority: int | None = None, enabled: bool | None = None, visible: bool | None = None) -> None: ...
     def show(self) -> None: ...
@@ -179,7 +181,8 @@ class PanelButton(WidgetRule):
 def add_panel_button(panel: Literal["chat.top_bar", "compose", "search.actions"], text: str,
                      callback: Callable[[PanelContext], Any], *, tooltip: str = "", width: int = 40,
                      priority: int = 0, enabled: bool = True, visible: bool = True,
-                     chat: Chat | None = None, kinds: Iterable[str] | None = None) -> PanelButton: ...
+                     chat: Chat | None = None, kinds: Iterable[str] | None = None,
+                     icon: Literal["notes"] | None = None) -> PanelButton: ...
 
 @dataclass(frozen=True)
 class PlacementContext:

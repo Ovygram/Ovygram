@@ -6,10 +6,11 @@
 
 #include <vector>
 
-class QAction;
-
 namespace Ui {
 class PopupMenu;
+namespace Menu {
+class ItemBase;
+} // namespace Menu
 } // namespace Ui
 
 namespace Ovygram {
@@ -33,7 +34,7 @@ struct PluginPopupMenuRow {
 	QString text;
 	Fn<void()> activate;
 	PluginPopupMenuAnchor anchor;
-	Fn<void(QAction*)> ready;
+	Fn<void(not_null<Ui::Menu::ItemBase*>)> ready;
 	std::vector<std::pair<QString, Fn<void()>>> submenu;
 };
 

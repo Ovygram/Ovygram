@@ -246,12 +246,20 @@ class Button(Node):
 
 
 class Input(Node):
+    """A native text field. Multiline fields keep line breaks in text and change events."""
+
     type = "input"
 
-    def __init__(self, text="", placeholder="", on_change=None, width=None, stretch=None, *, search=False):
+    def __init__(self, text="", placeholder="", on_change=None, width=None, stretch=None, *,
+                 search=False, multiline=False):
+        if search and multiline:
+            raise ValueError(tr("Search fields accept a single line.",
+                                "Поле поиска принимает одну строку."))
         super().__init__(width, stretch, text=str(text), placeholder=str(placeholder))
         if search:
             self.props["search"] = True
+        if multiline:
+            self.props["multiline"] = True
         if on_change is not None:
             self.handlers["change"] = on_change
 
@@ -1323,7 +1331,7 @@ class PanelContext:
     snapshot: dict | None = None
 
 
-def _panel_parameters(panel, text, tooltip, width, priority, enabled, visible, chat, kinds):
+def _panel_parameters(panel, text, tooltip, width, priority, enabled, visible, chat, kinds, icon):
     _choice(panel, ("chat.top_bar", "compose", "search.actions"), "panel")
     if not isinstance(text, str) or not text.strip() or len(text.encode("utf-16-le")) > 64:
         raise ValueError("Текст кнопки: непустая строка до 32 единиц UTF-16.")
@@ -1335,6 +1343,9 @@ def _panel_parameters(panel, text, tooltip, width, priority, enabled, visible, c
         raise ValueError("priority: целое число от -10000 до 10000.")
     if type(enabled) is not bool or type(visible) is not bool:
         raise ValueError("enabled и visible должны быть bool.")
+    if icon is not None and (panel != "chat.top_bar" or icon != "notes"):
+        raise ValueError(tr("The notes icon is available in the chat top bar.",
+                            "Иконка заметок доступна в верхней панели чата."))
     if kinds is not None:
         if isinstance(kinds, str):
             raise ValueError("kinds: список из user, chat, channel.")
@@ -1350,7 +1361,8 @@ def _panel_parameters(panel, text, tooltip, width, priority, enabled, visible, c
             raise TypeError("chat должен быть Chat из desktop.client с аккаунтом и ID.")
     return {"panel": panel, "text": text.strip(), "tooltip": tooltip, "width": width,
             "priority": priority, "enabled": enabled, "visible": visible,
-            "account_id": account_id, "chat_id": chat_id, "kinds": kinds or []}
+            "account_id": account_id, "chat_id": chat_id, "kinds": kinds or [],
+            **({"icon": icon} if icon is not None else {})}
 
 
 class PanelButton(WidgetRule):
@@ -1359,17 +1371,18 @@ class PanelButton(WidgetRule):
     Higher priorities receive space first. Buttons that do not fit are
     hidden; they never cover Telegram's controls. Optional chat/kinds filters
     apply to every open window. callback receives a PanelContext.
+    Native icons use the panel's built-in size. The text labels the overflow action.
     """
 
     def __init__(self, panel, text, callback, *, tooltip="", width=40, priority=0,
-                 enabled=True, visible=True, chat=None, kinds=None):
+                 enabled=True, visible=True, chat=None, kinds=None, icon=None):
         if not callable(callback):
             raise TypeError("callback должен быть функцией.")
         self.panel = panel
         self._chat = chat
         self._kinds = None if kinds is None else list(kinds) if not isinstance(kinds, str) else kinds
         self._parameters = _panel_parameters(panel, text, tooltip, width, priority,
-                                              enabled, visible, chat, self._kinds)
+                                              enabled, visible, chat, self._kinds, icon)
 
         def clicked(value):
             from .models import chat_from_native
@@ -1401,7 +1414,7 @@ class PanelButton(WidgetRule):
             candidate = {**self._parameters, **values}
             parameters = _panel_parameters(self.panel, candidate["text"], candidate["tooltip"],
                                            candidate["width"], candidate["priority"], candidate["enabled"],
-                                           candidate["visible"], self._chat, self._kinds)
+                                           candidate["visible"], self._chat, self._kinds, candidate.get("icon"))
             self.owner.manager.runtime.submit_ui(self.owner, "ui.panel.add", rule_id=self.id, **parameters)
             self._parameters = parameters
 
@@ -1413,6 +1426,6 @@ class PanelButton(WidgetRule):
 
 
 def add_panel_button(panel, text, callback, *, tooltip="", width=40, priority=0,
-                     enabled=True, visible=True, chat=None, kinds=None):
+                     enabled=True, visible=True, chat=None, kinds=None, icon=None):
     return PanelButton(panel, text, callback, tooltip=tooltip, width=width, priority=priority,
-                       enabled=enabled, visible=visible, chat=chat, kinds=kinds)
+                       enabled=enabled, visible=visible, chat=chat, kinds=kinds, icon=icon)

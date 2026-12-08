@@ -104,6 +104,21 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual(changes, ["аб"])
         self.assertEqual(field.props["text"], "аб")
 
+    def test_multiline_input_preserves_line_breaks(self):
+        changes = []
+        field = ui.Input("One\n\nTwo", on_change=changes.append, multiline=True)
+        dialog = self.as_plugin(self.a, lambda: ui.Dialog(ui.Column(field, ui.Input(search=True))).show())
+        multiline, search = self.commands_list()[-1]["tree"]["children"]
+        self.assertIs(multiline["multiline"], True)
+        self.assertEqual(multiline["text"], "One\n\nTwo")
+        self.assertNotIn("multiline", search)
+        value = "  First line\n\nSecond line\n"
+        self.event(installation_id=self.a, object_id=dialog.id, node_id=field.id, type="change", value=value)
+        self.assertEqual(changes, [value])
+        self.assertEqual(field.props["text"], value)
+        with self.assertRaises(ValueError):
+            ui.Input(search=True, multiline=True)
+
     def test_events_from_another_plugin_are_ignored(self):
         clicks = []
         button = ui.Button("x", on_click=lambda: clicks.append(True))
@@ -770,6 +785,7 @@ class DesktopUiTests(unittest.TestCase):
         updated = self.commands_list()[-1]
         self.assertEqual((updated["rule_id"], updated["text"], updated["width"], updated["enabled"]),
                          (button.id, "✓", 64, False))
+        self.assertNotIn("icon", updated)
         self.event(installation_id=self.a, type="panel_button_click", rule_id=button.id, value=value)
         self.assertEqual(clicks, [])
         button.update(enabled=True)
@@ -787,6 +803,17 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual(len(clicks), 1)
         with self.assertRaises(ui.ObjectDestroyed):
             button.show()
+
+    def test_panel_button_keeps_its_native_icon_when_the_label_changes(self):
+        button = self.as_plugin(self.a, lambda: ui.add_panel_button(
+            "chat.top_bar", "Notes", lambda _: None, icon="notes"))
+        self.assertEqual(self.commands_list()[-1]["icon"], "notes")
+        button.update(text="Заметки", tooltip="Заметки")
+        updated = self.commands_list()[-1]
+        self.assertEqual((updated["icon"], updated["text"]), ("notes", "Заметки"))
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.add_panel_button(
+                "compose", "Notes", lambda _: None, icon="notes"))
 
     def test_panel_buttons_of_same_plugin_installations_are_independent(self):
         other = self.manager.install(str(self.root / "plugin_a.ovyplugin"), separate=True)

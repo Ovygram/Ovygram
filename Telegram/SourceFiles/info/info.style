@@ -918,6 +918,11 @@ topBarSearch: IconButton {
 	rippleAreaSize: 40px;
 	ripple: defaultRippleAnimationBgOver;
 }
+ovygramTopBarNotes: IconButton(topBarSearch) {
+	icon: icon {{ "menu/file", menuIconFg }};
+	iconOver: icon {{ "menu/file", menuIconFgOver }};
+	iconPosition: point(-1px, -1px);
+}
 topBarCloseChoose: IconButton(topBarSearch) {
 	width: 56px;
 	icon: icon {{ "info/info_close", boxTitleCloseFg }};

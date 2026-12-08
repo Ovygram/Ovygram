@@ -181,6 +181,11 @@ int main(int argc, char **argv) {
     Require(!Ovygram::SelectUpdateForChannel(*verified, Ovygram::UpdateChannel::Canary, newer).has_value(),
             "same commit/build should not re-update");
 
+    // A higher Ovygram version must not install an older Telegram base.
+    Ovygram::InstalledVersion stable751{ QStringLiteral("0.1.0"), 7005001, 1, QStringLiteral("0000") };
+    Require(!Ovygram::SelectUpdateForChannel(*verified, Ovygram::UpdateChannel::Canary, stable751).has_value(),
+            "Telegram base downgrade should be refused even for a higher Ovygram version");
+
     // URL allowlist checks.
     Require(Ovygram::IsAllowedDownloadUrl(QUrl(QStringLiteral("https://github.com/Ovygram/Ovygram/releases/download/x/y.zip")), url), "github allowed");
     Require(Ovygram::IsAllowedDownloadUrl(QUrl(QStringLiteral("https://objects.githubusercontent.com/file")), url), "gh objects allowed");
