@@ -20,3 +20,6 @@ Telegram/Resources/zxcvbn/*.txt text eol=lf
 
 # Preserve hunk context spaces in the patch for the pinned WebView sources.
 Telegram/cmake/patches/lib_webview_local_proxy.patch text eol=lf -whitespace
+
+# Keep the Serde dependency patch readable by git apply on Windows.
+Telegram/build/prepare/wallet-engine-serde.patch text eol=lf
