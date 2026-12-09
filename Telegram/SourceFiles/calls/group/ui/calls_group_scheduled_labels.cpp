@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 
@@ -35,9 +36,7 @@ rpl::producer<QString> StartsWhenText(rpl::producer<TimeId> date) {
 		const auto tillToday = tillTomorrow + kDay;
 		const auto tillAfter = tillToday + kDay;
 
-		const auto time = QLocale().toString(
-			parsedDate.time(),
-			QLocale::ShortFormat);
+		const auto time = Ovygram::FormatTime(parsedDate.time());
 		auto exact = tr::lng_group_call_starts_short_date(
 			lt_date,
 			rpl::single(langDayOfMonthFull(dateDay.date())),

@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ovygram/time_format.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/layers/generic_box.h"
@@ -353,9 +354,8 @@ SendError RestrictionError(
 				auto date = QLocale().toString(
 					restrictedUntilDateTime.date(),
 					QLocale::ShortFormat);
-				auto time = QLocale().toString(
-					restrictedUntilDateTime.time(),
-					QLocale::ShortFormat);
+				auto time = Ovygram::FormatTime(
+					restrictedUntilDateTime.time());
 
 				switch (restriction) {
 				case Flag::SendPolls:

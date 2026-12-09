@@ -61,7 +61,7 @@ QSize UnwrappedMedia::countOptimalSize() {
 		const auto topic = _parent->displayedTopicButton();
 		const auto forwarded = getDisplayedForwardedInfo();
 		if (forwarded) {
-			forwarded->create(via, item);
+			forwarded->create(via, item, false);
 		}
 		refreshEphemeralText();
 		maxWidth += additionalWidth(topic, reply, via, forwarded);

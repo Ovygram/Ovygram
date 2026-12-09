@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_session.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif // OVYGRAM_ENABLED
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -417,6 +420,41 @@ Session::Session(not_null<Main::Session*> session)
 		_dialogsUnreadOnTop = unreadOnTop.value();
 		refreshChatListUnreadOnTop();
 	}, _lifetime);
+
+#ifdef OVYGRAM_ENABLED
+	Ovygram::TimeDisplayChanges(
+	) | rpl::on_next([=] {
+		auto affected = std::vector<base::weak_ptr<ViewElement>>();
+		for (const auto &[item, views] : _views) {
+			for (const auto &view : views) {
+				affected.push_back(base::make_weak(view.get()));
+			}
+		}
+		for (const auto &weak : affected) {
+			if (const auto view = weak.get()) {
+				view->itemDataChanged();
+				requestViewResize(view);
+			}
+		}
+		const auto refreshList = [&](not_null<Dialogs::MainList*> list) {
+			for (const auto &row : list->indexed()->all()) {
+				const auto entry = row->entry();
+				entry->updateChatListEntry();
+				if (const auto history = entry->asHistory()) {
+					if (history->peer->isUser()) {
+						_session->changes().peerUpdated(
+							history->peer,
+							PeerUpdate::Flag::OnlineStatus);
+					}
+				}
+			}
+		};
+		refreshList(&_chatsList);
+		if (const auto folder = folderLoaded(Data::Folder::kId)) {
+			refreshList(folder->chatsList());
+		}
+	}, _lifetime);
+#endif // OVYGRAM_ENABLED
 
 	_chatsFilters->changed(
 	) | rpl::on_next([=] {

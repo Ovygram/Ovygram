@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_passkey_deserialize.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "platform/platform_webauthn.h"
@@ -274,7 +275,7 @@ void Passkeys::setupContent() {
 						lt_date,
 						langDayOfMonthFull(dt.date()),
 						lt_time,
-						QLocale().toString(dt.time(), QLocale::ShortFormat));
+						Ovygram::FormatTime(dt.time()));
 				};
 				const auto date = (passkey.lastUsageDate > 0)
 					? tr::lng_settings_passkeys_last_used(

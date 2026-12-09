@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_auction_box.h"
+#include "ovygram/time_format.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_craft_animation.h"
 #include "boxes/star_gift_preview_box.h"
@@ -1779,7 +1780,7 @@ void ShowCraftLaterError(
 		std::shared_ptr<Show> show,
 		TimeId when) {
 	const auto data = base::unixtime::parse(when);
-	const auto time = QLocale().toString(data.time(), QLocale::ShortFormat);
+	const auto time = Ovygram::FormatTime(data.time());
 	const auto date = langDayOfMonthShort(data.date());
 
 	show->show(MakeInformBox({

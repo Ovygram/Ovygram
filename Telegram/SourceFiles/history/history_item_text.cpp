@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_web_page.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/history.h"
+#include "ovygram/time_format.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
@@ -498,7 +499,7 @@ HistorySelectedTextParts HistorySelectedItemPlainWrappedText(
 		HistorySelectedTextParts &&body) {
 	auto result = TextForMimeData();
 	const auto time = u"[%1] "_q.arg(
-		QLocale().toString(ItemDateTime(item), QLocale::ShortFormat));
+		Ovygram::FormatDateTimeShort(ItemDateTime(item)));
 	const auto author = SelectedCopyAuthorName(item);
 	const auto size = time.size()
 		+ author.size()
@@ -719,7 +720,7 @@ HistorySelectedTextParts HistorySelectedItemWrappedText(
 	}
 	auto result = TextForMimeData();
 	const auto time = u"[%1] "_q.arg(
-		QLocale().toString(ItemDateTime(item), QLocale::ShortFormat));
+		Ovygram::FormatDateTimeShort(ItemDateTime(item)));
 	const auto author = forwarded.isEmpty()
 		? SelectedCopyAuthorName(item)
 		: item->author()->name();

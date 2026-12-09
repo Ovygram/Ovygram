@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/view/export_view_format_button.h"
 #include "export/view/export_view_panel_controller.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -371,9 +372,7 @@ void SettingsWidget::addLimitsLabel(
 
 	const auto mapToTime = [](TimeId id, const QString &link) {
 		return rpl::single(id
-			? QLocale().toString(
-				base::unixtime::parse(id).time(),
-				QLocale::ShortFormat)
+			? Ovygram::FormatTime(base::unixtime::parse(id).time())
 			: QString()
 		) | rpl::map(tr::url(link));
 	};

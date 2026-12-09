@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
+#include "ovygram/time_format.h"
 #include "boxes/filters/edit_filter_chats_list.h"
 #include "boxes/peers/edit_peer_color_box.h"
 #include "boxes/peers/prepare_short_info_box.h"
@@ -4036,9 +4037,7 @@ void PricesBox(
 		st::boxPadding);
 	for (const auto &price : list) {
 		const auto parsed = base::unixtime::parse(price.date);
-		const auto time = QLocale().toString(
-			parsed.time(),
-			QLocale::ShortFormat);
+		const auto time = Ovygram::FormatTime(parsed.time());
 		const auto date = tr::lng_month_day(
 			tr::now,
 			lt_month,

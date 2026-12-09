@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/extra_features.h"
 #endif
+#include "ovygram/time_format.h"
 
 #include "history/view/history_view_context_menu.h"
 
@@ -2591,7 +2592,7 @@ void AddWhenEditedForwardedAuthorActionHelper(
 						lt_date,
 						langDayOfMonthShort(sent.date()),
 						lt_time,
-						QLocale().toString(sent.time(), QLocale::ShortFormat))));
+						Ovygram::FormatTime(sent.time()))));
 				label->setAttribute(Qt::WA_TransparentForMouseEvents);
 				menu->addAction(std::move(label));
 			} else {

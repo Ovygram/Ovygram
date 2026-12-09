@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_text_entities.h"
 #include "api/api_updates.h"
 #include "base/unixtime.h"
+#include "ovygram/time_format.h"
 #include "boxes/peers/edit_peer_color_box.h" // AddLevelBadge.
 #include "boxes/gift_premium_box.h"
 #include "core/application.h"
@@ -186,7 +187,7 @@ void AddRecipient(not_null<Ui::GenericBox*> box, const TextWithEntities &t) {
 		lt_date,
 		langDayOfMonth(date.date()),
 		lt_time,
-		QLocale().toString(date.time(), QLocale::ShortFormat));
+		Ovygram::FormatTime(date.time()));
 }
 
 constexpr auto kMinus = QChar(0x2212);

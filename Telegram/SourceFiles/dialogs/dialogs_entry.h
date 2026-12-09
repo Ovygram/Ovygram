@@ -59,6 +59,9 @@ struct DateTextCache {
 	TimeId messageTimeId = 0;
 	int todaySerial = 0;
 	int width = 0;
+#ifdef OVYGRAM_ENABLED
+	bool withSeconds = false;
+#endif // OVYGRAM_ENABLED
 };
 
 struct DateText {

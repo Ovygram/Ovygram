@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "ui/text/text_utilities.h"
 
 #include <QtCore/QLocale>
@@ -55,9 +56,7 @@ FormatSongName FormatVoiceName(
 		const auto date = [item] {
 			const auto parsed = ItemDateTime(item);
 			const auto date = parsed.date();
-			const auto time = QLocale().toString(
-				parsed.time(),
-				QLocale::ShortFormat);
+			const auto time = Ovygram::FormatTime(parsed.time());
 			const auto today = QDateTime::currentDateTime().date();
 			if (date == today) {
 				return tr::lng_player_message_today(

@@ -31,7 +31,9 @@ public:
 					Ovygram::ProtectSurface(box);
 					build(box);
 				}), Ui::LayerOption::KeepOther);
-			});
+			},
+			Ovygram::ForwardedDateOptionsValue,
+			Ovygram::SetForwardedDateOptions);
 		Ui::ResizeFitChild(this, layout);
 	}
 

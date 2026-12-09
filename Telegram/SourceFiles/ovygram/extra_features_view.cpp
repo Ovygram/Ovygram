@@ -1,24 +1,719 @@
 #include "ovygram/extra_features.h"
 
 #include "ovygram/i18n_rpl.h"
+#include "ovygram/time_format.h"
+#include "styles/palette.h"
+#include "styles/style_boxes.h"
+#include "styles/style_chat.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_plugin_management.h"
 #include "ui/layers/generic_box.h"
+#include "ui/painter.h"
+#include "ui/rp_widget.h"
+#include "ui/style/style_core.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
-#include "styles/style_menu_icons.h"
-#include "styles/style_boxes.h"
-#include "styles/style_plugin_management.h"
+
+#include <QtCore/QDateTime>
+#include <QtGui/QLinearGradient>
+#include <QtGui/QPainterPath>
+
+#include <algorithm>
+#include <array>
 
 namespace Ovygram {
+namespace {
+
+[[nodiscard]] int Px(int value) {
+	return style::ConvertScale(value);
+}
+
+[[nodiscard]] QString ForwardedStyleName(ForwardedDateStyle style) {
+	switch (style) {
+	case ForwardedDateStyle::InlineDot:
+		return Tr(u"Inline with dot", u"В одну строку через точку");
+	case ForwardedDateStyle::TwoLines:
+		return Tr(u"Two lines (header and date)", u"Две строки (шапка и дата)");
+	case ForwardedDateStyle::CompactArrow:
+		return Tr(u"Compact with arrow", u"Компактный со стрелкой");
+	case ForwardedDateStyle::HeaderBadge:
+		return Tr(u"Header with badge", u"Шапка с бейджем");
+	case ForwardedDateStyle::BottomMeta:
+		return Tr(u"Bottom next to time", u"Внизу рядом со временем");
+	}
+	return {};
+}
+
+class SplitToggleRow final : public Ui::RpWidget {
+public:
+	SplitToggleRow(
+		QWidget *parent,
+		rpl::producer<QString> title,
+		rpl::producer<QString> subtitle,
+		rpl::producer<bool> toggled,
+		Fn<void()> onRowClick,
+		Fn<void(bool)> onToggle);
+
+protected:
+	int resizeGetHeight(int newWidth) override;
+
+private:
+	not_null<Ui::SettingsButton*> _main;
+	not_null<Ui::FlatLabel*> _subtitle;
+	not_null<Ui::RpWidget*> _separator;
+	not_null<Ui::SettingsButton*> _toggle;
+	Ui::ToggleView _toggleView;
+	not_null<Ui::RpWidget*> _toggleCanvas;
+	bool _checked = false;
+};
+
+SplitToggleRow::SplitToggleRow(
+	QWidget *parent,
+	rpl::producer<QString> title,
+	rpl::producer<QString> subtitle,
+	rpl::producer<bool> toggled,
+	Fn<void()> onRowClick,
+	Fn<void(bool)> onToggle)
+: Ui::RpWidget(parent)
+, _main(Ui::CreateChild<Ui::SettingsButton>(
+	this,
+	std::move(title),
+	st::settingsPluginSettingRow))
+, _subtitle(Ui::CreateChild<Ui::FlatLabel>(
+	_main.get(),
+	std::move(subtitle),
+	st::ovygramMessageInfoCaption))
+, _separator(Ui::CreateChild<Ui::RpWidget>(this))
+, _toggle(Ui::CreateChild<Ui::SettingsButton>(
+	this,
+	nullptr,
+	st::settingsPluginSettingRow))
+, _toggleView(
+	st::settingsPluginSwitch,
+	false,
+	[this] { _toggleCanvas->update(); })
+, _toggleCanvas(Ui::CreateChild<Ui::RpWidget>(_toggle.get())) {
+	const auto &st = st::settingsPluginSettingRow;
+	_main->setPaddingOverride(style::margins(
+		st.padding.left(),
+		st.padding.top() - Px(2),
+		st.padding.right(),
+		st.padding.bottom() + Px(16)));
+	_main->addClickHandler(std::move(onRowClick));
+
+	_subtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+	_separator->paintRequest() | rpl::on_next([this] {
+		auto p = QPainter(_separator.get());
+		auto color = st::windowSubTextFg->c;
+		color.setAlphaF(0.22);
+		p.fillRect(_separator->rect(), color);
+	}, _separator->lifetime());
+
+	_toggleCanvas->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_toggleCanvas->resize(_toggleView.getSize());
+	_toggleCanvas->paintRequest() | rpl::on_next([this] {
+		auto p = QPainter(_toggleCanvas.get());
+		_toggleView.paint(p, 0, 0, _toggleCanvas->width());
+	}, _toggleCanvas->lifetime());
+
+	std::move(toggled) | rpl::on_next([this](bool value) {
+		_checked = value;
+		_toggleView.setChecked(value, anim::type::normal);
+		_toggle->setAccessibleName(Tr(
+			u"Toggle original date on forwarded messages",
+			u"Переключить дату пересланного сообщения"));
+	}, lifetime());
+	_toggleView.finishAnimating();
+
+	_toggle->addClickHandler([this, onToggle = std::move(onToggle)] {
+		if (onToggle) {
+			onToggle(!_checked);
+		}
+	});
+}
+
+int SplitToggleRow::resizeGetHeight(int newWidth) {
+	const auto &st = st::settingsPluginSettingRow;
+	const auto toggleW = std::min(
+		newWidth,
+		_toggleCanvas->width() + st.toggleSkip + Px(14));
+	const auto mainW = std::max(0, newWidth - toggleW);
+	_main->resizeToWidth(mainW);
+	_main->moveToLeft(0, 0, newWidth);
+
+	const auto h = _main->height();
+	const auto subAvail = std::max(1, mainW - st.padding.left() - st.padding.right());
+	_subtitle->resizeToWidth(subAvail);
+	_subtitle->moveToLeft(
+		st.padding.left(),
+		h - _subtitle->height() - Px(7),
+		mainW);
+
+	const auto sepH = std::max(Px(16), h - Px(20));
+	_separator->setGeometry(
+		mainW - st::lineWidth,
+		(h - sepH) / 2,
+		st::lineWidth,
+		sepH);
+
+	_toggle->setGeometry(mainW, 0, toggleW, h);
+	_toggleCanvas->move(
+		std::max(0, toggleW - st.toggleSkip - _toggleCanvas->width()),
+		(h - _toggleCanvas->height()) / 2);
+	return h;
+}
+
+class ForwardedDatePreview final : public Ui::RpWidget {
+public:
+	ForwardedDatePreview(
+		QWidget *parent,
+		rpl::producer<ForwardedDateOptions> options,
+		rpl::producer<bool> withSeconds);
+
+protected:
+	int resizeGetHeight(int newWidth) override;
+	void paintEvent(QPaintEvent *e) override;
+
+private:
+	struct SampleMessage {
+		bool out = false;
+		QString sender;
+		QString initial;
+		QString text;
+		QDateTime originalDate;
+		QTime sentTime;
+	};
+
+	[[nodiscard]] std::array<SampleMessage, 2> samples() const;
+	[[nodiscard]] QSize measureBubble(
+		const SampleMessage &msg,
+		int maxBubbleWidth) const;
+	void paintBubble(
+		Painter &p,
+		const SampleMessage &msg,
+		QRect rect) const;
+
+	ForwardedDateOptions _options;
+	bool _withSeconds = false;
+};
+
+ForwardedDatePreview::ForwardedDatePreview(
+	QWidget *parent,
+	rpl::producer<ForwardedDateOptions> options,
+	rpl::producer<bool> withSeconds)
+: Ui::RpWidget(parent) {
+	std::move(options) | rpl::on_next([this](ForwardedDateOptions value) {
+		_options = value;
+		resizeToWidth(width());
+		update();
+	}, lifetime());
+	std::move(withSeconds) | rpl::on_next([this](bool value) {
+		_withSeconds = value;
+		resizeToWidth(width());
+		update();
+	}, lifetime());
+	style::PaletteChanged() | rpl::on_next([this] {
+		update();
+	}, lifetime());
+}
+
+std::array<ForwardedDatePreview::SampleMessage, 2> ForwardedDatePreview::samples() const {
+	const auto today = QDate::currentDate();
+	return {{
+		{
+			.out = false,
+			.sender = u"User"_q,
+			.initial = u"U"_q,
+			.text = Tr(
+				u"Check this build, the bug is fixed",
+				u"Посмотри этот билд, там поправили баг"),
+			.originalDate = QDateTime(today.addDays(-2), QTime(21, 39, 43)),
+			.sentTime = QTime(22, 41, 12),
+		},
+		{
+			.out = true,
+			.sender = u"User"_q,
+			.initial = u"U"_q,
+			.text = Tr(u"Got it", u"Ок, принял"),
+			.originalDate = QDateTime(today, QTime(22, 5, 17)),
+			.sentTime = QTime(22, 42, 5),
+		},
+	}};
+}
+
+QSize ForwardedDatePreview::measureBubble(
+		const SampleMessage &msg,
+		int maxBubbleWidth) const {
+	const auto pad = st::msgPadding;
+	const auto fwdFont = st::msgServiceFont;
+	const auto dateFont = st::msgDateFont;
+	const auto bodyFont = st::msgFont;
+	const auto avaSize = Px(15);
+	const auto avaGap = Px(4);
+	const auto arrowW = st::historyReplyForward.icon.width() + Px(4);
+	const auto fwdPrefix = Tr(u"Forwarded from ", u"Переслано от ");
+	const auto origDate = FormatForwardedDate(
+		msg.originalDate,
+		_withSeconds,
+		_options.alwaysFull);
+	const auto sentText = FormatTime(msg.sentTime, _withSeconds);
+
+	auto headerWidth = 0;
+	auto headerHeight = fwdFont->height;
+	const auto availContent = std::max(Px(80), maxBubbleWidth - pad.left() - pad.right());
+
+	switch (_options.style) {
+	case ForwardedDateStyle::InlineDot: {
+		headerWidth = fwdFont->width(fwdPrefix)
+			+ avaSize + avaGap
+			+ fwdFont->width(msg.sender)
+			+ fwdFont->width(u" \u00B7 "_q)
+			+ dateFont->width(origDate);
+		if (headerWidth > availContent) {
+			headerHeight = fwdFont->height + dateFont->height + Px(1);
+		}
+		break;
+	}
+	case ForwardedDateStyle::TwoLines: {
+		const auto line1 = fwdFont->width(fwdPrefix) + avaSize + avaGap + fwdFont->width(msg.sender);
+		headerWidth = std::max(line1, dateFont->width(origDate));
+		headerHeight = fwdFont->height + dateFont->height + Px(2);
+		break;
+	}
+	case ForwardedDateStyle::CompactArrow: {
+		const auto line1 = avaSize + avaGap + fwdFont->width(msg.sender);
+		headerWidth = std::max(line1, arrowW + dateFont->width(origDate));
+		headerHeight = fwdFont->height + dateFont->height + Px(2);
+		break;
+	}
+	case ForwardedDateStyle::HeaderBadge: {
+		const auto line1 = fwdFont->width(fwdPrefix) + avaSize + avaGap + fwdFont->width(msg.sender);
+		const auto badgeW = arrowW + dateFont->width(origDate) + Px(12);
+		const auto badgeH = dateFont->height + Px(2);
+		const auto gap = Px(6);
+		if (line1 + gap + badgeW <= availContent) {
+			headerWidth = line1 + gap + badgeW;
+			headerHeight = std::max(fwdFont->height, badgeH);
+		} else {
+			headerWidth = std::max(line1, badgeW);
+			headerHeight = fwdFont->height + badgeH + Px(3);
+		}
+		break;
+	}
+	case ForwardedDateStyle::BottomMeta: {
+		headerWidth = fwdFont->width(fwdPrefix) + avaSize + avaGap + fwdFont->width(msg.sender);
+		headerHeight = fwdFont->height;
+		break;
+	}
+	}
+
+	const auto checksW = msg.out ? Px(14) : 0;
+	auto metaWidth = dateFont->width(sentText) + checksW;
+	if (_options.style == ForwardedDateStyle::BottomMeta) {
+		metaWidth += arrowW + dateFont->width(origDate + u" \u00B7 "_q);
+	}
+	const auto bodyTextW = bodyFont->width(msg.text);
+	const auto bodyGap = Px(10);
+	const auto oneLineBody = (bodyTextW + bodyGap + metaWidth <= availContent);
+	const auto bodyRowW = oneLineBody
+		? (bodyTextW + bodyGap + metaWidth)
+		: std::max(std::min(bodyTextW, availContent), metaWidth);
+	const auto bodyHeight = oneLineBody
+		? std::max(bodyFont->height, dateFont->height)
+		: (bodyFont->height + dateFont->height + Px(2));
+
+	const auto contentW = std::min(availContent, std::max(headerWidth, bodyRowW));
+	return {
+		contentW + pad.left() + pad.right(),
+		pad.top() + headerHeight + Px(3) + bodyHeight + pad.bottom(),
+	};
+}
+
+int ForwardedDatePreview::resizeGetHeight(int newWidth) {
+	if (newWidth <= 0) {
+		return Px(160);
+	}
+	const auto stagePad = Px(12);
+	const auto maxBubbleW = std::max(Px(160), newWidth - 2 * stagePad - Px(18));
+	const auto list = samples();
+	const auto h1 = measureBubble(list[0], maxBubbleW).height();
+	const auto h2 = measureBubble(list[1], maxBubbleW).height();
+	return stagePad + h1 + Px(8) + h2 + stagePad;
+}
+
+void ForwardedDatePreview::paintBubble(
+		Painter &p,
+		const SampleMessage &msg,
+		QRect rect) const {
+	const auto pad = st::msgPadding;
+	const auto bg = msg.out ? st::msgOutBg->c : st::msgInBg->c;
+	const auto shadow = msg.out ? st::msgOutShadow->c : st::msgInShadow->c;
+	const auto serviceFg = msg.out ? st::msgOutServiceFg->c : st::msgInServiceFg->c;
+	const auto dateFg = msg.out ? st::msgOutDateFg->c : st::msgInDateFg->c;
+	const auto bodyFg = msg.out ? st::historyTextOutFg->c : st::historyTextInFg->c;
+	const auto radius = Px(12);
+
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(shadow);
+		p.drawRoundedRect(rect.translated(0, Px(1)), radius, radius);
+		p.setBrush(bg);
+		p.drawRoundedRect(rect, radius, radius);
+	}
+
+	const auto content = rect.marginsRemoved(pad);
+	const auto fwdFont = st::msgServiceFont;
+	const auto dateFont = st::msgDateFont;
+	const auto bodyFont = st::msgFont;
+	const auto avaSize = Px(15);
+	const auto avaGap = Px(4);
+	const auto &arrow = st::historyReplyForward.icon;
+	const auto arrowW = arrow.width() + Px(4);
+	const auto fwdPrefix = Tr(u"Forwarded from ", u"Переслано от ");
+	const auto origDate = FormatForwardedDate(
+		msg.originalDate,
+		_withSeconds,
+		_options.alwaysFull);
+	const auto sentText = FormatTime(msg.sentTime, _withSeconds);
+
+	const auto drawAvatar = [&](int x, int centerY) {
+		auto hq = PainterHighQualityEnabler(p);
+		const auto avaRect = QRect(x, centerY - avaSize / 2, avaSize, avaSize);
+		auto grad = QLinearGradient(avaRect.topLeft(), avaRect.bottomRight());
+		grad.setColorAt(0., QColor(0xE0, 0x83, 0x2B));
+		grad.setColorAt(1., QColor(0xA6, 0x4A, 0x17));
+		p.setPen(Qt::NoPen);
+		p.setBrush(grad);
+		p.drawEllipse(avaRect);
+		auto initFont = dateFont->f;
+		initFont.setPixelSize(std::max(8, Px(9)));
+		initFont.setWeight(QFont::DemiBold);
+		p.setFont(initFont);
+		p.setPen(Qt::white);
+		p.drawText(avaRect, Qt::AlignCenter, msg.initial);
+	};
+
+	auto y = content.y();
+	const auto x0 = content.x();
+	const auto availW = content.width();
+
+	const auto drawSenderRow = [&](bool withPrefix) {
+		auto cx = x0;
+		p.setFont(fwdFont);
+		p.setPen(serviceFg);
+		if (withPrefix) {
+			p.drawTextLeft(cx, y, width(), fwdPrefix);
+			cx += fwdFont->width(fwdPrefix);
+		}
+		drawAvatar(cx, y + fwdFont->height / 2);
+		cx += avaSize + avaGap;
+		p.setFont(fwdFont);
+		p.setPen(serviceFg);
+		p.drawTextLeft(cx, y, width(), msg.sender);
+		cx += fwdFont->width(msg.sender);
+		return cx;
+	};
+
+	switch (_options.style) {
+	case ForwardedDateStyle::InlineDot: {
+		const auto endX = drawSenderRow(true);
+		const auto dotText = u" \u00B7 "_q;
+		const auto dotW = fwdFont->width(dotText);
+		const auto dateW = dateFont->width(origDate);
+		if (endX + dotW + dateW <= x0 + availW) {
+			p.setFont(fwdFont);
+			p.setPen(dateFg);
+			p.drawTextLeft(endX, y, width(), dotText);
+			p.setFont(dateFont);
+			p.drawTextLeft(
+				endX + dotW,
+				y + (fwdFont->height - dateFont->height) / 2,
+				width(),
+				origDate);
+			y += fwdFont->height;
+		} else {
+			y += fwdFont->height + Px(1);
+			p.setFont(dateFont);
+			p.setPen(dateFg);
+			p.drawTextLeft(x0, y, width(), dateFont->elided(origDate, availW));
+			y += dateFont->height;
+		}
+		break;
+	}
+	case ForwardedDateStyle::TwoLines: {
+		drawSenderRow(true);
+		y += fwdFont->height + Px(1);
+		p.setFont(dateFont);
+		p.setPen(dateFg);
+		p.drawTextLeft(x0, y, width(), dateFont->elided(origDate, availW));
+		y += dateFont->height + Px(1);
+		break;
+	}
+	case ForwardedDateStyle::CompactArrow: {
+		drawSenderRow(false);
+		y += fwdFont->height + Px(1);
+		auto color = serviceFg;
+		color.setAlphaF(color.alphaF() * 0.88);
+		arrow.paint(p, x0, y + (dateFont->height - arrow.height()) / 2, width(), color);
+		p.setFont(dateFont);
+		p.setPen(color);
+		p.drawTextLeft(
+			x0 + arrowW,
+			y,
+			width(),
+			dateFont->elided(origDate, std::max(0, availW - arrowW)));
+		y += dateFont->height + Px(1);
+		break;
+	}
+	case ForwardedDateStyle::HeaderBadge: {
+		const auto endX = drawSenderRow(true);
+		const auto padX = Px(6);
+		const auto badgeW = arrowW + dateFont->width(origDate) + 2 * padX;
+		const auto badgeH = dateFont->height + Px(2);
+		const auto gap = Px(6);
+		const auto inlineFits = (endX + gap + badgeW <= x0 + availW);
+		const auto bx = inlineFits ? (endX + gap) : x0;
+		const auto by = inlineFits
+			? (y + (fwdFont->height - badgeH) / 2)
+			: (y + fwdFont->height + Px(2));
+		const auto drawW = std::min(badgeW, std::max(0, x0 + availW - bx));
+		if (drawW > 2 * padX) {
+			auto fill = serviceFg;
+			fill.setAlphaF(fill.alphaF() * 0.14);
+			{
+				auto hq = PainterHighQualityEnabler(p);
+				p.setPen(Qt::NoPen);
+				p.setBrush(fill);
+				p.drawRoundedRect(QRect(bx, by, drawW, badgeH), Px(5), Px(5));
+			}
+			arrow.paint(p, bx + padX, by + (badgeH - arrow.height()) / 2, width(), serviceFg);
+			p.setFont(dateFont);
+			p.setPen(serviceFg);
+			p.drawTextLeft(
+				bx + padX + arrowW,
+				by + (badgeH - dateFont->height) / 2,
+				width(),
+				dateFont->elided(origDate, std::max(0, drawW - 2 * padX - arrowW)));
+		}
+		y += inlineFits ? std::max(fwdFont->height, badgeH) : (fwdFont->height + badgeH + Px(3));
+		break;
+	}
+	case ForwardedDateStyle::BottomMeta: {
+		drawSenderRow(true);
+		y += fwdFont->height;
+		break;
+	}
+	}
+
+	y += Px(3);
+	const auto checksW = msg.out ? Px(14) : 0;
+	const auto bottomOrigW = (_options.style == ForwardedDateStyle::BottomMeta)
+		? (arrowW + dateFont->width(origDate + u" \u00B7 "_q))
+		: 0;
+	const auto sentW = dateFont->width(sentText);
+	const auto metaW = bottomOrigW + sentW + checksW;
+	const auto bodyW = bodyFont->width(msg.text);
+	const auto oneLine = (bodyW + Px(10) + metaW <= availW);
+
+	p.setFont(bodyFont);
+	p.setPen(bodyFg);
+	p.drawTextLeft(x0, y, width(), bodyFont->elided(msg.text, availW));
+
+	const auto metaY = oneLine
+		? (y + bodyFont->height - dateFont->height)
+		: (y + bodyFont->height + Px(2));
+	auto mx = x0 + availW - metaW;
+	if (_options.style == ForwardedDateStyle::BottomMeta) {
+		arrow.paint(p, mx, metaY + (dateFont->height - arrow.height()) / 2, width(), dateFg);
+		mx += arrowW;
+		p.setFont(dateFont);
+		p.setPen(dateFg);
+		const auto prefix = origDate + u" \u00B7 "_q;
+		p.drawTextLeft(mx, metaY, width(), prefix);
+		mx += dateFont->width(prefix);
+	}
+	p.setFont(dateFont);
+	p.setPen(dateFg);
+	p.drawTextLeft(mx, metaY, width(), sentText);
+	if (msg.out) {
+		mx += sentW + Px(3);
+		auto hq = PainterHighQualityEnabler(p);
+		auto pen = QPen(serviceFg, std::max(1.2, Px(12) / 10.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+		p.setPen(pen);
+		const auto cy = metaY + dateFont->height / 2 + Px(1);
+		auto drawCheck = [&](int ox) {
+			auto path = QPainterPath();
+			path.moveTo(ox, cy);
+			path.lineTo(ox + Px(3), cy + Px(3));
+			path.lineTo(ox + Px(8), cy - Px(3));
+			p.drawPath(path);
+		};
+		drawCheck(mx);
+		drawCheck(mx + Px(4));
+	}
+}
+
+void ForwardedDatePreview::paintEvent(QPaintEvent *e) {
+	auto p = Painter(this);
+	const auto full = rect();
+	const auto dark = (st::windowBg->c.lightness() < 128);
+	const auto radius = Px(10);
+
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		auto clip = QPainterPath();
+		clip.addRoundedRect(full, radius, radius);
+		p.setClipPath(clip);
+
+		auto grad = QLinearGradient(full.topLeft(), full.bottomRight());
+		if (dark) {
+			grad.setColorAt(0., QColor(0x16, 0x24, 0x34));
+			grad.setColorAt(1., QColor(0x0E, 0x16, 0x21));
+		} else {
+			grad.setColorAt(0., QColor(0xDB, 0xEA, 0xD3));
+			grad.setColorAt(1., QColor(0xC3, 0xDD, 0xC6));
+		}
+		p.fillRect(full, grad);
+
+		// Subtle Telegram-style wallpaper motif.
+		auto dotColor = dark ? QColor(255, 255, 255, 11) : QColor(42, 85, 58, 16);
+		p.setPen(QPen(dotColor, 1.2));
+		p.setBrush(Qt::NoBrush);
+		const auto step = Px(34);
+		for (auto row = 0; row * step < full.height() + step; ++row) {
+			for (auto col = 0; col * step < full.width() + step; ++col) {
+				const auto cx = col * step + ((row % 2) ? step / 2 : 0);
+				const auto cy = row * step + Px(10);
+				if ((row + col) % 3 == 0) {
+					p.drawEllipse(QPoint(cx, cy), Px(5), Px(5));
+				} else if ((row + col) % 3 == 1) {
+					p.drawRoundedRect(QRect(cx - Px(5), cy - Px(4), Px(10), Px(8)), Px(3), Px(3));
+				} else {
+					p.drawLine(cx - Px(4), cy, cx + Px(4), cy);
+					p.drawLine(cx, cy - Px(4), cx, cy + Px(4));
+				}
+			}
+		}
+	}
+
+	const auto stagePad = Px(12);
+	const auto maxBubbleW = std::max(Px(160), full.width() - 2 * stagePad - Px(18));
+	const auto list = samples();
+
+	const auto s1 = measureBubble(list[0], maxBubbleW);
+	const auto r1 = QRect(stagePad, stagePad, s1.width(), s1.height());
+	paintBubble(p, list[0], r1);
+
+	const auto s2 = measureBubble(list[1], maxBubbleW);
+	const auto r2 = QRect(
+		full.width() - stagePad - s2.width(),
+		r1.bottom() + Px(8) + 1,
+		s2.width(),
+		s2.height());
+	paintBubble(p, list[1], r2);
+
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		auto border = st::windowSubTextFg->c;
+		border.setAlphaF(dark ? 0.14 : 0.18);
+		p.setPen(QPen(border, st::lineWidth));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(full.adjusted(0, 0, -1, -1), radius, radius);
+	}
+}
+
+} // namespace
+
+void BuildForwardedDateSettingsBox(
+		not_null<Ui::GenericBox*> box,
+		rpl::producer<ForwardedDateOptions> optionsValue,
+		Fn<void(ForwardedDateOptions)> setOptions,
+		rpl::producer<bool> secondsValue) {
+	box->setWidth(Px(430));
+	box->setTitle(TrValue(
+		u"Original date on forwarded messages"_q,
+		u"Дата пересланного сообщения"_q));
+
+	const auto current = box->lifetime().make_state<rpl::variable<ForwardedDateOptions>>(
+		std::move(optionsValue));
+
+	box->addRow(
+		object_ptr<ForwardedDatePreview>(
+			box,
+			current->value(),
+			std::move(secondsValue)),
+		style::margins(Px(16), Px(4), Px(16), Px(12)));
+
+	box->addRow(
+		object_ptr<Ui::FlatLabel>(
+			box,
+			TrValue(u"Display style"_q, u"Оформление"_q),
+			st::settingsPluginSectionTitle),
+		style::margins(Px(16), Px(2), Px(16), Px(6)));
+
+	const auto group = std::make_shared<Ui::RadiobuttonGroup>(
+		int(current->current().style));
+
+	constexpr auto kStyles = std::array{
+		ForwardedDateStyle::InlineDot,
+		ForwardedDateStyle::TwoLines,
+		ForwardedDateStyle::CompactArrow,
+		ForwardedDateStyle::HeaderBadge,
+		ForwardedDateStyle::BottomMeta,
+	};
+	for (const auto style : kStyles) {
+		box->addRow(
+			object_ptr<Ui::Radiobutton>(
+				box,
+				group,
+				int(style),
+				ForwardedStyleName(style),
+				st::defaultBoxCheckbox),
+			style::margins(Px(16), Px(4), Px(16), Px(4)));
+	}
+
+	group->setChangedCallback([=](int value) {
+		auto next = current->current();
+		next.style = ForwardedDateStyle(value);
+		if (setOptions) {
+			setOptions(next);
+		}
+	});
+
+	const auto alwaysFull = box->addRow(
+		object_ptr<Ui::Checkbox>(
+			box,
+			Tr(u"Always show full date"_q, u"Всегда показывать полную дату"_q),
+			current->current().alwaysFull,
+			st::defaultBoxCheckbox),
+		style::margins(Px(16), Px(12), Px(16), Px(8)));
+
+	alwaysFull->checkedChanges() | rpl::on_next([=](bool checked) {
+		auto next = current->current();
+		next.alwaysFull = checked;
+		if (setOptions) {
+			setOptions(next);
+		}
+	}, alwaysFull->lifetime());
+
+	box->addButton(TrValue(u"Done"_q, u"Готово"_q), [=] {
+		box->closeBox();
+	});
+}
 
 void BuildExtraFeatures(
 		not_null<Ui::VerticalLayout*> layout,
 		bool captureSupported,
 		Fn<rpl::producer<bool>(ExtraFeature)> value,
 		Fn<void(ExtraFeature, bool)> set,
-		Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open) {
+		Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open,
+		Fn<rpl::producer<ForwardedDateOptions>()> forwardedDateOptions,
+		Fn<void(ForwardedDateOptions)> setForwardedDateOptions) {
 	const auto add = [&](ExtraFeature feature, QString en, QString ru) {
 		const auto button = layout->add(object_ptr<Ui::SettingsButton>(
 			layout, TrValue(std::move(en), std::move(ru)),
@@ -44,6 +739,37 @@ void BuildExtraFeatures(
 		u"Показывать адрес подозрительных ссылок"_q);
 	add(ExtraFeature::PollResults, u"Poll results before voting"_q,
 		u"Результаты опросов до голосования"_q);
+	add(ExtraFeature::TimestampSeconds,
+		u"Show seconds in timestamps"_q,
+		u"Показывать секунды в метках времени"_q);
+
+	const auto optionsProducer = [=] {
+		return forwardedDateOptions
+			? forwardedDateOptions()
+			: rpl::single(ForwardedDateOptions{});
+	};
+	layout->add(object_ptr<SplitToggleRow>(
+		layout,
+		TrValue(
+			u"Original date on forwarded messages"_q,
+			u"Дата пересланного сообщения"_q),
+		optionsProducer() | rpl::map([](ForwardedDateOptions options) {
+			return ForwardedStyleName(options.style);
+		}),
+		value(ExtraFeature::ForwardedOriginalDate),
+		[=] {
+			open([=](not_null<Ui::GenericBox*> box) {
+				BuildForwardedDateSettingsBox(
+					box,
+					optionsProducer(),
+					setForwardedDateOptions,
+					value(ExtraFeature::TimestampSeconds));
+			});
+		},
+		[=](bool enabled) {
+			set(ExtraFeature::ForwardedOriginalDate, enabled);
+		}));
+
 	const auto protectedMedia = ExtraFeature::SaveProtectedMedia;
 	const auto button = layout->add(object_ptr<Ui::SettingsButton>(
 		layout, TrValue(u"Copy and forward content"_q,

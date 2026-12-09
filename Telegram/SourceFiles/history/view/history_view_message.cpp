@@ -76,6 +76,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_polls.h"
 
 #ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
 #include "ovygram/message_decorations.h"
 #endif // OVYGRAM_ENABLED
 
@@ -99,6 +100,121 @@ constexpr auto kFullLineAppearFinalDuration = crl::time(120);
 constexpr auto kLineHeightAppearDuration = crl::time(100);
 constexpr auto kLineHeightAppearFinalDuration = crl::time(60);
 constexpr auto kMinWidthAppearDuration = crl::time(160);
+
+#ifdef OVYGRAM_ENABLED
+constexpr auto kForwardedBadgeGap = 6;
+constexpr auto kForwardedBadgePadX = 6;
+constexpr auto kForwardedBadgePadY = 1;
+constexpr auto kForwardedArrowGap = 4;
+
+struct ForwardedDateLayout {
+	Ovygram::ForwardedDateStyle style = Ovygram::ForwardedDateStyle::CompactArrow;
+	QString text;
+	int badgeWidth = 0;
+	int badgeHeight = 0;
+	int extraHeight = 0;
+	bool inlineBadge = false;
+
+	explicit operator bool() const {
+		return !text.isEmpty();
+	}
+};
+
+[[nodiscard]] QString ActiveHeaderForwardedDate(
+		const HistoryMessageForwarded *forwarded,
+		Ovygram::ForwardedDateStyle &outStyle) {
+	if (!forwarded
+		|| !forwarded->originalDate
+		|| forwarded->story
+		|| !forwarded->psaType.isEmpty()
+		|| !Ovygram::ExtraFeatureEnabled(
+			Ovygram::ExtraFeature::ForwardedOriginalDate)) {
+		return {};
+	}
+	outStyle = Ovygram::CurrentForwardedDateOptions().style;
+	if (outStyle == Ovygram::ForwardedDateStyle::InlineDot
+		|| outStyle == Ovygram::ForwardedDateStyle::BottomMeta) {
+		return {};
+	}
+	return Ovygram::FormatForwardedOriginalDate(forwarded->originalDate);
+}
+
+[[nodiscard]] int ForwardedDateArrowWidth() {
+	return st::historyReplyForward.icon.width()
+		+ style::ConvertScale(kForwardedArrowGap);
+}
+
+[[nodiscard]] int ForwardedHeaderMaxWidth(
+		const HistoryMessageForwarded *forwarded) {
+	auto style = Ovygram::ForwardedDateStyle::CompactArrow;
+	const auto date = ActiveHeaderForwardedDate(forwarded, style);
+	if (date.isEmpty()) {
+		return forwarded->text.maxWidth();
+	}
+	const auto textWidth = st::msgDateFont->width(date);
+	switch (style) {
+	case Ovygram::ForwardedDateStyle::TwoLines:
+		return std::max(forwarded->text.maxWidth(), textWidth);
+	case Ovygram::ForwardedDateStyle::CompactArrow:
+		return std::max(
+			forwarded->text.maxWidth(),
+			ForwardedDateArrowWidth() + textWidth);
+	case Ovygram::ForwardedDateStyle::HeaderBadge: {
+		const auto badgeW = ForwardedDateArrowWidth()
+			+ textWidth
+			+ 2 * style::ConvertScale(kForwardedBadgePadX);
+		return forwarded->text.maxWidth()
+			+ style::ConvertScale(kForwardedBadgeGap)
+			+ badgeW;
+	}
+	case Ovygram::ForwardedDateStyle::InlineDot:
+	case Ovygram::ForwardedDateStyle::BottomMeta:
+		return forwarded->text.maxWidth();
+	}
+	return forwarded->text.maxWidth();
+}
+
+[[nodiscard]] ForwardedDateLayout ComputeForwardedDateLayout(
+		const HistoryMessageForwarded *forwarded,
+		int availableWidth,
+		bool textFitsOneLine) {
+	auto result = ForwardedDateLayout();
+	result.text = ActiveHeaderForwardedDate(forwarded, result.style);
+	if (result.text.isEmpty()) {
+		return result;
+	}
+	const auto textWidth = st::msgDateFont->width(result.text);
+	const auto lineHeight = st::msgDateFont->height;
+	switch (result.style) {
+	case Ovygram::ForwardedDateStyle::TwoLines:
+	case Ovygram::ForwardedDateStyle::CompactArrow:
+		result.extraHeight = lineHeight + style::ConvertScale(2);
+		break;
+	case Ovygram::ForwardedDateStyle::HeaderBadge: {
+		result.badgeWidth = ForwardedDateArrowWidth()
+			+ textWidth
+			+ 2 * style::ConvertScale(kForwardedBadgePadX);
+		result.badgeHeight = lineHeight
+			+ 2 * style::ConvertScale(kForwardedBadgePadY);
+		const auto gap = style::ConvertScale(kForwardedBadgeGap);
+		if (textFitsOneLine
+			&& (forwarded->text.maxWidth() + gap + result.badgeWidth
+				<= availableWidth)) {
+			result.inlineBadge = true;
+			result.extraHeight = 0;
+		} else {
+			result.inlineBadge = false;
+			result.extraHeight = result.badgeHeight + style::ConvertScale(3);
+		}
+		break;
+	}
+	case Ovygram::ForwardedDateStyle::InlineDot:
+	case Ovygram::ForwardedDateStyle::BottomMeta:
+		break;
+	}
+	return result;
+}
+#endif // OVYGRAM_ENABLED
 
 [[nodiscard]] DocumentId FromNameVerificationId(PeerData *from) {
 	const auto details = from ? from->botVerifyDetails() : nullptr;
@@ -942,10 +1058,16 @@ bool Message::prepareRichPageTextRect(QRect &trect) const {
 			const auto skip = forwarded->psaType.isEmpty()
 				? 0
 				: st::historyPsaIconSkip1;
-			const auto fits = (forwarded->text.maxWidth()
-				<= (trect.width() - skip));
-			trect.setTop(trect.top()
-				+ ((fits ? 1 : 2) * st::semiboldFont->height));
+			const auto availWidth = trect.width() - skip;
+			const auto fits = (forwarded->text.maxWidth() <= availWidth);
+			auto fwdHeight = (fits ? 1 : 2) * st::semiboldFont->height;
+#ifdef OVYGRAM_ENABLED
+			fwdHeight += ComputeForwardedDateLayout(
+				forwarded,
+				availWidth,
+				fits).extraHeight;
+#endif // OVYGRAM_ENABLED
+			trect.setTop(trect.top() + fwdHeight);
 		}
 		if (item->Has<HistoryMessageVia>()
 			&& !displayFromName()
@@ -1659,7 +1781,12 @@ QSize Message::performCountOptimalSize() {
 				const auto skip1 = forwarded->psaType.isEmpty()
 					? 0
 					: st::historyPsaIconSkip1;
-				auto namew = st::msgPadding.left() + forwarded->text.maxWidth() + skip1 + st::msgPadding.right();
+#ifdef OVYGRAM_ENABLED
+				const auto fwdMaxWidth = ForwardedHeaderMaxWidth(forwarded);
+#else // OVYGRAM_ENABLED
+				const auto fwdMaxWidth = forwarded->text.maxWidth();
+#endif // OVYGRAM_ENABLED
+				auto namew = st::msgPadding.left() + fwdMaxWidth + skip1 + st::msgPadding.right();
 				if (via) {
 					namew += st::msgServiceFont->spacew + via->maxWidth;
 				}
@@ -3036,7 +3163,89 @@ void Message::paintForwardedInfo(
 			}
 		}
 
-		trect.setY(trect.y() + ((fits ? 1 : 2) * serviceFont->height));
+		const auto textHeight = (fits ? 1 : 2) * serviceFont->height;
+#ifdef OVYGRAM_ENABLED
+		const auto dateLayout = ComputeForwardedDateLayout(
+			forwarded,
+			useWidth,
+			fits);
+		if (dateLayout) {
+			const auto &arrow = st::historyReplyForward.icon;
+			const auto arrowWidth = ForwardedDateArrowWidth();
+			const auto font = st::msgDateFont;
+			if (dateLayout.style == Ovygram::ForwardedDateStyle::TwoLines) {
+				const auto y = trect.y() + textHeight + style::ConvertScale(1);
+				p.setFont(font);
+				p.setPen(stm->msgDateFg);
+				p.drawTextLeft(
+					trect.x(),
+					y,
+					width(),
+					font->elided(dateLayout.text, useWidth));
+			} else if (dateLayout.style == Ovygram::ForwardedDateStyle::CompactArrow) {
+				const auto y = trect.y() + textHeight + style::ConvertScale(1);
+				auto color = stm->msgServiceFg->c;
+				color.setAlphaF(color.alphaF() * 0.88);
+				arrow.paint(
+					p,
+					trect.x(),
+					y + (font->height - arrow.height()) / 2,
+					width(),
+					color);
+				p.setFont(font);
+				p.setPen(color);
+				p.drawTextLeft(
+					trect.x() + arrowWidth,
+					y,
+					width(),
+					font->elided(dateLayout.text, std::max(0, useWidth - arrowWidth)));
+			} else if (dateLayout.style == Ovygram::ForwardedDateStyle::HeaderBadge) {
+				const auto padX = style::ConvertScale(kForwardedBadgePadX);
+				const auto bx = dateLayout.inlineBadge
+					? (trect.x() + forwarded->text.maxWidth()
+						+ style::ConvertScale(kForwardedBadgeGap))
+					: trect.x();
+				const auto by = dateLayout.inlineBadge
+					? (trect.y() + (serviceFont->height - dateLayout.badgeHeight) / 2)
+					: (trect.y() + textHeight + style::ConvertScale(2));
+				const auto maxBadgeW = std::max(0, useWidth - (bx - trect.x()));
+				const auto bw = std::min(dateLayout.badgeWidth, maxBadgeW);
+				if (bw > 2 * padX) {
+					auto fill = stm->msgServiceFg->c;
+					fill.setAlphaF(fill.alphaF() * 0.14);
+					{
+						auto hq = PainterHighQualityEnabler(p);
+						p.setPen(Qt::NoPen);
+						p.setBrush(fill);
+						const auto radius = style::ConvertScale(5);
+						p.drawRoundedRect(
+							QRect(bx, by, bw, dateLayout.badgeHeight),
+							radius,
+							radius);
+					}
+					const auto fg = stm->msgServiceFg->c;
+					const auto textY = by + (dateLayout.badgeHeight - font->height) / 2;
+					arrow.paint(
+						p,
+						bx + padX,
+						by + (dateLayout.badgeHeight - arrow.height()) / 2,
+						width(),
+						fg);
+					p.setFont(font);
+					p.setPen(fg);
+					const auto textAvail = std::max(0, bw - 2 * padX - arrowWidth);
+					p.drawTextLeft(
+						bx + padX + arrowWidth,
+						textY,
+						width(),
+						font->elided(dateLayout.text, textAvail));
+				}
+			}
+		}
+		trect.setY(trect.y() + textHeight + dateLayout.extraHeight);
+#else // OVYGRAM_ENABLED
+		trect.setY(trect.y() + textHeight);
+#endif // OVYGRAM_ENABLED
 	}
 }
 
@@ -4581,6 +4790,14 @@ bool Message::getStateForwardedInfo(
 		: st::historyPsaIconSkip2;
 	const auto fits = (forwarded->text.maxWidth() <= (trect.width() - skip1));
 	const auto fwdheight = (fits ? 1 : 2) * st::semiboldFont->height;
+#ifdef OVYGRAM_ENABLED
+	const auto extraDateHeight = ComputeForwardedDateLayout(
+		forwarded,
+		trect.width() - skip1,
+		fits).extraHeight;
+#else // OVYGRAM_ENABLED
+	const auto extraDateHeight = 0;
+#endif // OVYGRAM_ENABLED
 	if (point.y() >= trect.top() && point.y() < trect.top() + fwdheight) {
 		if (skip1) {
 			const auto &icon = st::historyPsaIconIn;
@@ -4620,7 +4837,7 @@ bool Message::getStateForwardedInfo(
 		}
 		return true;
 	}
-	trect.setTop(trect.top() + fwdheight);
+	trect.setTop(trect.top() + fwdheight + extraDateHeight);
 	return false;
 }
 
@@ -6937,7 +7154,12 @@ int Message::resizeContentGetHeight(int newWidth) {
 			const auto skip1 = forwarded->psaType.isEmpty()
 				? 0
 				: st::historyPsaIconSkip1;
-			const auto fwdheight = ((forwarded->text.maxWidth() > (contentWidth - st::msgPadding.left() - st::msgPadding.right() - skip1)) ? 2 : 1) * st::semiboldFont->height;
+			const auto availW = contentWidth - st::msgPadding.left() - st::msgPadding.right() - skip1;
+			const auto fits = (forwarded->text.maxWidth() <= availW);
+			auto fwdheight = (fits ? 1 : 2) * st::semiboldFont->height;
+#ifdef OVYGRAM_ENABLED
+			fwdheight += ComputeForwardedDateLayout(forwarded, availW, fits).extraHeight;
+#endif // OVYGRAM_ENABLED
 			newHeight += fwdheight;
 		}
 

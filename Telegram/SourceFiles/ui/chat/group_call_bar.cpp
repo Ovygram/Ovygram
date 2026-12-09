@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/unixtime.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "styles/palette.h"
 #include "ui/chat/group_call_userpics.h"
 #include "ui/widgets/buttons.h"
@@ -317,9 +318,7 @@ void GroupCallBar::paintTitleAndStatus(Painter &p) {
 		}
 		const auto parsed = base::unixtime::parse(_content.scheduleDate);
 		const auto date = parsed.date();
-		const auto time = QLocale().toString(
-			parsed.time(),
-			QLocale::ShortFormat);
+		const auto time = Ovygram::FormatTime(parsed.time());
 		const auto today = QDate::currentDate();
 		if (date == today) {
 			return tr::lng_group_call_starts_today(tr::now, lt_time, time);

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/const_string.h"
 #include "lang/lang_file_parser.h"
+#include "ovygram/time_format.h"
 #include "ui/integration.h"
 #include "ui/text/text_utilities.h"
 
@@ -179,7 +180,7 @@ QString langDateTime(const QDateTime &date) {
 		lt_date,
 		langDayOfMonth(date.date()),
 		lt_time,
-		QLocale().toString(date.time(), QLocale::ShortFormat));
+		Ovygram::FormatTime(date.time()));
 }
 
 QString langDateTimeFull(const QDateTime &date) {
@@ -188,7 +189,7 @@ QString langDateTimeFull(const QDateTime &date) {
 		lt_date,
 		langDayOfMonthFull(date.date()),
 		lt_time,
-		QLocale().toString(date.time(), QLocale::ShortFormat));
+		Ovygram::FormatTime(date.time()));
 }
 
 namespace Lang {

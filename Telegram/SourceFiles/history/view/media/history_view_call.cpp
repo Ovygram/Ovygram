@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "layout/layout_selection.h" // FullSelection
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
@@ -50,9 +51,7 @@ Call::Call(
 , _video(call->video) {
 	const auto item = parent->data();
 	_text = Data::MediaCall::Text(item, _state, _conference, _video);
-	_status = QLocale().toString(
-		parent->dateTime().time(),
-		QLocale::ShortFormat);
+	_status = Ovygram::FormatTime(parent->dateTime().time());
 	if (_duration) {
 		_status = tr::lng_call_duration_info(
 			tr::now,

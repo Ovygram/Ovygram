@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_location_manager.h"
+#include "ovygram/time_format.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/image/image.h"
@@ -224,11 +225,11 @@ void Location::updateLiveStatus() {
 		const auto format = QLocale::ShortFormat;
 		if (dateFull.date() == nowFull.date()) {
 			nextTomorrow();
-			const auto time = locale.toString(dateFull.time(), format);
+			const auto time = Ovygram::FormatTime(dateFull.time(), locale);
 			return tr::lng_live_location_today(tr::now, lt_time, time);
 		} else if (dateFull.date().addDays(1) == nowFull.date()) {
 			nextTomorrow();
-			const auto time = locale.toString(dateFull.time(), format);
+			const auto time = Ovygram::FormatTime(dateFull.time(), locale);
 			return tr::lng_live_location_yesterday(tr::now, lt_time, time);
 		}
 		return tr::lng_live_location_date_time(
@@ -236,7 +237,7 @@ void Location::updateLiveStatus() {
 			lt_date,
 			locale.toString(dateFull.date(), format),
 			lt_time,
-			locale.toString(dateFull.time(), format));
+			Ovygram::FormatTime(dateFull.time(), locale));
 	}();
 	_description.setMarkedText(
 		st::webPageDescriptionStyle,

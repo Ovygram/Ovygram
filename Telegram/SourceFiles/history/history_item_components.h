@@ -205,10 +205,12 @@ struct HistoryMessageForwarded
 : RuntimeComponent<HistoryMessageForwarded, HistoryItem> {
 	void create(
 		const HistoryMessageVia *via,
-		not_null<const HistoryItem*> item) const;
+		not_null<const HistoryItem*> item,
+		bool inBubble = true) const;
 	[[nodiscard]] TextWithEntities phrase(
 		const HistoryMessageVia *via,
-		TextWithEntities userpic = {}) const;
+		TextWithEntities userpic = {},
+		bool inBubble = true) const;
 
 	[[nodiscard]] bool forwardOfForward() const {
 		return savedFromSender || savedFromHiddenSenderInfo;

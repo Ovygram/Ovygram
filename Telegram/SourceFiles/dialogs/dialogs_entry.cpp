@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_text.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif // OVYGRAM_ENABLED
 
 #include "dialogs/dialogs_entry.h"
 
@@ -367,13 +370,24 @@ DateText ResolveDateText(
 		LastNow = now;
 		LastTodaySerial = int(QDate::currentDate().toJulianDay());
 	}
+#ifdef OVYGRAM_ENABLED
+	const auto withSeconds = Ovygram::ExtraFeatureEnabled(
+		Ovygram::ExtraFeature::TimestampSeconds);
+#endif // OVYGRAM_ENABLED
 	if (cache.messageTimeId != date
-		|| cache.todaySerial != LastTodaySerial) {
+		|| cache.todaySerial != LastTodaySerial
+#ifdef OVYGRAM_ENABLED
+		|| cache.withSeconds != withSeconds
+#endif // OVYGRAM_ENABLED
+	) {
 		const auto qdt = base::unixtime::parse(date);
 		cache.text = Ui::FormatDialogsDate(qdt);
 		cache.width = st::dialogsDateFont->width(cache.text);
 		cache.messageTimeId = date;
 		cache.todaySerial = LastTodaySerial;
+#ifdef OVYGRAM_ENABLED
+		cache.withSeconds = withSeconds;
+#endif // OVYGRAM_ENABLED
 	}
 	return { cache.text, cache.width };
 }

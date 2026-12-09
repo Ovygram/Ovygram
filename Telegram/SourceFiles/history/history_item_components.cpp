@@ -33,6 +33,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h" // FromNameFg.
 #include "history/view/history_view_service_message.h"
 #include "history/view/history_view_transcribe_button.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif // OVYGRAM_ENABLED
 #include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -301,7 +304,8 @@ bool HiddenSenderInfo::paintCustomUserpic(
 
 TextWithEntities HistoryMessageForwarded::phrase(
 		const HistoryMessageVia *via,
-		TextWithEntities userpic) const {
+		TextWithEntities userpic,
+		bool inBubble) const {
 	const auto fromChannel = IsForwardedFromChannel(originalSender);
 	const auto name = TextWithEntities{
 		.text = (originalSender
@@ -321,6 +325,28 @@ TextWithEntities HistoryMessageForwarded::phrase(
 	} else {
 		result.append(name);
 	}
+#ifdef OVYGRAM_ENABLED
+	const auto showOriginalDate = !story
+		&& psaType.isEmpty()
+		&& (originalDate != 0)
+		&& Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ForwardedOriginalDate);
+	const auto dateStyle = showOriginalDate
+		? Ovygram::CurrentForwardedDateOptions().style
+		: Ovygram::ForwardedDateStyle::CompactArrow;
+	if (showOriginalDate && dateStyle == Ovygram::ForwardedDateStyle::CompactArrow) {
+		if (via) {
+			const auto linkData = tr::link(QString(), 1).entities.front().data();
+			result = Ui::Text::Wrapped(result, EntityType::CustomUrl, linkData);
+			result.append(QChar(' ')).append(tr::link('@' + via->bot->username(), 2));
+		} else {
+			result = Ui::Text::Wrapped(result, EntityType::CustomUrl, QString());
+		}
+		if (!inBubble) {
+			result.append(u" \u00B7 "_q + Ovygram::FormatForwardedOriginalDate(originalDate));
+		}
+		return result;
+	}
+#endif // OVYGRAM_ENABLED
 	if (story) {
 		result = tr::lng_forwarded_story(
 			tr::now,
@@ -382,12 +408,20 @@ TextWithEntities HistoryMessageForwarded::phrase(
 				tr::marked);
 		}
 	}
+#ifdef OVYGRAM_ENABLED
+	if (showOriginalDate
+		&& (dateStyle == Ovygram::ForwardedDateStyle::InlineDot
+			|| (!inBubble && dateStyle != Ovygram::ForwardedDateStyle::BottomMeta))) {
+		result.append(u" \u00B7 "_q + Ovygram::FormatForwardedOriginalDate(originalDate));
+	}
+#endif // OVYGRAM_ENABLED
 	return result;
 }
 
 void HistoryMessageForwarded::create(
 		const HistoryMessageVia *via,
-		not_null<const HistoryItem*> item) const {
+		not_null<const HistoryItem*> item,
+		bool inBubble) const {
 	auto context = Core::TextContext({
 		.session = &item->history()->session(),
 	});
@@ -408,7 +442,7 @@ void HistoryMessageForwarded::create(
 	}
 	text.setMarkedText(
 		st::fwdTextStyle,
-		phrase(via, std::move(userpic)),
+		phrase(via, std::move(userpic), inBubble),
 		kMarkupTextOptions,
 		context);
 

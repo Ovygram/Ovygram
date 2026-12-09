@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "ovygram/time_format.h"
 
 namespace Api {
 namespace {
@@ -279,7 +280,7 @@ QString Authorizations::ActiveDateString(TimeId active) {
 	const auto nowDate = now.date();
 	const auto lastDate = lastTime.date();
 	return (lastDate == nowDate)
-		? QLocale().toString(lastTime.time(), QLocale::ShortFormat)
+		? Ovygram::FormatTime(lastTime.time())
 		: (lastDate.year() == nowDate.year()
 			&& lastDate.weekNumber() == nowDate.weekNumber())
 		? langDayOfWeek(lastDate)

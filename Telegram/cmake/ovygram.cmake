@@ -114,6 +114,8 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/telemetry_crash_marker.h
     SourceFiles/ovygram/telemetry_view.cpp
     SourceFiles/ovygram/telemetry_view.h
+    SourceFiles/ovygram/time_format.cpp
+    SourceFiles/ovygram/time_format.h
     SourceFiles/ovygram/plugin_ui.h
     SourceFiles/settings/sections/settings_plugins.cpp
     SourceFiles/settings/sections/settings_plugins.h

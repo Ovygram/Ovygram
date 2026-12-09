@@ -21,13 +21,10 @@ using Kind = MediaDate::Kind;
 	if (!time.isValid()) {
 		return {};
 	}
-	auto result = time.toString(u"yyyy-MM-dd HH:mm:ss"_q);
-	if (time.timeSpec() == Qt::UTC) {
-		result += u" UTC"_q;
-	} else if (time.timeSpec() == Qt::OffsetFromUTC) {
-		result += u" "_q + time.toString(u"ttt"_q);
+	if (time.timeSpec() == Qt::LocalTime) {
+		return time.toString(u"yyyy-MM-dd HH:mm:ss"_q);
 	}
-	return result;
+	return time.toLocalTime().toString(u"yyyy-MM-dd HH:mm:ss t"_q);
 }
 
 [[nodiscard]] QString ReadTag(const AVDictionary *tags, const char *key) {

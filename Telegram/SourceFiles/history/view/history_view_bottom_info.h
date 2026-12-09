@@ -56,6 +56,9 @@ public:
 		QDateTime date;
 		QDateTime editedDate;
 		QString author;
+#ifdef OVYGRAM_ENABLED
+		QString forwardedOriginalDate;
+#endif // OVYGRAM_ENABLED
 		EffectId effectId = 0;
 		int64 tonStake = 0;
 		int stars = 0;

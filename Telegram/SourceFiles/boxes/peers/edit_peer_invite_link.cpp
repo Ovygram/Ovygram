@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "core/application.h"
 #include "core/ui_integration.h" // TextContext
+#include "ovygram/time_format.h"
 #include "data/components/credits.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
@@ -1683,7 +1684,7 @@ QString PrepareRequestedRowStatus(TimeId date) {
 	const auto now = QDateTime::currentDateTime();
 	const auto parsed = base::unixtime::parse(date);
 	const auto parsedDate = parsed.date();
-	const auto time = QLocale().toString(parsed.time(), QLocale::ShortFormat);
+	const auto time = Ovygram::FormatTime(parsed.time());
 	const auto generic = [&] {
 		return tr::lng_group_requests_status_date_time(
 			tr::now,

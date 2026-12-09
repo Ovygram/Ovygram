@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "media/stories/media_stories_controller.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/layers/box_content.h"
@@ -227,17 +228,13 @@ struct MadePrivacyBadge {
 	tomorrow.setTime(QTime(0, 0, 1));
 	const auto seconds = int(nowFull.secsTo(tomorrow));
 	if (whenFull.date() == nowFull.date()) {
-		const auto whenTime = locale.toString(
-			whenFull.time(),
-			QLocale::ShortFormat);
+		const auto whenTime = Ovygram::FormatTime(whenFull.time(), locale);
 		return {
 			tr::lng_mediaview_today(tr::now, lt_time, whenTime),
 			seconds,
 		};
 	} else if (whenFull.date().addDays(1) == nowFull.date()) {
-		const auto whenTime = locale.toString(
-			whenFull.time(),
-			QLocale::ShortFormat);
+		const auto whenTime = Ovygram::FormatTime(whenFull.time(), locale);
 		return {
 			tr::lng_mediaview_yesterday(tr::now, lt_time, whenTime),
 			seconds,

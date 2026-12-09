@@ -24,6 +24,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif // OVYGRAM_ENABLED
+#include "ovygram/time_format.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/effects/reaction_fly_animation.h"
@@ -72,7 +76,7 @@ namespace {
 
 [[nodiscard]] QString FormatEditedDate(QDateTime sent, QDateTime edited) {
 	const auto today = QDateTime::currentDateTime().date();
-	const auto time = QLocale().toString(edited.time(), QLocale::ShortFormat);
+	const auto time = Ovygram::FormatTime(edited.time());
 	if (sent.date() == today && edited.date() == today) {
 		return tr::lng_edited_at(tr::now, lt_time, time);
 	}
@@ -511,9 +515,19 @@ void BottomInfo::layoutDateText() {
 		: edited + ((_data.flags
 			& (Data::Flag::ForwardedDate | Data::Flag::FullDate))
 		? Ui::FormatDateTimeSavedFrom(_data.date)
-		: QLocale().toString(_data.date.time(), QLocale::ShortFormat));
+		: Ovygram::FormatTime(_data.date.time()));
+#ifdef OVYGRAM_ENABLED
+	const auto forwardedDateWidth = _data.forwardedOriginalDate.isEmpty()
+		? 0
+		: (st::historyReplyForward.icon.width()
+			+ st::historyReplyForward.padding.left()
+			+ st::historyReplyForward.padding.right()
+			+ st::msgDateFont->width(_data.forwardedOriginalDate + u" \u00B7 "_q));
+#else // OVYGRAM_ENABLED
+	const auto forwardedDateWidth = 0;
+#endif // OVYGRAM_ENABLED
 	const auto afterAuthor = prefix + date;
-	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
+	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor) + forwardedDateWidth;
 	const auto authorWidth = st::msgDateFont->width(author);
 	const auto maxWidth = st::maxSignatureSize;
 	_authorElided = !author.isEmpty()
@@ -549,7 +563,27 @@ void BottomInfo::layoutDateText() {
 			.textColor = false,
 		})).append("  ");
 	}
-	marked.append(full);
+	if (!(_data.flags & Data::Flag::Sponsored)) {
+#ifdef OVYGRAM_ENABLED
+		if (!_data.forwardedOriginalDate.isEmpty()) {
+			if (!name.isEmpty()) {
+				marked.append(name).append(prefix);
+			}
+			marked.append(st::historyReplyForward)
+				.append(_data.forwardedOriginalDate)
+				.append(u" \u00B7 "_q)
+				.append((_data.flags & Data::Flag::Imported)
+					? (date + ' ' + tr::lng_imported(tr::now))
+					: date);
+		} else {
+			marked.append(full);
+		}
+#else // OVYGRAM_ENABLED
+		marked.append(full);
+#endif // OVYGRAM_ENABLED
+	} else {
+		marked.append(full);
+	}
 	_authorEditedDate.setMarkedText(
 		st::msgDateTextStyle,
 		marked,
@@ -769,6 +803,18 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 		result.date = base::unixtime::parse(forwarded->originalDate);
 		result.flags |= Flag::ForwardedDate;
 	}
+#ifdef OVYGRAM_ENABLED
+	if (!(result.flags & Flag::ForwardedDate)
+		&& !forwarded->story
+		&& forwarded->psaType.isEmpty()
+		&& forwarded->originalDate
+		&& Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ForwardedOriginalDate)
+		&& Ovygram::CurrentForwardedDateOptions().style
+			== Ovygram::ForwardedDateStyle::BottomMeta) {
+		result.forwardedOriginalDate = Ovygram::FormatForwardedOriginalDate(
+			forwarded->originalDate);
+	}
+#endif // OVYGRAM_ENABLED
 	// We don't want to pass and update it in Data for now.
 	//if (item->unread()) {
 	//	result.flags |= Flag::Unread;

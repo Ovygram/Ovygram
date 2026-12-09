@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_panel.h"
+#include "ovygram/time_format.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -208,9 +209,7 @@ void ReceiveSomeMouseEvents(
 
 	const auto parsed = base::unixtime::parse(value);
 	const auto date = parsed.date();
-	const auto time = QLocale().toString(
-		parsed.time(),
-		QLocale::ShortFormat);
+	const auto time = Ovygram::FormatTime(parsed.time());
 	const auto today = QDateTime::currentDateTime().date();
 	const auto text = (date == today)
 		? tr::lng_context_sent_today(tr::now, lt_time, time)

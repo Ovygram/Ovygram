@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/extra_features.h"
 #endif
+#include "ovygram/time_format.h"
 
 #include "api/api_premium.h"
 #include "api/api_sensitive_content.h"
@@ -9016,9 +9017,7 @@ PreparedServiceText HistoryItem::prepareCallScheduledText(
 				tr::marked);
 		}
 	};
-	const auto time = QLocale().toString(
-		scheduled.time(),
-		QLocale::ShortFormat);
+	const auto time = Ovygram::FormatTime(scheduled.time());
 	const auto prepareGeneric = [&] {
 		prepareWithDate(tr::lng_group_call_starts_date(
 			tr::now,

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "ovygram/time_format.h"
 
 #include "core/ui_integration.h"
 
@@ -260,13 +261,11 @@ const auto kBadPrefix = u"http://"_q;
 			dateTime.time(),
 			QLocale::LongFormat));
 	} else if (hasShortTime) {
-		parts.push_back(locale.toString(
-			dateTime.time(),
-			QLocale::ShortFormat));
+		parts.push_back(Ovygram::FormatTime(dateTime.time(), locale));
 	}
 	auto text = parts.join(u" "_q);
 	if (text.isEmpty()) {
-		text = locale.toString(dateTime, QLocale::ShortFormat);
+		text = Ovygram::FormatDateTimeShort(dateTime, locale);
 	}
 	return { text, 0 };
 }

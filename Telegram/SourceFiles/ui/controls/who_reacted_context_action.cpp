@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/call_delayed.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "ui/chat/group_call_userpics.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/image/image_prepare.h"
@@ -653,9 +654,7 @@ void WhenAction::resolveMinWidth() {
 		+ st::whenReadShowPadding.right();
 
 	const auto sampleDate = QDate::currentDate();
-	const auto sampleTime = QLocale().toString(
-		QTime::currentTime(),
-		QLocale::ShortFormat);
+	const auto sampleTime = Ovygram::FormatTime(QTime::currentTime());
 	const auto maxTextWidth = added + std::max({
 		width(tr::lng_contacts_loading(tr::now)),
 		(width(tr::lng_context_read_hidden(tr::now))

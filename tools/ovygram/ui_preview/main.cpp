@@ -17,6 +17,7 @@
 #include "ovygram/plugin_proxy_view.h"
 #include "ovygram/stacked_drafts_view.h"
 #include "ovygram/telemetry_view.h"
+#include "ovygram/time_format.h"
 #include "plugin_list.h"
 #include "ui/effects/animations.h"
 #include "ui/emoji_config.h"
@@ -501,12 +502,16 @@ public:
 			showMessageInfoMenu();
 			finishSoon();
 		} else if (_scenario.startsWith(u"extra-features"_q)) {
+			if (_scenario == u"extra-features-forwarded-date"_q) {
+				_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)] = true;
+				_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)] = true;
+			}
 			auto layer = object_ptr<SettingsLayer>(&_layers,
 				Ovygram::Tr(u"Extra features", u"Дополнительные функции"), 520, false);
 			const auto list = layer->content();
 			Ovygram::BuildExtraFeatures(
 				list,
-				_scenario == u"extra-features"_q,
+				_scenario != u"extra-features-linux"_q,
 				[this](Ovygram::ExtraFeature feature) {
 					return _featureValues[int(feature)].value();
 				},
@@ -516,8 +521,25 @@ public:
 				[this](auto build) {
 					_layers.showBox(Box(std::move(build)),
 						Ui::LayerOption::KeepOther, anim::type::instant);
+				},
+				[this] {
+					return _forwardedDateOptions.value();
+				},
+				[this](Ovygram::ForwardedDateOptions options) {
+					_forwardedDateOptions = options;
 				});
 			_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+			if (_scenario == u"extra-features-forwarded-date"_q) {
+				_layers.showBox(Box([this](not_null<Ui::GenericBox*> box) {
+					Ovygram::BuildForwardedDateSettingsBox(
+						box,
+						_forwardedDateOptions.value(),
+						[this](Ovygram::ForwardedDateOptions options) {
+							_forwardedDateOptions = options;
+						},
+						_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].value());
+				}), Ui::LayerOption::KeepOther, anim::type::instant);
+			}
 			finishSoon();
 		} else if (_scenario == u"history-start"_q) {
 			_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
@@ -1173,7 +1195,8 @@ private:
 	int _settingsOptionSequence = 0;
 	QString _settingsFocusField;
 	QStringList _messageMenuActivations;
-	std::array<rpl::variable<bool>, 5> _featureValues;
+	std::array<rpl::variable<bool>, 7> _featureValues;
+	rpl::variable<Ovygram::ForwardedDateOptions> _forwardedDateOptions;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	uint64 _forwardSelectedAccount = 0;
 	bool _telemetryEnabled = true;
@@ -2046,6 +2069,33 @@ void Preview::runPreviewAction(int index) {
 
 void Preview::verify() {
 	if (_scenario.startsWith(u"extra-features"_q)) {
+		Check(Ovygram::AddSecondsToTimeFormat(u"HH:mm"_q) == u"HH:mm:ss"_q,
+			"24-hour time format did not receive seconds.");
+		Check(Ovygram::AddSecondsToTimeFormat(u"h:mm AP"_q) == u"h:mm:ss AP"_q,
+			"12-hour time format did not receive seconds.");
+		Check(Ovygram::AddSecondsToTimeFormat(u"HH.mm"_q) == u"HH.mm.ss"_q,
+			"Dot-separated time format did not preserve separator.");
+		Check(Ovygram::AddSecondsToTimeFormat(u"HH:mm:ss"_q) == u"HH:mm:ss"_q,
+			"Seconds were duplicated in time format.");
+		if (_scenario == u"extra-features-forwarded-date"_q) {
+			const auto headerBadge = Ovygram::Tr(u"Header with badge", u"Шапка с бейджем");
+			const auto alwaysFull = Ovygram::Tr(
+				u"Always show full date",
+				u"Всегда показывать полную дату");
+			Check(ByName(this, headerBadge) && ByName(this, alwaysFull),
+				"Forwarded date settings box controls are missing.");
+			Click(this, headerBadge);
+			Check(_forwardedDateOptions.current().style
+				== Ovygram::ForwardedDateStyle::HeaderBadge,
+				"Selecting a forwarded date style did not update options.");
+			Click(this, alwaysFull);
+			Check(!_forwardedDateOptions.current().alwaysFull,
+				"Toggling full date option did not update options.");
+			Click(this, alwaysFull);
+			Check(_forwardedDateOptions.current().alwaysFull,
+				"Re-enabling full date option did not update options.");
+			return;
+		}
 		const auto forwarding = Ovygram::Tr(u"Forward from another account",
 			u"Пересылка с другого аккаунта");
 		const auto capture = Ovygram::Tr(u"Hide window from capture",
@@ -2054,11 +2104,51 @@ void Preview::verify() {
 			u"Показывать адрес подозрительных ссылок");
 		const auto polls = Ovygram::Tr(u"Poll results before voting",
 			u"Результаты опросов до голосования");
+		const auto seconds = Ovygram::Tr(u"Show seconds in timestamps",
+			u"Показывать секунды в метках времени");
+		const auto forwardedDate = Ovygram::Tr(
+			u"Original date on forwarded messages",
+			u"Дата пересланного сообщения");
+		const auto forwardedToggle = Ovygram::Tr(
+			u"Toggle original date on forwarded messages",
+			u"Переключить дату пересланного сообщения");
 		const auto save = Ovygram::Tr(u"Copy and forward content",
 			u"Копирование и пересылка контента");
 		Check(ByName(this, forwarding) && ByName(this, links) && ByName(this, polls)
-			&& ByName(this, save),
+			&& ByName(this, seconds) && ByName(this, forwardedDate)
+			&& ByName(this, forwardedToggle) && ByName(this, save),
 			"Extra feature switches are missing.");
+		Check(!_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].current(),
+			"Timestamp seconds must start off.");
+		Click(this, seconds);
+		Check(_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].current(),
+			"Timestamp seconds switch did not enable.");
+		Click(this, seconds);
+		Check(!_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].current(),
+			"Timestamp seconds switch did not disable.");
+		Check(!_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)].current(),
+			"Forwarded original date must start off.");
+		Click(this, forwardedToggle);
+		Check(_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)].current(),
+			"Clicking the forwarded date toggle did not enable the feature.");
+		Click(this, forwardedToggle);
+		Check(!_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)].current(),
+			"Clicking the forwarded date toggle did not disable the feature.");
+		Click(this, forwardedDate);
+		Check(!_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)].current(),
+			"Clicking the forwarded date row must not flip the toggle.");
+		const auto twoLines = Ovygram::Tr(
+			u"Two lines (header and date)",
+			u"Две строки (шапка и дата)");
+		const auto done = Ovygram::Tr(u"Done", u"Готово");
+		Check(ByName(this, twoLines) && ByName(this, done),
+			"Clicking the forwarded date row did not open its settings box.");
+		Click(this, twoLines);
+		Check(_forwardedDateOptions.current().style == Ovygram::ForwardedDateStyle::TwoLines,
+			"Selecting a style in the forwarded date box did not persist.");
+		Click(this, done);
+		_layers.finishAnimating();
+		QApplication::processEvents();
 		Check(!_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
 			"The link setting should start off.");
 		Click(this, links);
@@ -2067,7 +2157,7 @@ void Preview::verify() {
 		Click(this, links);
 		Check(!_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
 			"The link switch did not turn off.");
-		Check(bool(ByName(this, capture)) == (_scenario == u"extra-features"_q),
+		Check(bool(ByName(this, capture)) == (_scenario != u"extra-features-linux"_q),
 			"The capture switch must match platform capability.");
 		Check(!_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
 			"Protected media save must start off.");
@@ -2525,7 +2615,8 @@ int main(int argc, char **argv) {
 			u"message-info"_q, u"message-info-protected"_q, u"message-info-video"_q,
 			u"message-info-voice"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
 			u"extra-features"_q, u"extra-features-linux"_q,
-			u"extra-features-warning"_q, u"history-start"_q,
+			u"extra-features-warning"_q, u"extra-features-forwarded-date"_q,
+			u"history-start"_q,
 			u"inline-poll-results"_q, u"inline-poll-results-hidden"_q,
 			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");

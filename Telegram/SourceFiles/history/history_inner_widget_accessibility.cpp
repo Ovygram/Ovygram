@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "ovygram/time_format.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -290,7 +291,7 @@ QString MessageAccessibilityName(
 	statusParts.push_back(
 		tr::lng_schedule_at(tr::now)
 		+ u" "_q
-		+ QLocale().toString(dateTime.time(), QLocale::ShortFormat));
+		+ Ovygram::FormatTime(dateTime.time()));
 	if (const auto views = item->Get<HistoryMessageViews>()) {
 		if (views->views.count >= 0) {
 			statusParts.push_back(
@@ -695,7 +696,7 @@ QString MessageSubItemValue(
 		const auto dateTime = view->dateTime();
 		return tr::lng_schedule_at(tr::now)
 			+ u" "_q
-			+ QLocale().toString(dateTime.time(), QLocale::ShortFormat);
+			+ Ovygram::FormatTime(dateTime.time());
 	}
 	case MessageSubItem::Reactions: {
 		const auto &reactions = data->reactions();
@@ -1065,7 +1066,7 @@ QString MessageSubItemValue(
 		}
 		if (fwd->originalDate) {
 			const auto dt = base::unixtime::parse(fwd->originalDate);
-			return QLocale().toString(dt, QLocale::ShortFormat);
+			return Ovygram::FormatDateTimeShort(dt);
 		}
 		return {};
 	}

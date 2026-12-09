@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "info/polls/info_polls_results_widget.h"
+#include "ovygram/time_format.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/controls/peer_list_dummy.h"
@@ -132,9 +133,7 @@ void VoterRow::computeTexts() {
 	const auto nowDate = base::unixtime::parse(
 		base::unixtime::now()).date();
 	const auto voteDate = parsed.date();
-	_timeText = QLocale().toString(
-		parsed.time(),
-		QLocale::ShortFormat);
+	_timeText = Ovygram::FormatTime(parsed.time());
 	_timeWidth = st::pollResultsVoteTimeFont->width(_timeText);
 	if (voteDate == nowDate) {
 		return;

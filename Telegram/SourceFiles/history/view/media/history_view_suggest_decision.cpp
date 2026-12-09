@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
+#include "ovygram/time_format.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
@@ -206,9 +207,7 @@ auto GenerateSuggestDecisionMedia(
 								date.date(),
 								QLocale::ShortFormat),
 							lt_time,
-							QLocale().toString(
-								date.time(),
-								QLocale::ShortFormat))),
+							Ovygram::FormatTime(date.time()))),
 						tr::marked)),
 				(price
 					? st::chatSuggestInfoMiddleMargin

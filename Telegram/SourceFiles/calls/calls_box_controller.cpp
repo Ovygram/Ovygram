@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "data/data_changes.h"
+#include "ovygram/time_format.h"
 #include "data/data_channel.h"
 #include "data/data_group_call.h"
 #include "data/data_media_types.h"
@@ -440,7 +441,7 @@ void BoxController::Row::refreshStatus() {
 		return;
 	}
 	auto text = [this] {
-		auto time = QLocale().toString(ItemDateTime(_items.front()).time(), QLocale::ShortFormat);
+		auto time = Ovygram::FormatTime(ItemDateTime(_items.front()).time());
 		auto today = QDateTime::currentDateTime().date();
 		if (_date == today) {
 			return tr::lng_call_box_status_today(tr::now, lt_time, time);

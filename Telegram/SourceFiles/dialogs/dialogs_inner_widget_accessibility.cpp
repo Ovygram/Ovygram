@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
+#include "ovygram/time_format.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_entry.h"
 #include "dialogs/dialogs_row.h"
@@ -153,9 +154,7 @@ namespace {
 		if (dateTime.date() == now.date()) {
 			timeText = tr::lng_schedule_at(tr::now)
 				+ u" "_q
-				+ QLocale().toString(
-					dateTime.time(),
-					QLocale::ShortFormat);
+				+ Ovygram::FormatTime(dateTime.time());
 		} else {
 			timeText = Ui::FormatDateTime(dateTime);
 		}
@@ -507,9 +506,7 @@ QString SubItemValue(
 		}
 		const auto now = QDateTime::currentDateTime();
 		if (dateTime.date() == now.date()) {
-			return QLocale().toString(
-				dateTime.time(),
-				QLocale::ShortFormat);
+			return Ovygram::FormatTime(dateTime.time());
 		}
 		return Ui::FormatDateTime(dateTime);
 	}
