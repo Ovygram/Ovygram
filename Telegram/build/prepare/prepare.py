@@ -186,7 +186,7 @@ envForThirdPartyKey = hashlib.sha1(envForThirdPartyKeyString.encode('utf-8')).he
 modifiedEnv = os.environ.copy()
 if mac and macRelease:
     modifiedEnv.pop('TOOLCHAINS', None)
-    modifiedEnv['PREPARE_DIR'] = scriptPath
+modifiedEnv['PREPARE_DIR'] = scriptPath
 for key in environment:
     modifiedEnv[key] = environment[key]
 if win and 'NoDefaultCurrentDirectoryInExePath' in modifiedEnv:
@@ -1984,8 +1984,12 @@ version: 4
     git checkout FETCH_HEAD
 """)
 
+# Refresh the Serde pin without moving the upstream wallet-engine source revision.
+# Version both stages with this patch so a restored cache cannot skip it.
+walletEngineSerdePatchHash = computeFileHash(
+    os.path.join(scriptPath, 'wallet-engine-serde.patch'))
 stage('wallet-engine', """
-version: 4
+version: 4.""" + walletEngineSerdePatchHash + """
 depends:patches/wallet-engine.patch
 win:
     SET "GIT_LFS_SKIP_SMUDGE=1"
@@ -1998,6 +2002,7 @@ win_mac:
     git fetch --depth=1 origin """ + walletEngineRevision + """
     git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+    git apply "$PREPARE_DIR/wallet-engine-serde.patch"
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
@@ -2055,7 +2060,7 @@ stage('tmarkdown', """
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
-version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
+version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + '.' + walletEngineSerdePatchHash + """
 depends:patches/wallet-engine.patch
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
