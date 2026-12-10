@@ -7,7 +7,8 @@
 
 namespace Ovygram {
 
-#if defined(OVYGRAM_ENABLED) || defined(OVYGRAM_UI_PREVIEW)
+// The Ovygram app can supply its settings reader; other consumers use short time.
+void SetTimestampSecondsReader(bool (*reader)());
 
 [[nodiscard]] QString AddSecondsToTimeFormat(const QString &format);
 
@@ -32,21 +33,5 @@ namespace Ovygram {
 	bool withSeconds,
 	bool alwaysFull,
 	const QLocale &locale = QLocale());
-
-#else // OVYGRAM_ENABLED || OVYGRAM_UI_PREVIEW
-
-[[nodiscard]] inline QString FormatTime(
-		const QTime &time,
-		const QLocale &locale = QLocale()) {
-	return locale.toString(time, QLocale::ShortFormat);
-}
-
-[[nodiscard]] inline QString FormatDateTimeShort(
-		const QDateTime &dateTime,
-		const QLocale &locale = QLocale()) {
-	return locale.toString(dateTime, QLocale::ShortFormat);
-}
-
-#endif // OVYGRAM_ENABLED || OVYGRAM_UI_PREVIEW
 
 } // namespace Ovygram

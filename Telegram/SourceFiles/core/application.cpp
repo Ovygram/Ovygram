@@ -12,8 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #ifdef OVYGRAM_ENABLED
 #include "api/api_plugins.h"
 #include "core/plugin_runtime.h"
+#include "ovygram/extra_features.h"
 #include "ovygram/i18n.h"
 #include "ovygram/telemetry.h"
+#include "ovygram/time_format.h"
 #endif
 
 #include "data/data_abstract_structure.h"
@@ -331,6 +333,12 @@ Application::~Application() {
 }
 
 void Application::run() {
+#ifdef OVYGRAM_ENABLED
+	Ovygram::SetTimestampSecondsReader([] {
+		return Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::TimestampSeconds);
+	});
+#endif // OVYGRAM_ENABLED
+
 	// Depends on OpenSSL on macOS, so on ThirdParty::start().
 	// Depends on notifications settings.
 	_notifications = std::make_unique<Window::Notifications::System>();

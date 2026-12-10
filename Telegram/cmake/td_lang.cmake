@@ -4,6 +4,18 @@
 # For license and copyright information please follow this link:
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
+# Keep one formatter implementation for Telegram and standalone consumers of
+# td_lang/td_ui, regardless of their private compile definitions.
+add_library(td_time_format STATIC)
+init_non_host_target(td_time_format)
+nice_target_sources(td_time_format ${src_loc}
+PRIVATE
+    ovygram/time_format.cpp
+    ovygram/time_format.h
+)
+target_include_directories(td_time_format PRIVATE ${src_loc})
+target_link_libraries(td_time_format PRIVATE desktop-app::external_qt)
+
 add_library(td_lang OBJECT)
 init_non_host_target(td_lang)
 add_library(tdesktop::td_lang ALIAS td_lang)
@@ -35,5 +47,6 @@ PUBLIC
 
 target_link_libraries(td_lang
 PUBLIC
+    td_time_format
     desktop-app::lib_ui
 )

@@ -1,10 +1,22 @@
 #include "ovygram/time_format.h"
 
-#ifndef OVYGRAM_UI_PREVIEW
-#include "ovygram/extra_features.h"
-#endif // !OVYGRAM_UI_PREVIEW
+#include <atomic>
 
 namespace Ovygram {
+namespace {
+
+std::atomic<bool (*)()> TimestampSecondsReader = nullptr;
+
+[[nodiscard]] bool TimestampSecondsEnabled() {
+	const auto reader = TimestampSecondsReader.load(std::memory_order_relaxed);
+	return reader && reader();
+}
+
+} // namespace
+
+void SetTimestampSecondsReader(bool (*reader)()) {
+	TimestampSecondsReader.store(reader, std::memory_order_relaxed);
+}
 
 QString AddSecondsToTimeFormat(const QString &format) {
 	auto inQuote = false;
@@ -41,7 +53,7 @@ QString AddSecondsToTimeFormat(const QString &format) {
 		? QChar('.')
 		: QChar(':');
 	auto result = format;
-	result.insert(minuteEnd, QString(separator) + u"ss"_q);
+	result.insert(minuteEnd, QString(separator) + QStringLiteral("ss"));
 	return result;
 }
 
@@ -70,27 +82,13 @@ QString FormatDateTimeShort(
 }
 
 QString FormatTime(const QTime &time, const QLocale &locale) {
-#ifdef OVYGRAM_UI_PREVIEW
-	return FormatTime(time, false, locale);
-#else // OVYGRAM_UI_PREVIEW
-	return FormatTime(
-		time,
-		ExtraFeatureEnabled(ExtraFeature::TimestampSeconds),
-		locale);
-#endif // OVYGRAM_UI_PREVIEW
+	return FormatTime(time, TimestampSecondsEnabled(), locale);
 }
 
 QString FormatDateTimeShort(
 		const QDateTime &dateTime,
 		const QLocale &locale) {
-#ifdef OVYGRAM_UI_PREVIEW
-	return FormatDateTimeShort(dateTime, false, locale);
-#else // OVYGRAM_UI_PREVIEW
-	return FormatDateTimeShort(
-		dateTime,
-		ExtraFeatureEnabled(ExtraFeature::TimestampSeconds),
-		locale);
-#endif // OVYGRAM_UI_PREVIEW
+	return FormatDateTimeShort(dateTime, TimestampSecondsEnabled(), locale);
 }
 
 QString FormatForwardedDate(
@@ -102,7 +100,9 @@ QString FormatForwardedDate(
 	if (!alwaysFull && dateTime.date() == QDate::currentDate()) {
 		return timeText;
 	}
-	return dateTime.date().toString(u"dd.MM.yy"_q) + QChar(' ') + timeText;
+	return dateTime.date().toString(QStringLiteral("dd.MM.yy"))
+		+ QChar(' ')
+		+ timeText;
 }
 
 } // namespace Ovygram
