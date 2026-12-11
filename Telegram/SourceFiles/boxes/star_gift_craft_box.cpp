@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
-#include "base/random.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_auction_box.h"
@@ -675,7 +674,7 @@ void AddCraftGiftsList(
 void ShowSelectGiftBox(
 		not_null<Window::SessionController*> controller,
 		uint64 giftId,
-		Fn<void(GiftForCraft)> chosen,
+		Fn<bool(GiftForCraft)> chosen,
 		std::vector<GiftForCraft> selected,
 		Fn<void()> boxClosed,
 		bool firstSlot,
@@ -690,6 +689,7 @@ void ShowSelectGiftBox(
 		Data::CraftGiftsDescriptor craft;
 		Data::ResaleGiftsDescriptor resale;
 		int pending = 0;
+		bool closed = false;
 
 		rpl::lifetime craftLifetime;
 		rpl::lifetime resaleLifetime;
@@ -703,25 +703,31 @@ void ShowSelectGiftBox(
 		box->setTitle(tr::lng_gift_craft_select_title());
 		box->setWidth(st::boxWideWidth);
 
-		box->boxClosing() | rpl::on_next(boxClosed, box->lifetime());
+		box->boxClosing() | rpl::on_next([=] {
+			state->closed = true;
+			boxClosed();
+		}, box->lifetime());
 
 		AddSubsectionTitle(
 			box->verticalLayout(),
 			tr::lng_gift_craft_select_your());
 
 		using UniqueGiftPtr = std::shared_ptr<Data::UniqueGift>;
+		const auto refused = [=](UniqueGiftPtr gift) {
+			return ShowCraftLaterError(box->uiShow(), gift)
+				|| (firstSlot
+					&& ShowCraftAddressError(
+						box->uiShow(),
+						session,
+						gift));
+		};
 		const auto choose = [=](UniqueGiftPtr gift) {
-			if (ShowCraftLaterError(box->uiShow(), gift)) {
-				return;
-			} else if (firstSlot
-				&& ShowCraftAddressError(
-					box->uiShow(),
-					session,
-					gift)) {
-				return;
+			if (state->closed || refused(gift)) {
+				return false;
 			}
-			chosen(GiftForCraft{ .unique = gift });
+			const auto result = chosen(GiftForCraft{ .unique = gift });
 			box->closeBox();
+			return result;
 		};
 		const auto got = crl::guard(box, choose);
 
@@ -745,7 +751,9 @@ void ShowSelectGiftBox(
 				box->verticalLayout(),
 				state->resale,
 				resaleOptions,
-				got);
+				got,
+				nullptr,
+				refused);
 		}
 
 		box->addButton(tr::lng_box_ok(), [=] {
@@ -1222,6 +1230,7 @@ void Craft(
 		ShowSelectGiftBox(controller, giftId, [=](GiftForCraft chosen) {
 			ShowGiftCraftBox(controller, { chosen }, false);
 			closeCurrent();
+			return true;
 		}, {}, [=] { *requested = false; }, true);
 	};
 	StartCraftAnimation(
@@ -1446,6 +1455,7 @@ void MakeCraftContent(
 				copy.push_back(chosen);
 			}
 			state->chosen = std::move(copy);
+			return true;
 		};
 		const auto first = (state->requestingIndex == 0);
 		ShowSelectGiftBox(
@@ -1675,6 +1685,7 @@ void StartCraftFrom(
 	}
 	const auto withPrimary = [=](GiftForCraft primary) {
 		ShowGiftCraftBox(controller, { primary, initial }, false);
+		return true;
 	};
 	ShowSelectGiftBox(
 		controller,

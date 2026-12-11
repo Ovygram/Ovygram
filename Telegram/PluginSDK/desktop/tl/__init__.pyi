@@ -91,6 +91,16 @@ class account:
         phone_code: str
         def __init__(self, *, phone_code_hash: str, phone_code: str) -> None: ...
 
+    class confirmSimBind(TLObject):
+        phone_code_hash: str
+        phone_code: str
+        sim: TLObject | None
+        def __init__(self, *, phone_code_hash: str, phone_code: str, sim: TLObject | None = ...) -> None: ...
+
+    class confirmSimBindOutbound(TLObject):
+        token: str
+        def __init__(self, *, token: str) -> None: ...
+
     class connectedBots(TLObject):
         connected_bots: list[TLObject]
         users: list[TLObject]
@@ -292,6 +302,9 @@ class account:
         types: list[TLObject]
         def __init__(self, *, types: list[TLObject]) -> None: ...
 
+    class getSimBindState(TLObject):
+        def __init__(self) -> None: ...
+
     class getTheme(TLObject):
         format: str
         theme: TLObject
@@ -433,6 +446,23 @@ class account:
         reason: TLObject
         message: str
         def __init__(self, *, peer: TLObject, photo_id: TLObject, reason: TLObject, message: str) -> None: ...
+
+    class reportSimBindDiagnostics(TLObject):
+        events: list[TLObject]
+        def __init__(self, *, events: list[TLObject]) -> None: ...
+
+    class reportSimState(TLObject):
+        sim_present: bool
+        sim_changed: bool
+        sim: TLObject | None
+        def __init__(self, *, sim_present: bool = ..., sim_changed: bool = ..., sim: TLObject | None = ...) -> None: ...
+
+    class requestSimBind(TLObject):
+        settings: TLObject
+        def __init__(self, *, settings: TLObject) -> None: ...
+
+    class requestSimBindOutbound(TLObject):
+        def __init__(self) -> None: ...
 
     class resendPasswordEmail(TLObject):
         def __init__(self) -> None: ...
@@ -600,6 +630,21 @@ class account:
     class setReactionsNotifySettings(TLObject):
         settings: TLObject
         def __init__(self, *, settings: TLObject) -> None: ...
+
+    class simBindChallenge(TLObject):
+        token: str
+        expires: int
+        numbers: list[str]
+        def __init__(self, *, token: str, expires: int, numbers: list[str]) -> None: ...
+
+    class simBindState(TLObject):
+        bound: bool
+        primary: bool
+        weak: bool
+        required: bool
+        restricted: bool
+        until_date: int | None
+        def __init__(self, *, bound: bool = ..., primary: bool = ..., weak: bool = ..., required: bool = ..., restricted: bool = ..., until_date: int | None = ...) -> None: ...
 
     class takeout(TLObject):
         id: int
@@ -1239,6 +1284,7 @@ class authorization(TLObject):
     encrypted_requests_disabled: bool
     call_requests_disabled: bool
     unconfirmed: bool
+    sim_bind_primary: bool
     hash: int
     device_model: str
     platform: str
@@ -1251,7 +1297,7 @@ class authorization(TLObject):
     ip: str
     country: str
     region: str
-    def __init__(self, *, current: bool = ..., official_app: bool = ..., password_pending: bool = ..., encrypted_requests_disabled: bool = ..., call_requests_disabled: bool = ..., unconfirmed: bool = ..., hash: int, device_model: str, platform: str, system_version: str, api_id: int, app_name: str, app_version: str, date_created: int, date_active: int, ip: str, country: str, region: str) -> None: ...
+    def __init__(self, *, current: bool = ..., official_app: bool = ..., password_pending: bool = ..., encrypted_requests_disabled: bool = ..., call_requests_disabled: bool = ..., unconfirmed: bool = ..., sim_bind_primary: bool = ..., hash: int, device_model: str, platform: str, system_version: str, api_id: int, app_name: str, app_version: str, date_created: int, date_active: int, ip: str, country: str, region: str) -> None: ...
 
 class autoDownloadSettings(TLObject):
     disabled: bool
@@ -4067,16 +4113,18 @@ class feed:
         def __init__(self, *, peer: TLObject, msg_id: int) -> None: ...
 
     class feedMessages(TLObject):
+        settings: TLObject
         max_position: TLObject | None
         min_position: TLObject | None
         read_max_position: TLObject | None
         messages: list[TLObject]
         chats: list[TLObject]
         users: list[TLObject]
-        def __init__(self, *, max_position: TLObject | None = ..., min_position: TLObject | None = ..., read_max_position: TLObject | None = ..., messages: list[TLObject], chats: list[TLObject], users: list[TLObject]) -> None: ...
+        def __init__(self, *, settings: TLObject, max_position: TLObject | None = ..., min_position: TLObject | None = ..., read_max_position: TLObject | None = ..., messages: list[TLObject], chats: list[TLObject], users: list[TLObject]) -> None: ...
 
     class feedMessagesNotModified(TLObject):
-        def __init__(self) -> None: ...
+        settings: TLObject
+        def __init__(self, *, settings: TLObject) -> None: ...
 
     class forYouFeed(TLObject):
         items: list[TLObject]
@@ -4088,13 +4136,14 @@ class feed:
     class getFeed(TLObject):
         offset_to_max_read: bool
         filter_id: int
+        settings: TLObject | None
         offset_position: TLObject | None
         add_offset: int
         limit: int
         max_position: TLObject | None
         min_position: TLObject | None
         hash: int
-        def __init__(self, *, offset_to_max_read: bool = ..., filter_id: int, offset_position: TLObject | None = ..., add_offset: int, limit: int, max_position: TLObject | None = ..., min_position: TLObject | None = ..., hash: int) -> None: ...
+        def __init__(self, *, offset_to_max_read: bool = ..., filter_id: int, settings: TLObject | None = ..., offset_position: TLObject | None = ..., add_offset: int, limit: int, max_position: TLObject | None = ..., min_position: TLObject | None = ..., hash: int) -> None: ...
 
     class getForYou(TLObject):
         refresh: bool
@@ -4102,13 +4151,35 @@ class feed:
         limit: int
         def __init__(self, *, refresh: bool = ..., query: str | None = ..., limit: int) -> None: ...
 
+    class getHiddenChannels(TLObject):
+        query: str | None
+        offset: str
+        limit: int
+        def __init__(self, *, query: str | None = ..., offset: str, limit: int) -> None: ...
+
     class getInterestCategories(TLObject):
         hash: int
         def __init__(self, *, hash: int) -> None: ...
 
+    class getSettings(TLObject):
+        def __init__(self) -> None: ...
+
     class getSponsoredMessages(TLObject):
         for_you: bool
         def __init__(self, *, for_you: bool = ...) -> None: ...
+
+    class hiddenChannel(TLObject):
+        peer: TLObject
+        hidden_at: int
+        def __init__(self, *, peer: TLObject, hidden_at: int) -> None: ...
+
+    class hiddenChannels(TLObject):
+        count: int
+        items: list[TLObject]
+        chats: list[TLObject]
+        users: list[TLObject]
+        next_offset: str
+        def __init__(self, *, count: int, items: list[TLObject], chats: list[TLObject], users: list[TLObject], next_offset: str) -> None: ...
 
     class interestCategories(TLObject):
         categories: list[TLObject]
@@ -4135,9 +4206,32 @@ class feed:
         max_position: TLObject
         def __init__(self, *, filter_id: int, max_position: TLObject) -> None: ...
 
+    class setChannelHidden(TLObject):
+        channel: TLObject
+        hidden: bool
+        def __init__(self, *, channel: TLObject, hidden: bool) -> None: ...
+
+    class setExpandedView(TLObject):
+        expanded_view: bool
+        def __init__(self, *, expanded_view: bool) -> None: ...
+
+    class setForYouSettings(TLObject):
+        translate_to_lang: str | None
+        do_not_translate_langs: list[str] | None
+        def __init__(self, *, translate_to_lang: str | None = ..., do_not_translate_langs: list[str] | None = ...) -> None: ...
+
     class setInterestCategories(TLObject):
         category_ids: list[int]
         def __init__(self, *, category_ids: list[int]) -> None: ...
+
+    class setSelectedTab(TLObject):
+        open_added: bool
+        def __init__(self, *, open_added: bool) -> None: ...
+
+    class translatePosts(TLObject):
+        posts: list[TLObject]
+        to_lang: str
+        def __init__(self, *, posts: list[TLObject], to_lang: str) -> None: ...
 
 class feedItemInterestCategories(TLObject):
     def __init__(self) -> None: ...
@@ -4155,6 +4249,20 @@ class feedPosition(TLObject):
     peer: TLObject
     id: int
     def __init__(self, *, date: int, peer: TLObject, id: int) -> None: ...
+
+class feedSettings(TLObject):
+    exclude_archive: bool
+    open_added: bool
+    expanded_view: bool
+    filter_ids: list[int]
+    for_you_translate_to_lang: str | None
+    for_you_do_not_translate_langs: list[str] | None
+    def __init__(self, *, exclude_archive: bool = ..., open_added: bool = ..., expanded_view: bool = ..., filter_ids: list[int], for_you_translate_to_lang: str | None = ..., for_you_do_not_translate_langs: list[str] | None = ...) -> None: ...
+
+class feedSourcesSettings(TLObject):
+    exclude_archive: bool
+    filter_ids: list[int] | None
+    def __init__(self, *, exclude_archive: bool = ..., filter_ids: list[int] | None = ...) -> None: ...
 
 class fileHash(TLObject):
     offset: int
@@ -5096,6 +5204,15 @@ class inputFeedEvent(TLObject):
     random_id: int | None
     def __init__(self, *, peer: TLObject, msg_id: int, action: str, surface: str, recommendation_id: int | None = ..., recommendation_rank: int | None = ..., recommendation_role: str | None = ..., kind: str | None = ..., duration_ms: int | None = ..., event_time: int | None = ..., random_id: int | None = ...) -> None: ...
 
+class inputFeedPost(TLObject):
+    peer: TLObject
+    msg_id: int
+    def __init__(self, *, peer: TLObject, msg_id: int) -> None: ...
+
+class inputFeedPostText(TLObject):
+    text: TLObject
+    def __init__(self, *, text: TLObject) -> None: ...
+
 class inputFile(TLObject):
     id: int
     parts: int
@@ -5909,6 +6026,43 @@ class inputSendMessageRichMessageDraftAction(TLObject):
 class inputShareThemeGift(TLObject):
     stargift: TLObject
     def __init__(self, *, stargift: TLObject) -> None: ...
+
+class inputSimBindDiagnosticEvent(TLObject):
+    sim_present: bool
+    sim_changed: bool
+    event_id: str
+    correlation_id: str | None
+    trigger: str
+    network: str
+    client_date: int
+    subscriptions: list[TLObject] | None
+    active_subscription_count: int | None
+    background_seconds: int | None
+    check_duration_ms: int | None
+    reason: str | None
+    ui_event: str | None
+    local_bound_subscription_id: int | None
+    code_entry: str | None
+    retriever_result: str | None
+    retriever_error: str | None
+    cached_state_age_seconds: int | None
+    last_server_outcome: str | None
+    sim: TLObject | None
+    def __init__(self, *, sim_present: bool = ..., sim_changed: bool = ..., event_id: str, correlation_id: str | None = ..., trigger: str, network: str, client_date: int, subscriptions: list[TLObject] | None = ..., active_subscription_count: int | None = ..., background_seconds: int | None = ..., check_duration_ms: int | None = ..., reason: str | None = ..., ui_event: str | None = ..., local_bound_subscription_id: int | None = ..., code_entry: str | None = ..., retriever_result: str | None = ..., retriever_error: str | None = ..., cached_state_age_seconds: int | None = ..., last_server_outcome: str | None = ..., sim: TLObject | None = ...) -> None: ...
+
+class inputSimBindDiagnosticSubscription(TLObject):
+    subscription_id: int
+    slot_index: int | None
+    sim_state: int | None
+    home_mcc_mnc: str | None
+    def __init__(self, *, subscription_id: int, slot_index: int | None = ..., sim_state: int | None = ..., home_mcc_mnc: str | None = ...) -> None: ...
+
+class inputSimInfo(TLObject):
+    ambiguous: bool
+    subscription_id: int | None
+    carrier: str | None
+    ios_token: str | None
+    def __init__(self, *, ambiguous: bool = ..., subscription_id: int | None = ..., carrier: str | None = ..., ios_token: str | None = ...) -> None: ...
 
 class inputSingleMedia(TLObject):
     media: TLObject
@@ -14267,6 +14421,10 @@ class updateFolderPeers(TLObject):
     pts_count: int
     def __init__(self, *, folder_peers: list[TLObject], pts: int, pts_count: int) -> None: ...
 
+class updateForYouSettings(TLObject):
+    settings: TLObject
+    def __init__(self, *, settings: TLObject) -> None: ...
+
 class updateGeoLiveViewed(TLObject):
     peer: TLObject
     msg_id: int
@@ -14748,6 +14906,10 @@ class updateShortSentMessage(TLObject):
     entities: list[TLObject] | None
     ttl_period: int | None
     def __init__(self, *, out: bool = ..., id: int, pts: int, pts_count: int, date: int, media: TLObject | None = ..., entities: list[TLObject] | None = ..., ttl_period: int | None = ...) -> None: ...
+
+class updateSimBindState(TLObject):
+    state: TLObject
+    def __init__(self, *, state: TLObject) -> None: ...
 
 class updateSmsJob(TLObject):
     job_id: str

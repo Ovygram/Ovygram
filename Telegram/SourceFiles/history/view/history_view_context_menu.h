@@ -67,6 +67,13 @@ void AddMessageMenuAction(
 	Fn<void()> activate,
 	const style::icon *icon);
 
+void PopupAtHighlightedMessage(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<QWidget*> list,
+	QRect messageBounds,
+	bool rightAligned,
+	std::optional<int> reactionTop = std::nullopt);
+
 void InsertPollHiddenResultsLabel(not_null<Ui::PopupMenu*> menu);
 void InsertPollVoteRestrictionsLabel(
 	not_null<Ui::PopupMenu*> menu,

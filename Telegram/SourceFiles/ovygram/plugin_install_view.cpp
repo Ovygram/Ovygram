@@ -114,7 +114,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *) override {
-		auto painter = Painter(this);
+		auto painter = QPainter(this);
 		const auto over = (isOver() || isDown()) && !isDisabled();
 		if (over) {
 			const auto quality = PainterHighQualityEnabler(painter);

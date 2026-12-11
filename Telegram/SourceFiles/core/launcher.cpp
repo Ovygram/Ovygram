@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/sandbox.h"
 #include "core/version.h"
 #include "base/concurrent_timer.h"
-#include "base/options.h"
 
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/telemetry.h"
@@ -329,14 +328,15 @@ Launcher::Launcher(int argc, char *argv[])
 : _argc(argc)
 , _argv(argv)
 , _arguments(readArguments(_argc, _argv))
-, _baseIntegration(_argc, _argv)
+, _baseIntegration(new BaseIntegration(_argc, _argv))
 , _initialWorkingDir(QDir::currentPath() + '/') {
 	crl::toggle_fp_exceptions(true);
 
-	base::Integration::Set(&_baseIntegration);
+	base::Integration::Set(_baseIntegration);
 }
 
 Launcher::~Launcher() {
+	base::Integration::Set(nullptr);
 	InstanceSetter::Instance = nullptr;
 }
 

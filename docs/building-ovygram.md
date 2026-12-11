@@ -95,6 +95,7 @@ by hand from the revisions pinned in `Telegram/build/prepare/prepare.py`. The
 working directory here is `../deps`, and the commands run from the source root:
 
 ```sh
+source_root=$PWD
 mkdir -p ../deps && cd ../deps
 
 git clone https://github.com/tdlib/td.git tde2e
@@ -103,18 +104,19 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/inst
 cmake --build build && cmake --install build
 cd ..
 
-curl -fsSLO https://raw.githubusercontent.com/desktop-app/patches/cb0462cbe5e54f7db94d91a5986ecd32ce65943b/wallet-engine.patch
+curl -fsSLO https://raw.githubusercontent.com/desktop-app/patches/9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b/wallet-engine.patch
 git clone https://github.com/i582/wallet-engine.git
 cd wallet-engine
 git checkout e59e0d89d7ee90c388bf36e3334c5b276f396697
 git apply ../wallet-engine.patch
+git apply "$source_root/Telegram/build/prepare/wallet-engine-serde.patch"
 just build && just bindings-cpp
 install -Dm644 target/release/libwallet_engine.a -t install/lib/
 install -Dm644 bindings/cpp-experimental/* -t install/include/wallet_engine/
 cd ../..
 ```
 
-Packaged Telegram Desktop 7.5.1 builds need the `tinyasr`, `tinylid`, `tmath`
+Packaged Telegram Desktop 7.5.3 builds need the `tinyasr`, `tinylid`, `tmath`
 and `tmarkdown` libraries and their C headers. Use the revisions in
 `Telegram/build/prepare/prepare.py` and install the headers under the
 dependency include prefix expected by the upstream CMake targets.
@@ -200,7 +202,7 @@ dependency group. A Debug cache does not replace finished Release dependencies.
 Preparing all dependencies from scratch and compiling the client can together
 exceed 345 minutes, even if the compiler reports no errors.
 
-The v7.5.1 Windows Release workflow can seed all three dependency groups from
+The v7.5.3 Windows Release workflow can seed all three dependency groups from
 the v7.4.6 snapshots on a matching toolchain and workspace. The pinned recipe
 checks the stage keys and prepares updated Qt 6.12, Opus, FFmpeg, OpenAL,
 WebRTC and Rust dependencies. The Rust archive now includes `tmath` and
@@ -221,5 +223,5 @@ caches may not fit after a toolchain or recipe change.
 
 The `plugins` mode builds Ovygram, and `build` builds the unchanged pinned
 Telegram baseline. Their archive names for this version are
-`ovygram-0.1.2-7.5.1-win64-release.zip` and
-`upstream-baseline-7.5.1-win64-debug.zip` respectively.
+`ovygram-0.2.2-7.5.3-win64-release.zip` and
+`upstream-baseline-7.5.3-win64-debug.zip` respectively.

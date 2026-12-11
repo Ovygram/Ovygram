@@ -60,7 +60,7 @@ public:
 protected:
 	void paintEvent(QPaintEvent *e) override {
 		MenuButton::paintEvent(e);
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		const auto &icon = st::menuIconCustomize;
 		icon.paint(p, st().iconLeft, (height() - icon.height()) / 2, width());
 

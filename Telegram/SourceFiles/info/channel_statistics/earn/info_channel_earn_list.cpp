@@ -418,7 +418,7 @@ void InnerWidget::fill() {
 				}),
 				tr::rich),
 			st::boxDividerLabel);
-		label->setLink(1, std::make_shared<LambdaClickHandler>([=] {
+		const auto learnMore = std::make_shared<LambdaClickHandler>([=] {
 			_show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
 				box->setNoContentMargin(true);
 
@@ -446,7 +446,7 @@ void InnerWidget::fill() {
 						style::al_top);
 					widget->paintRequest(
 					) | rpl::on_next([=] {
-						auto p = Painter(widget);
+						auto p = QPainter(widget);
 						auto hq = PainterHighQualityEnabler(p);
 						p.setPen(Qt::NoPen);
 						p.setBrush(st::activeButtonBg);
@@ -494,7 +494,7 @@ void InnerWidget::fill() {
 							box->verticalLayout().get());
 						left->paintRequest(
 						) | rpl::on_next([=] {
-							auto p = Painter(left);
+							auto p = QPainter(left);
 							icon.paint(p, 0, 0, left->width());
 						}, left->lifetime());
 						left->resize(icon.size());
@@ -594,7 +594,8 @@ void InnerWidget::fill() {
 					box->addButton(std::move(button));
 				}
 			}));
-		}));
+		});
+		label->setLink(1, learnMore);
 		container->add(object_ptr<Ui::DividerLabel>(
 			container,
 			std::move(label),

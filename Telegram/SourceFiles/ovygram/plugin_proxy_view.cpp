@@ -45,7 +45,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		const auto quality = PainterHighQualityEnabler(p);
 		const auto over = (isOver() || isDown()) && !isDisabled();
 		const auto radius = st::settingsPluginNeutralButton.radius;
@@ -87,7 +87,7 @@ protected:
 				? st::settingsPluginNeutralButton.textFgOver
 				: st::settingsPluginNeutralButton.textFg);
 			const auto elided = font->elided(_text, textWidth);
-			p.drawTextLeft(textLeft, (height() - font->height) / 2, width(), elided);
+			Ui::DrawTextLeft(p, textLeft, (height() - font->height) / 2, width(), elided);
 		}
 
 		// Native vector dropdown chevron on the trailing edge.

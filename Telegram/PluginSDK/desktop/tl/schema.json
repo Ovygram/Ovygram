@@ -1,5 +1,5 @@
 {
-  "schema_sha256": "8a1c4c46f42ec4dc4ce837284494a98b019ae6e8cbcfcf710a39fccdb21dcf41",
+  "schema_sha256": "8d4e3e6ff6ab3c1ff76673d61b8c8d7070d99b62400c0d72a3954a742cdcdf63",
   "declarations": [
     {
       "name": "boolFalse",
@@ -10620,6 +10620,30 @@
       "function": false
     },
     {
+      "name": "updateSimBindState",
+      "id": 3316497093,
+      "fields": [
+        [
+          "state",
+          "account.SimBindState"
+        ]
+      ],
+      "result": "Update",
+      "function": false
+    },
+    {
+      "name": "updateForYouSettings",
+      "id": 3054970286,
+      "fields": [
+        [
+          "settings",
+          "FeedSettings"
+        ]
+      ],
+      "result": "Update",
+      "function": false
+    },
+    {
       "name": "updates.state",
       "id": 2775329342,
       "fields": [
@@ -13176,6 +13200,10 @@
         [
           "unconfirmed",
           "flags.5?true"
+        ],
+        [
+          "sim_bind_primary",
+          "flags.6?true"
         ],
         [
           "hash",
@@ -37929,18 +37957,27 @@
     },
     {
       "name": "feed.feedMessagesNotModified",
-      "id": 3675927811,
-      "fields": [],
+      "id": 3349255906,
+      "fields": [
+        [
+          "settings",
+          "FeedSettings"
+        ]
+      ],
       "result": "feed.FeedMessages",
       "function": false
     },
     {
       "name": "feed.feedMessages",
-      "id": 3707196601,
+      "id": 3044035860,
       "fields": [
         [
           "flags",
           "#"
+        ],
+        [
+          "settings",
+          "FeedSettings"
         ],
         [
           "max_position",
@@ -38231,6 +38268,338 @@
       "id": 887385256,
       "fields": [],
       "result": "WalletStakingAction",
+      "function": false
+    },
+    {
+      "name": "inputSimInfo",
+      "id": 2859716607,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "ambiguous",
+          "flags.1?true"
+        ],
+        [
+          "subscription_id",
+          "flags.0?int"
+        ],
+        [
+          "carrier",
+          "flags.2?string"
+        ],
+        [
+          "ios_token",
+          "flags.3?string"
+        ]
+      ],
+      "result": "InputSimInfo",
+      "function": false
+    },
+    {
+      "name": "inputSimBindDiagnosticSubscription",
+      "id": 619505180,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "subscription_id",
+          "int"
+        ],
+        [
+          "slot_index",
+          "flags.0?int"
+        ],
+        [
+          "sim_state",
+          "flags.1?int"
+        ],
+        [
+          "home_mcc_mnc",
+          "flags.2?string"
+        ]
+      ],
+      "result": "InputSimBindDiagnosticSubscription",
+      "function": false
+    },
+    {
+      "name": "inputSimBindDiagnosticEvent",
+      "id": 3394746102,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "sim_present",
+          "flags.11?true"
+        ],
+        [
+          "sim_changed",
+          "flags.12?true"
+        ],
+        [
+          "event_id",
+          "string"
+        ],
+        [
+          "correlation_id",
+          "flags.14?string"
+        ],
+        [
+          "trigger",
+          "string"
+        ],
+        [
+          "network",
+          "string"
+        ],
+        [
+          "client_date",
+          "int"
+        ],
+        [
+          "subscriptions",
+          "flags.0?Vector<InputSimBindDiagnosticSubscription>"
+        ],
+        [
+          "active_subscription_count",
+          "flags.1?int"
+        ],
+        [
+          "background_seconds",
+          "flags.2?int"
+        ],
+        [
+          "check_duration_ms",
+          "flags.3?int"
+        ],
+        [
+          "reason",
+          "flags.4?string"
+        ],
+        [
+          "ui_event",
+          "flags.5?string"
+        ],
+        [
+          "local_bound_subscription_id",
+          "flags.6?int"
+        ],
+        [
+          "code_entry",
+          "flags.7?string"
+        ],
+        [
+          "retriever_result",
+          "flags.8?string"
+        ],
+        [
+          "retriever_error",
+          "flags.15?string"
+        ],
+        [
+          "cached_state_age_seconds",
+          "flags.9?int"
+        ],
+        [
+          "last_server_outcome",
+          "flags.10?string"
+        ],
+        [
+          "sim",
+          "flags.13?InputSimInfo"
+        ]
+      ],
+      "result": "InputSimBindDiagnosticEvent",
+      "function": false
+    },
+    {
+      "name": "account.simBindState",
+      "id": 245892240,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "bound",
+          "flags.0?true"
+        ],
+        [
+          "primary",
+          "flags.1?true"
+        ],
+        [
+          "weak",
+          "flags.2?true"
+        ],
+        [
+          "required",
+          "flags.4?true"
+        ],
+        [
+          "restricted",
+          "flags.5?true"
+        ],
+        [
+          "until_date",
+          "flags.3?int"
+        ]
+      ],
+      "result": "account.SimBindState",
+      "function": false
+    },
+    {
+      "name": "account.simBindChallenge",
+      "id": 2047481077,
+      "fields": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "expires",
+          "int"
+        ],
+        [
+          "numbers",
+          "Vector<string>"
+        ]
+      ],
+      "result": "account.SimBindChallenge",
+      "function": false
+    },
+    {
+      "name": "feedSourcesSettings",
+      "id": 333913276,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "exclude_archive",
+          "flags.0?true"
+        ],
+        [
+          "filter_ids",
+          "flags.1?Vector<int>"
+        ]
+      ],
+      "result": "FeedSourcesSettings",
+      "function": false
+    },
+    {
+      "name": "feedSettings",
+      "id": 1913803262,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "exclude_archive",
+          "flags.0?true"
+        ],
+        [
+          "open_added",
+          "flags.1?true"
+        ],
+        [
+          "expanded_view",
+          "flags.4?true"
+        ],
+        [
+          "filter_ids",
+          "Vector<int>"
+        ],
+        [
+          "for_you_translate_to_lang",
+          "flags.2?string"
+        ],
+        [
+          "for_you_do_not_translate_langs",
+          "flags.3?Vector<string>"
+        ]
+      ],
+      "result": "FeedSettings",
+      "function": false
+    },
+    {
+      "name": "inputFeedPost",
+      "id": 2248684633,
+      "fields": [
+        [
+          "peer",
+          "InputPeer"
+        ],
+        [
+          "msg_id",
+          "int"
+        ]
+      ],
+      "result": "InputFeedPost",
+      "function": false
+    },
+    {
+      "name": "inputFeedPostText",
+      "id": 3955019726,
+      "fields": [
+        [
+          "text",
+          "TextWithEntities"
+        ]
+      ],
+      "result": "InputFeedPost",
+      "function": false
+    },
+    {
+      "name": "feed.hiddenChannel",
+      "id": 2984620228,
+      "fields": [
+        [
+          "peer",
+          "Peer"
+        ],
+        [
+          "hidden_at",
+          "int"
+        ]
+      ],
+      "result": "feed.HiddenChannel",
+      "function": false
+    },
+    {
+      "name": "feed.hiddenChannels",
+      "id": 173820154,
+      "fields": [
+        [
+          "count",
+          "int"
+        ],
+        [
+          "items",
+          "Vector<feed.HiddenChannel>"
+        ],
+        [
+          "chats",
+          "Vector<Chat>"
+        ],
+        [
+          "users",
+          "Vector<User>"
+        ],
+        [
+          "next_offset",
+          "string"
+        ]
+      ],
+      "result": "feed.HiddenChannels",
       "function": false
     },
     {
@@ -40903,6 +41272,104 @@
       "id": 2258663005,
       "fields": [],
       "result": "account.WebBrowserSettings",
+      "function": true
+    },
+    {
+      "name": "account.requestSimBind",
+      "id": 2412330887,
+      "fields": [
+        [
+          "settings",
+          "CodeSettings"
+        ]
+      ],
+      "result": "auth.SentCode",
+      "function": true
+    },
+    {
+      "name": "account.confirmSimBind",
+      "id": 1840987710,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "phone_code_hash",
+          "string"
+        ],
+        [
+          "phone_code",
+          "string"
+        ],
+        [
+          "sim",
+          "flags.0?InputSimInfo"
+        ]
+      ],
+      "result": "Updates",
+      "function": true
+    },
+    {
+      "name": "account.requestSimBindOutbound",
+      "id": 3838435038,
+      "fields": [],
+      "result": "account.SimBindChallenge",
+      "function": true
+    },
+    {
+      "name": "account.confirmSimBindOutbound",
+      "id": 4125468291,
+      "fields": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "result": "Updates",
+      "function": true
+    },
+    {
+      "name": "account.getSimBindState",
+      "id": 1317694125,
+      "fields": [],
+      "result": "Updates",
+      "function": true
+    },
+    {
+      "name": "account.reportSimState",
+      "id": 65628344,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "sim_present",
+          "flags.0?true"
+        ],
+        [
+          "sim_changed",
+          "flags.1?true"
+        ],
+        [
+          "sim",
+          "flags.2?InputSimInfo"
+        ]
+      ],
+      "result": "Updates",
+      "function": true
+    },
+    {
+      "name": "account.reportSimBindDiagnostics",
+      "id": 19231714,
+      "fields": [
+        [
+          "events",
+          "Vector<InputSimBindDiagnosticEvent>"
+        ]
+      ],
+      "result": "Updates",
       "function": true
     },
     {
@@ -55642,7 +56109,7 @@
     },
     {
       "name": "feed.getFeed",
-      "id": 2121717715,
+      "id": 2615316337,
       "fields": [
         [
           "flags",
@@ -55655,6 +56122,10 @@
         [
           "filter_id",
           "int"
+        ],
+        [
+          "settings",
+          "flags.4?FeedSourcesSettings"
         ],
         [
           "offset_position",
@@ -55794,6 +56265,113 @@
         ]
       ],
       "result": "messages.SponsoredMessages",
+      "function": true
+    },
+    {
+      "name": "feed.getSettings",
+      "id": 3359686087,
+      "fields": [],
+      "result": "FeedSettings",
+      "function": true
+    },
+    {
+      "name": "feed.setSelectedTab",
+      "id": 4230142936,
+      "fields": [
+        [
+          "open_added",
+          "Bool"
+        ]
+      ],
+      "result": "FeedSettings",
+      "function": true
+    },
+    {
+      "name": "feed.setExpandedView",
+      "id": 3499882935,
+      "fields": [
+        [
+          "expanded_view",
+          "Bool"
+        ]
+      ],
+      "result": "FeedSettings",
+      "function": true
+    },
+    {
+      "name": "feed.setForYouSettings",
+      "id": 3727098983,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "translate_to_lang",
+          "flags.0?string"
+        ],
+        [
+          "do_not_translate_langs",
+          "flags.1?Vector<string>"
+        ]
+      ],
+      "result": "FeedSettings",
+      "function": true
+    },
+    {
+      "name": "feed.translatePosts",
+      "id": 3872880990,
+      "fields": [
+        [
+          "posts",
+          "Vector<InputFeedPost>"
+        ],
+        [
+          "to_lang",
+          "string"
+        ]
+      ],
+      "result": "messages.TranslatedText",
+      "function": true
+    },
+    {
+      "name": "feed.getHiddenChannels",
+      "id": 3984324651,
+      "fields": [
+        [
+          "flags",
+          "#"
+        ],
+        [
+          "query",
+          "flags.0?string"
+        ],
+        [
+          "offset",
+          "string"
+        ],
+        [
+          "limit",
+          "int"
+        ]
+      ],
+      "result": "feed.HiddenChannels",
+      "function": true
+    },
+    {
+      "name": "feed.setChannelHidden",
+      "id": 513165041,
+      "fields": [
+        [
+          "channel",
+          "InputChannel"
+        ],
+        [
+          "hidden",
+          "Bool"
+        ]
+      ],
+      "result": "Bool",
       "function": true
     }
   ]
