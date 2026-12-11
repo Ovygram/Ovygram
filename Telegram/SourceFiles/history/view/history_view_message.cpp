@@ -3204,7 +3204,8 @@ void Message::paintForwardedInfo(
 				const auto y = trect.y() + textHeight + style::ConvertScale(1);
 				p.setFont(font);
 				p.setPen(stm->msgDateFg);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					trect.x(),
 					y,
 					width(),
@@ -3221,7 +3222,8 @@ void Message::paintForwardedInfo(
 					color);
 				p.setFont(font);
 				p.setPen(color);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					trect.x() + arrowWidth,
 					y,
 					width(),
@@ -3261,7 +3263,8 @@ void Message::paintForwardedInfo(
 					p.setFont(font);
 					p.setPen(fg);
 					const auto textAvail = std::max(0, bw - 2 * padX - arrowWidth);
-					p.drawTextLeft(
+					Ui::DrawTextLeft(
+						p,
 						bx + padX + arrowWidth,
 						textY,
 						width(),

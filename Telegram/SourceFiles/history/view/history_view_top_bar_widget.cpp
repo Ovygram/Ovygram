@@ -899,7 +899,12 @@ void TopBarWidget::paintStatus(
 	const auto peer = _activeChat.key.peer();
 	if (const auto replacement = Ovygram::PluginText::Get(peer, u"chat_subtitle"_q)) {
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(left, top, outerWidth, st::dialogsTextFont->elided(*replacement, availableWidth));
+		Ui::DrawTextLeft(
+			p,
+			left,
+			top,
+			outerWidth,
+			st::dialogsTextFont->elided(*replacement, availableWidth));
 		return;
 	}
 #endif // OVYGRAM_ENABLED
