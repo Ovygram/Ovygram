@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_sponsored.h"
 #include "platform/platform_file_utilities.h"
 #include "platform/platform_overlay_widget.h"
+#include "platform/platform_specific.h"
 #include "platform/platform_text_recognition.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
