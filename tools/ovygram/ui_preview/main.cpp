@@ -1,9 +1,9 @@
+#include "ovygram/chat_selection_badge.h"
 #include "base/integration.h"
 #include "QtCore/QUuid"
 #include "ovygram/keywords.h"
 #include "ovygram/feature_dialogs.h"
 #include "ovygram/call_bandwidth.h"
-#include "ovygram/secret_chats.h"
 #include "ovygram/keyword_view.h"
 #include "ovygram/experimental_ru.h"
 #include "base/event_filter.h"
@@ -514,28 +514,12 @@ public:
 		} else if (_scenario.startsWith(u"message-info"_q)) {
 			showMessageInfoMenu();
 			finishSoon();
-		} else if (_scenario == u"device"_q || _scenario == u"author-search"_q) {
-			_layers.showBox(Box([this](not_null<Ui::GenericBox*> box) {
-				if (_scenario == u"device"_q) {
-					Ovygram::DeviceBox(box, u"Desktop"_q, u"Linux"_q, {}, {},
-						[](QString model, QString os) {
-							Check(model == u"Desktop"_q && os == u"Linux"_q, "Invalid device");
-						});
-				} else {
-					Ovygram::AuthorSearchBox(box, [](QString user) {
-						Check(user == u"alex"_q, "Author name not normalized");
-					});
-				}
-			}), Ui::LayerOption::KeepOther, anim::type::instant);
-			finishSoon();
-		} else if (_scenario == u"secret-chats"_q) {
+		} else if (_scenario == u"device"_q) {
 			_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
-				const auto client = box->lifetime().make_state<Ovygram::SecretChats::Client>(
-					box, Ovygram::SecretChats::Config{ .userId = 42 });
-				client->receive({ {"@type", "user"}, {"id", 42}, {"@extra", "self"} });
-				client->receive({ {"@type", "updateNewChat"}, {"chat", QJsonObject{
-					{"title", "Alex"}, {"id", -33}, {"type", QJsonObject{
-						{"@type", "chatTypeSecret"}, {"secret_chat_id", 4} }} }} });
+				Ovygram::DeviceBox(box, u"Desktop"_q, u"Linux"_q, {}, {},
+					[](QString model, QString os) {
+						Check(model == u"Desktop"_q && os == u"Linux"_q, "Invalid device");
+					});
 			}), Ui::LayerOption::KeepOther, anim::type::instant);
 			finishSoon();
 		} else if (_scenario == u"keyword-rules"_q) {
@@ -579,6 +563,53 @@ public:
 						_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].value());
 				}), Ui::LayerOption::KeepOther, anim::type::instant);
 			}
+			finishSoon();
+		} else if (_scenario == u"marked-chats"_q) {
+			auto layer = object_ptr<SettingsLayer>(&_layers,
+				Ovygram::Tr(u"Chats", u"Чаты"), 360, false);
+			const auto layout = layer->content();
+			auto marked = std::make_shared<std::array<bool, 3>>();
+			for (auto i = 0; i != 3; ++i) {
+				const auto row = layout->add(object_ptr<Ui::RpWidget>(layout));
+				row->resize(320, style::ConvertScale(62));
+				const auto button = Ui::CreateChild<Ui::SettingsButton>(
+					row, rpl::single(QString()), st::settingsPluginSettingRow);
+				row->sizeValue() | rpl::on_next([=](QSize size) {
+					button->resize(size);
+				}, row->lifetime());
+				button->addClickHandler([=] {
+					(*marked)[i] = !(*marked)[i];
+					button->update();
+				});
+				const auto label = (i == 0)
+					? Ovygram::Tr(u"Reading club", u"Книжный клуб")
+					: (i == 1)
+					? Ovygram::Tr(u"Work", u"Работа")
+					: Ovygram::Tr(u"Family", u"Семья");
+				const auto overlay = Ui::CreateChild<Ui::RpWidget>(row);
+				overlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+				row->sizeValue() | rpl::on_next([=](QSize size) {
+					overlay->resize(size);
+				}, row->lifetime());
+				overlay->paintRequest() | rpl::on_next([=] {
+					auto p = QPainter(overlay);
+					p.setRenderHint(QPainter::Antialiasing);
+					const auto scale = [](int n) { return style::ConvertScale(n); };
+					const auto avatar = QRect(scale(12), scale(8), scale(46), scale(46));
+					p.setPen(Qt::NoPen);
+					p.setBrush(st::windowActiveTextFg->c);
+					p.drawEllipse(avatar);
+					p.setPen(st::windowFg->c);
+					p.setFont(st::semiboldFont->f);
+					p.drawText(QPoint(scale(74), scale(35)), label);
+					if ((*marked)[i]) {
+						Ovygram::PaintMarkedChatBadge(p, avatar.bottomRight(),
+							st::windowBg->c, QColor(60, 155, 66));
+					}
+				}, overlay->lifetime());
+				(*marked)[i] = i != 1;
+			}
+			_layers.showSpecialLayer(std::move(layer), anim::type::instant);
 			finishSoon();
 		} else if (_scenario == u"history-start"_q) {
 			_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
@@ -1455,12 +1486,6 @@ void Preview::fillFeaturePage(
 					rules.insert(id, rule);
 					_keywordRules = rules;
 				});
-		},
-		[this] {
-			_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
-				box->lifetime().make_state<Ovygram::SecretChats::Client>(
-					box, Ovygram::SecretChats::Config());
-			}), Ui::LayerOption::KeepOther, anim::type::instant);
 		});
 }
 
@@ -1628,7 +1653,7 @@ constexpr auto kPreviewProfileId = 8'762'000'000ULL;
 
 void Preview::showProfileInfo() {
 	using Kind = Ovygram::ProfilePeerKind;
-	const auto user = _scenario == u"profile-info-user"_q;
+	const auto user = _scenario == u"profile-info-user"_q || _scenario == u"profile-info-member"_q;
 	const auto group = _scenario == u"profile-info-group"_q;
 	const auto title = user
 		? Ovygram::Tr(u"Anna Petrova", u"Анна Петрова")
@@ -1647,6 +1672,18 @@ void Preview::showProfileInfo() {
 			st::infoLabeledOneLine,
 			st::infoProfileLabeledPadding);
 		layout->add(std::move(phone.wrap));
+	}
+	if (_scenario == u"profile-info-member"_q || _scenario == u"profile-info-channel"_q) {
+		auto text = TextWithEntities{ Ovygram::Tr(u"About this profile", u"Описание профиля") };
+		Ovygram::AppendJoinDate(text,
+			(_scenario == u"profile-info-member"_q)
+				? Ovygram::Tr(u"Joined the group", u"Дата вступления в группу")
+				: Ovygram::Tr(u"You joined", u"Вы вступили"),
+			1761852000);
+		auto about = Info::Profile::CreateTextWithLabel(
+			layout, rpl::single(TextWithEntities()), rpl::single(std::move(text)),
+			st::infoLabel, st::infoLabeled, st::infoProfileLabeledPadding);
+		layout->add(std::move(about.wrap));
 	}
 	for (auto &row : Ovygram::MakeProfileInfo(
 			layout,
@@ -1668,6 +1705,7 @@ void Preview::showMessageInfoMenu() {
 	_messageMenu->addAction(Ovygram::Tr(u"Pin", u"Закрепить"), [] {}, &st::menuIconPin);
 	if (_scenario != u"message-info-protected"_q) {
 		_messageMenu->addAction(Ovygram::Tr(u"Copy text", u"Копировать текст"), [] {}, &st::menuIconCopy);
+		_messageMenu->addAction(Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"), [] {}, &st::menuIconSavedMessages);
 		_messageMenu->addAction(Ovygram::Tr(u"Forward", u"Переслать"), [] {}, &st::menuIconForward);
 	}
 	_messageMenu->addAction(Ovygram::Tr(u"Delete", u"Удалить"), [this] {
@@ -2214,18 +2252,8 @@ void Preview::runPreviewAction(int index) {
 }
 
 void Preview::verify() {
-	if (_scenario == u"device"_q || _scenario == u"author-search"_q) {
-		if (_scenario == u"device"_q) {
-			Click(this, Ovygram::Tr(u"Save", u"Сохранить"));
-		} else {
-			for (const auto widget : findChildren<QWidget*>()) {
-				if (const auto field = dynamic_cast<Ui::InputField*>(widget)) {
-					field->setText(u"@alex"_q);
-					break;
-				}
-			}
-			Click(this, Ovygram::Tr(u"Search", u"Искать"));
-		}
+	if (_scenario == u"device"_q) {
+		Click(this, Ovygram::Tr(u"Save", u"Сохранить"));
 		return;
 	}
 	Check(Ovygram::ExperimentalText(u"Force embedded search in chats"_q)
@@ -2235,11 +2263,6 @@ void Preview::verify() {
 	Ovygram::ReportSignal(Ovygram::CallSignal{ [&](int, int kbps) { rate = kbps; } }, 4, 121.9f);
 	Check(rate == 122, "Bandwidth reading lost");
 
-	if (_scenario == u"secret-chats"_q) {
-		Click(this, Ovygram::Tr(u"Continue", u"Продолжить"));
-		Click(this, Ovygram::Tr(u"Back", u"Назад"));
-		return;
-	}
 	if (_scenario == u"keyword-rules"_q) {
 		const auto master = Ovygram::Tr(u"Enable alerts for this account", u"Уведомления для этого аккаунта");
 		const auto pattern = Ovygram::Tr(u"Meeting", u"Встреча");
@@ -2665,7 +2688,7 @@ void Preview::verify() {
 		QApplication::processEvents();
 		Check(_messageMenuActivations.back() == u"copy_id"_q, "The selected plugin action should run.");
 	} else if (_scenario.startsWith(u"profile-info-"_q)) {
-		const auto user = _scenario == u"profile-info-user"_q;
+		const auto user = _scenario == u"profile-info-user"_q || _scenario == u"profile-info-member"_q;
 		const auto caption = user
 			? Ovygram::Tr(u"User ID", u"ID пользователя")
 			: _scenario == u"profile-info-group"_q
@@ -3000,10 +3023,10 @@ int main(int argc, char **argv) {
 			u"forward-accounts"_q, u"forward-accounts-many"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
 			u"plugin-selection-text"_q, u"plugin-selection-messages"_q, u"plugin-selection-protected"_q,
-			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q,
+			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"profile-info-member"_q, u"marked-chats"_q,
 			u"message-info"_q, u"message-info-protected"_q, u"message-info-video"_q,
 			u"message-info-voice"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
-			u"device"_q, u"author-search"_q, u"secret-chats"_q, u"keywords"_q, u"keyword-rules"_q, u"extra-features"_q, u"extra-features-linux"_q,
+			u"device"_q, u"keywords"_q, u"keyword-rules"_q, u"extra-features"_q, u"extra-features-linux"_q,
 			u"extra-features-warning"_q, u"extra-features-forwarded-date"_q,
 			u"history-start"_q,
 			u"inline-poll-results"_q, u"inline-poll-results-hidden"_q,

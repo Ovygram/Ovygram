@@ -2529,7 +2529,11 @@ ClickHandlerPtr Element::fromLink() const {
 			const auto my = context.other.value<ClickHandlerContext>();
 			const auto session = &from->session();
 			if (const auto window = ContextOrSessionWindow(my, session)) {
+#ifdef OVYGRAM_ENABLED
+				window->showGroupMemberInfo(from, item->history()->peer);
+#else
 				window->showPeerInfo(from);
+#endif
 			}
 		});
 		_fromLink->setProperty(kPeerLinkPeerIdProperty, from->id.value);

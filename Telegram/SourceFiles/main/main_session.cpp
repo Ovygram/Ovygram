@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_session.h"
+#include "ovygram/message_info.h"
+#include "data/data_folder.h"
 
 #include "api/api_peer_colors.h"
 #include "api/api_updates.h"
@@ -205,6 +207,19 @@ Session::Session(
 		[[maybe_unused]] const auto image = _user->userpicCloudImage(view);
 		_selfUserpicView = view.cloud;
 	}, lifetime());
+
+#ifdef OVYGRAM_ENABLED
+	_user->flagsValue() | rpl::skip(1) | rpl::filter([](UserData::Flags::Change change) {
+		return (change.diff & UserDataFlag::Premium);
+	}) | rpl::on_next([=] {
+		if (!_user->isPremium()) {
+			Ovygram::RememberOverflowPins(&data(), nullptr);
+			if (const auto archive = data().folderLoaded(Data::Folder::kId)) {
+				Ovygram::RememberOverflowPins(&data(), archive);
+			}
+		}
+	}, lifetime());
+#endif
 
 	crl::on_main_queue(this, { [=] {
 		using Flag = Data::PeerUpdate::Flag;

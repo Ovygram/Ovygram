@@ -164,7 +164,9 @@ void Clicked(
 		|| value == u"copy_link"_q
 		|| value == u"forward"_q
 		|| value == u"edit"_q
-		|| value == u"pin"_q;
+		|| value == u"pin"_q
+		|| value == u"select"_q
+		|| value == u"send_to_saved"_q;
 }
 
 } // namespace
@@ -280,6 +282,9 @@ static void FillPopup(
 		}
 		if (entry.target.isEmpty()) {
 			auto row = PluginPopupMenuRow{ entry.text, std::move(activate), entry.anchor };
+			if (location == Location::Message) {
+				row.fallback = { u"select"_q, true };
+			}
 			for (auto i = 0; i < entry.submenu.size(); ++i) {
 				row.submenu.emplace_back(entry.submenu[i], [=] {
 					auto value = target;
@@ -367,7 +372,18 @@ void Handle(const QJsonObject &command) {
 		i != end(state.items) && i->second.installationId != installationId) {
 		throw std::runtime_error("Menu item belongs to another installation.");
 	}
-	if (method == u"ui.menu.info"_q) {
+	if (method == u"ui.menu.move"_q) {
+		const auto i = state.items.find(ruleId);
+		if (i == end(state.items) || i->second.location == Location::Main
+			|| !i->second.target.isEmpty()) {
+			return;
+		}
+		const auto anchor = command.value(u"anchor"_q).toString();
+		if (!anchor.isEmpty() && !IsMenuAction(i->second.location, anchor)) {
+			throw std::runtime_error("Invalid popup menu anchor.");
+		}
+		i->second.anchor = { anchor, command.value(u"after"_q).toBool() };
+	} else if (method == u"ui.menu.info"_q) {
 		const auto request = command.value(u"request"_q).toString();
 		const auto i = state.pending.find(request);
 		if (i == end(state.pending) || i->second.rule != ruleId || !state.items.contains(ruleId)) return;

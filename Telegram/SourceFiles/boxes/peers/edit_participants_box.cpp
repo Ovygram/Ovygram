@@ -1941,7 +1941,11 @@ void ParticipantsBoxController::rowClicked(not_null<PeerListRow*> row) {
 				participant,
 				_navigation));
 		} else {
+#ifdef OVYGRAM_ENABLED
+			_navigation->showGroupMemberInfo(participant, _peer);
+#else
 			_navigation->showPeerInfo(participant);
+#endif
 		}
 	}
 }

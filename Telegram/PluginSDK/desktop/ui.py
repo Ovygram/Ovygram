@@ -1171,7 +1171,7 @@ class MenuContext:
 
 _MENUS = ("main", "chat", "profile", "message", "send")
 _CHAT_KINDS = ("user", "chat", "channel")
-MESSAGE_MENU_ACTIONS = ("reply", "copy_text", "copy_link", "forward", "edit", "pin")
+MESSAGE_MENU_ACTIONS = ("reply", "copy_text", "copy_link", "forward", "edit", "pin", "select", "send_to_saved")
 POPUP_MENU_ACTIONS = {
     "message": MESSAGE_MENU_ACTIONS,
     "send": ("silent", "schedule", "when_online"),
@@ -1181,7 +1181,7 @@ POPUP_MENU_ACTIONS = {
 
 
 def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None, when=None):
-    """Adds an item to a Telegram menu, after its own items.
+    """Adds an item to a Telegram menu. Message items default to after Select.
 
     menu is "main" (the side menu), "chat" (the chat's "⋮" menu and its
     context menu in the chat list), "profile" (the profile's menu), or
@@ -1262,6 +1262,20 @@ def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None
                            **_menu_anchor(menu, before, after))
 
 
+class MenuRule(WidgetRule):
+    def __init__(self, owner, menu, callback=None, **options):
+        self.menu = menu
+        super().__init__(owner, "ui.menu.add", callback, menu=menu, **options)
+
+    def move(self, *, before=None, after=None):
+        """Set a new position for the next opening. Omit both to restore the default."""
+        if self.removed or not self.owner.active or self.menu == "main":
+            return
+        self.owner.manager.runtime.submit_ui(
+            self.owner, "ui.menu.move", rule_id=self.id,
+            **_menu_anchor(self.menu, before, after))
+
+
 def _menu_anchor(menu, before, after):
     if before is None and after is None:
         return {}
@@ -1296,7 +1310,7 @@ def _add_menu_entry(menu, text, callback, kinds, *, when=None, **rule):
                                 "kinds должен содержать хотя бы один тип из user, chat и channel."))
 
     if callback is None:
-        return WidgetRule(context(), "ui.menu.add", menu=menu, text=text.strip(),
+        return MenuRule(context(), menu, text=text.strip(),
                           kinds=kinds or [], **rule)
 
     def clicked(value):
@@ -1305,8 +1319,8 @@ def _add_menu_entry(menu, text, callback, kinds, *, when=None, **rule):
     if "target" in rule:
         rule["replace"] = True
     raw = rule.get("dynamic") or rule.get("submenu")
-    return WidgetRule(context(), "ui.menu.add", callback if raw else clicked,
-                      menu=menu, text=text.strip(), kinds=kinds or [], **rule)
+    return MenuRule(context(), menu, callback if raw else clicked,
+                    text=text.strip(), kinds=kinds or [], **rule)
 
 
 def _menu_context(menu, value):

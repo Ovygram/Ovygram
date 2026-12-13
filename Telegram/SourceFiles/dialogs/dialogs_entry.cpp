@@ -260,7 +260,7 @@ uint64 Entry::computeSortPosition(FilterId filterId) const {
 	const auto index = lookupPinnedIndex(filterId);
 #ifdef OVYGRAM_ENABLED
 	if (!index) {
-		if (const auto rank = Ovygram::LocalPin(asHistory())) {
+		if (const auto rank = Ovygram::LocalPin(asHistory(), filterId)) {
 			return 0xFFFFFFFD00000000ULL + rank;
 		}
 	}

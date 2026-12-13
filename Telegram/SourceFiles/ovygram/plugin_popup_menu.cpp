@@ -117,9 +117,18 @@ void ApplyPluginPopupMenuRules(
 	auto afterCounts = std::map<QString, int>();
 	auto appended = false;
 	for (auto &row : rows) {
-		const auto anchor = FindAction(menu, row.anchor.action);
+		auto placement = row.anchor;
+		auto anchor = FindAction(menu, placement.action);
+		if (anchor < 0 && !row.fallback.action.isEmpty()) {
+			placement = row.fallback;
+			anchor = FindAction(menu, placement.action);
+			if (anchor < 0) {
+				placement = { u"forward"_q, true };
+				anchor = FindAction(menu, placement.action);
+			}
+		}
 		if (anchor >= 0) {
-			const auto offset = row.anchor.after ? ++afterCounts[row.anchor.action] : 0;
+			const auto offset = placement.after ? ++afterCounts[placement.action] : 0;
 			InsertRow(menu, anchor + offset, std::move(row));
 		} else {
 			if (!appended && !menu->empty() && !menu->items().back()->isSeparator()) {

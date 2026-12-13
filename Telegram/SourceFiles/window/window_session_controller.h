@@ -315,12 +315,10 @@ public:
 		FullMsgId contextId,
 		const SectionShow &params = SectionShow());
 
+#ifdef OVYGRAM_ENABLED
+	void showGroupMemberInfo(not_null<PeerData*> peer, not_null<PeerData*> group);
+#endif
 	void searchInChat(Dialogs::Key inChat, PeerData *searchFrom = nullptr);
-	void searchByUsername(Dialogs::Key inChat, const QString &username) {
-		resolveUsername(username, [=](not_null<PeerData*> peer) {
-			searchInChat(inChat, peer);
-		});
-	}
 	void searchMessages(
 		const QString &query,
 		Dialogs::Key inChat,

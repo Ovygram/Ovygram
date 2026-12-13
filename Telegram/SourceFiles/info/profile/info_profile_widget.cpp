@@ -42,6 +42,7 @@ Memento::Memento(not_null<Controller*> controller)
 	controller->sublist(),
 	controller->migratedPeerId(),
 	{ v::null }) {
+	setMemberGroup(controller->memberGroup());
 }
 
 Memento::Memento(

@@ -470,6 +470,20 @@ void TogglePinnedThread(
 	}
 	const auto owner = &entry->owner();
 	const auto isPinned = !entry->isPinnedDialog(FilterId());
+#ifdef OVYGRAM_ENABLED
+	if (const auto history = entry->asHistory()) {
+		if (Ovygram::LocalPin(history)) {
+			Ovygram::SetLocalPin(history, false, {});
+			if (isPinned) {
+				return;
+			}
+		}
+		if (isPinned && !owner->pinnedCanPin(entry) && !FindWastedPin(owner, history->folder())) {
+			Ovygram::SetLocalPin(history, true, {});
+			return;
+		}
+	}
+#endif
 	if (isPinned && PinnedLimitReached(controller, entry)) {
 		return;
 	}
@@ -487,10 +501,23 @@ void TogglePinnedThread(
 			MTP_flags(flags),
 			peer
 		)).done([=] {
+#ifdef OVYGRAM_ENABLED
+			Ovygram::RememberOverflowPins(owner, history->folder());
+#endif
 			owner->notifyPinnedDialogsOrderUpdated();
 			if (onToggled) {
 				onToggled();
 			}
+		}).fail([=](const MTP::Error &error) {
+#ifdef OVYGRAM_ENABLED
+			if (history->isPinnedDialog({}) == isPinned) {
+				owner->setChatPinned(history, {}, !isPinned);
+				if (isPinned && error.type() == u"PINNED_DIALOGS_TOO_MUCH"_q) {
+					Ovygram::SetLocalPin(history, true, {});
+				}
+			}
+#endif
+			owner->session().api().reloadPinnedDialogs();
 		}).send();
 		if (isPinned) {
 			controller->content()->dialogsToUp();
@@ -611,8 +638,14 @@ void Filler::addTogglePin() {
 	} else if (InsideCollapsedCommunity(_request.key.history())) {
 		return;
 	}
+	const auto serverPinned = entry->isPinnedDialog(filterId);
+#ifdef OVYGRAM_ENABLED
+	const auto pinned = serverPinned || Ovygram::LocalPin(entry->asHistory(), filterId);
+#else
+	const auto pinned = serverPinned;
+#endif
 	const auto pinText = [=] {
-		return entry->isPinnedDialog(filterId)
+		return pinned
 			? tr::lng_context_unpin_from_top(tr::now)
 			: tr::lng_context_pin_to_top(tr::now);
 	};
@@ -626,7 +659,7 @@ void Filler::addTogglePin() {
 		u"pin"_q,
 		pinText(),
 		pinToggle,
-		(entry->isPinnedDialog(filterId)
+		(pinned
 			? &st::menuIconUnpin
 			: &st::menuIconPin));
 }
@@ -1996,13 +2029,6 @@ void Filler::fillContextMenuActions() {
 	addHidePromotion();
 	addToggleArchive();
 	addTogglePin();
-#ifdef OVYGRAM_ENABLED
-	if (history && !_topic) {
-		Ovygram::AddChatTools(_controller, history, [&](QString text, Fn<void()> handler) {
-			_addAction(text, std::move(handler), &st::menuIconInfo);
-		});
-	}
-#endif
 	if (ViewProfileInChatsListContextMenu.value()) {
 		addInfo();
 	}
@@ -4905,6 +4931,18 @@ void TogglePinnedThread(
 	}
 
 	const auto isPinned = !history->isPinnedDialog(filterId);
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::LocalPin(history, filterId)) {
+		Ovygram::SetLocalPin(history, false, filterId);
+		if (isPinned) {
+			return;
+		}
+	}
+	if (isPinned && !owner->pinnedCanPin(filterId, history)) {
+		Ovygram::SetLocalPin(history, true, filterId);
+		return;
+	}
+#endif
 	if (isPinned && PinnedLimitReached(controller, history, filterId)) {
 		return;
 	}

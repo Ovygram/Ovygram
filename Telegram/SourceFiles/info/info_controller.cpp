@@ -362,6 +362,7 @@ Controller::Controller(
 : AbstractController(window)
 , _widget(widget)
 , _key(memento->key())
+, _memberGroup(memento->memberGroup())
 , _migrated(memento->migratedPeerId()
 	? window->session().data().peer(memento->migratedPeerId()).get()
 	: nullptr)

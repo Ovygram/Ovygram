@@ -4,6 +4,8 @@
 #include "api/api_common.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_session.h"
+#include "data/data_forum_topic.h"
+#include "data/data_forum.h"
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -95,6 +97,42 @@ bool Eligible(not_null<HistoryItem*> item) {
 		&& !ChatListFilter::Locked(item->history()->peer);
 }
 
+void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
+		PeerId target, MsgId topic, bool resolveTopic) {
+	const auto item = owner->data().message(key);
+	const auto peer = owner->data().peerLoaded(target);
+	if (!item || !Eligible(item) || !item->allowsForward() || item->isEphemeral()
+			|| !peer || peer->starsPerMessage() || ChatListFilter::Locked(peer)) {
+		return;
+	}
+	const auto history = owner->data().history(peer);
+	const auto resolved = topic ? peer->forumTopicFor(topic) : nullptr;
+	if (topic && !resolved) {
+		if (const auto forum = peer->forum(); forum && resolveTopic) {
+			forum->requestTopic(topic, crl::guard(owner.get(), [=] {
+				SendAlert(owner, key, target, topic, false);
+			}));
+		}
+		return;
+	}
+	const auto thread = resolved ? static_cast<Data::Thread*>(resolved) : history.get();
+	if (!Data::CanSendTexts(thread)) {
+		return;
+	}
+	auto action = Api::SendAction(history);
+	action.clearDraft = false;
+	action.replyTo.topicRootId = topic;
+	auto message = Api::MessageToSend(action);
+	const auto source = item->history()->peer;
+	const auto ref = source->isChannel()
+		? u"https://t.me/c/%1/%2"_q.arg(peerToChannel(source->id).bare).arg(key.msg.bare)
+		: u"#%1"_q.arg(key.msg.bare);
+	message.textWithTags.text = Tr(u"Keyword match · ", u"Совпадение · ")
+		+ source->name() + u"\n"_q + ref;
+	message.webPage.removed = true;
+	owner->api().sendMessage(std::move(message));
+}
+
 } // namespace
 
 void Setup(
@@ -163,30 +201,12 @@ void Deliver(not_null<HistoryItem*> item) {
 		const auto target = (mode == 1) ? session.user()->id
 			: PeerId(rule.value("target").toString().toULongLong());
 		const auto topic = MsgId(rule.value("topic").toString().toLongLong());
-		const auto source = item->history()->peer;
-		if (!target || target == source->id || !sent.emplace(target, topic).second) {
+		if (!target || !sent.emplace(target, topic).second) {
 			continue;
 		}
 		const auto key = item->fullId();
 		crl::on_main(&session, [=, owner = &session] {
-			const auto item = owner->data().message(key);
-			const auto peer = owner->data().peerLoaded(target);
-			if (!item || !item->allowsForward() || !peer || peer->starsPerMessage()
-					|| !Data::CanSendTexts(peer, !topic) || ChatListFilter::Locked(peer)
-					|| ChatListFilter::Locked(source)) {
-				return;
-			}
-			auto action = Api::SendAction(owner->data().history(peer));
-			action.clearDraft = false;
-			action.replyTo.topicRootId = topic;
-			auto message = Api::MessageToSend(action);
-			const auto ref = source->isChannel()
-				? u"https://t.me/c/%1/%2"_q.arg(peerToChannel(source->id).bare).arg(key.msg.bare)
-				: u"#%1"_q.arg(key.msg.bare);
-			message.textWithTags.text = Tr(u"Keyword match · ", u"Совпадение · ")
-				+ source->name() + u"\n"_q + ref;
-			message.webPage.removed = true;
-			owner->api().sendMessage(std::move(message));
+			SendAlert(owner, key, target, topic, true);
 		});
 	}
 }

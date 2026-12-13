@@ -280,6 +280,13 @@ private:
 
 class ContentMemento {
 public:
+	[[nodiscard]] PeerData *memberGroup() const { return _memberGroup; }
+	void setMemberGroup(PeerData *group) { _memberGroup = group; }
+
+private:
+	PeerData *_memberGroup = nullptr;
+
+public:
 	ContentMemento(
 		not_null<PeerData*> peer,
 		Data::ForumTopic *topic,

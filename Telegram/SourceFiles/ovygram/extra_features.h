@@ -91,8 +91,7 @@ void BuildExtraFeatures(
 	Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open,
 	Fn<rpl::producer<ForwardedDateOptions>()> forwardedDateOptions,
 	Fn<void(ForwardedDateOptions)> setForwardedDateOptions,
-	Fn<void()> fillKeywords,
-	Fn<void()> secretChats);
+	Fn<void()> fillKeywords);
 void AddHistoryStartAction(not_null<Ui::PopupMenu*> menu, Fn<void()> click);
 
 [[nodiscard]] QString FormatInlinePollVotes(int percent, const QString &votes);

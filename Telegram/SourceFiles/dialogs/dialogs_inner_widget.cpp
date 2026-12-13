@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_inner_widget.h"
+#include "ovygram/chat_selection_badge.h"
 #include "ovygram/chat_list_filter.h"
 #include "ovygram/i18n.h"
 
@@ -1242,7 +1243,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		const auto cacheKey = RowsCacheKey(row->entry());
 		const auto cacheSize = QSize(fullWidth, row->height()) * cacheRatio;
 		const auto marked = row->history() && _batchChats.contains(row->history()->peer->id);
-		const auto cacheSelected = marked || (_menuRow.key
+		const auto cacheSelected = (_menuRow.key
 			? (row->key() == _menuRow.key)
 			: _chatPreviewRow.key
 			? (row->key() == _chatPreviewRow.key)
@@ -1251,6 +1252,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			&& (!videoUserpic || !context.narrow)
 			&& !active
 			&& !cacheSelected
+			&& !marked
 			&& !context.quickActionContext
 			&& !context.rightButton
 			&& !expanding
@@ -1378,6 +1380,16 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			paintCachedRowOverlays(p, row, cacheKey, context);
 		} else {
 			Ui::RowPainter::Paint(p, row, videoUserpic, context);
+		}
+		if (marked) {
+			const auto photo = context.st->photoSize;
+			const auto x = context.narrow
+				? (context.width + photo) / 2
+				: context.st->padding.left() + photo;
+			const auto y = context.st->padding.top() + photo;
+			Ovygram::PaintMarkedChatBadge(p, QPoint(
+				style::RightToLeft() ? context.width - x : x, y),
+				st::dialogsBg->c, st::historyPeer2UserpicBg2->c, style::RightToLeft());
 		}
 		if (context.quickActionContext) {
 			context.quickActionContext = nullptr;
@@ -4326,6 +4338,15 @@ bool InnerWidget::scheduleChatPreview(QPoint positionOverride) {
 	return _chatPreviewScheduled;
 }
 
+void InnerWidget::toggleBatchChat(PeerId id) {
+	if (_batchChats.contains(id)) {
+		_batchChats.remove(id);
+	} else {
+		_batchChats.emplace(id);
+	}
+	update();
+}
+
 void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 	_menu = nullptr;
 	if (!_batchChats.empty()) {
@@ -4439,6 +4460,16 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 			},
 			addAction,
 			_menu.get());
+#ifdef OVYGRAM_ENABLED
+		if (_state == WidgetState::Default) {
+			if (const auto history = row.key.history()) {
+				const auto id = history->peer->id;
+				_menu->addAction(Ovygram::Tr(u"Mark", u"Отметить"), [=] {
+					toggleBatchChat(id);
+				}, &st::menuIconSelect);
+			}
+		}
+#endif
 	}
 	QObject::connect(_menu.get(), &QObject::destroyed, [=] {
 		if (_menuRow.key) {
@@ -6402,17 +6433,7 @@ bool InnerWidget::chooseRow(
 		PeerId pressedSublistPeerId) {
 	if (_state == WidgetState::Default && _selected && _selected->history()
 			&& (modifiers == Qt::ControlModifier || !_batchChats.empty())) {
-		const auto id = _selected->history()->peer->id;
-		if (_batchChats.contains(id)) {
-			_batchChats.remove(id);
-		} else {
-			_batchChats.emplace(id);
-		}
-		update();
-		if (!_batchChats.empty()) {
-			_controller->showToast(Ovygram::Tr(u"%1 selected · Right-click for actions",
-				u"Выбрано %1 · Правая кнопка для действий").arg(int(_batchChats.size())));
-		}
+		toggleBatchChat(_selected->history()->peer->id);
 		return true;
 	}
 	if (chooseHashtag()) {

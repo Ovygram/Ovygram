@@ -214,15 +214,3 @@ add_custom_command(TARGET Telegram POST_BUILD
         "$<TARGET_FILE_DIR:Telegram>/python/$<TARGET_FILE_NAME:ovygram_host>"
     VERBATIM
 )
-
-# Optional trusted TDLib build, with the exact binary pinned in the executable.
-set(OVYGRAM_TDJSON_LIBRARY "" CACHE FILEPATH "Path to a trusted standalone tdjson shared library")
-if (OVYGRAM_TDJSON_LIBRARY)
-    file(SHA256 "${OVYGRAM_TDJSON_LIBRARY}" tdjson_sha)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OVYGRAM_TDJSON_LIBRARY}")
-    target_compile_definitions(Telegram PRIVATE OVYGRAM_TDJSON_SHA256="${tdjson_sha}")
-    add_custom_command(TARGET Telegram POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OVYGRAM_TDJSON_LIBRARY}"
-            "$<TARGET_FILE_DIR:Telegram>/python/tdjson${CMAKE_SHARED_LIBRARY_SUFFIX}"
-        VERBATIM)
-endif()

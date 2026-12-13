@@ -24,7 +24,14 @@ inline void Editor(not_null<Ui::GenericBox*> box, QJsonObject rule,
 	};
 	const auto pattern = field(u"Word, phrase or regex"_q, u"Слово, фраза или выражение"_q, u"pattern"_q);
 	const auto exclude = field(u"Ignore if text contains…"_q, u"Исключить, если есть…"_q, u"exclude"_q);
+	const auto section = [&](QString en, QString ru) {
+		box->addSkip(style::ConvertScale(16));
+		box->addRow(object_ptr<Ui::FlatLabel>(box, TrValue(en, ru), st::boxLabel));
+		box->addSkip(style::ConvertScale(6));
+	};
+	section(u"Matching"_q, u"Условия совпадения"_q);
 	const auto check = [&](QString text, QString key, bool fallback = false) {
+		box->addSkip(style::ConvertScale(5));
 		return box->addRow(object_ptr<Ui::Checkbox>(box, text,
 			rule.value(key).toBool(fallback), st::defaultBoxCheckbox));
 	};
@@ -37,15 +44,20 @@ inline void Editor(not_null<Ui::GenericBox*> box, QJsonObject rule,
 		similar->setDisabled(checked);
 		whole->setDisabled(checked);
 	}, box->lifetime());
+	section(u"Delivery"_q, u"Способ доставки"_q);
 	const auto destination = std::make_shared<Ui::RadiobuttonGroup>(rule.value("mode").toInt());
 	auto index = 0;
 	for (const auto &label : {
 			Tr(u"Normal notification", u"Обычное уведомление"),
 			Tr(u"Saved Messages", u"В Избранное"),
-			Tr(u"Choose a chat…", u"Выбрать чат…") }) {
+			(rule.value("recipient").toString().isEmpty()
+				? Tr(u"Choose a chat…", u"Выбрать чат…")
+				: Tr(u"Chat: %1", u"Чат: %1").arg(rule.value("recipient").toString())) }) {
+		box->addSkip(style::ConvertScale(5));
 		box->addRow(object_ptr<Ui::Radiobutton>(
 			box, destination, index++, label, st::defaultBoxCheckbox));
 	}
+	box->addSkip(style::ConvertScale(12));
 	box->addRow(object_ptr<Ui::FlatLabel>(box, TrValue(
 		u"Chat alerts send the source name and a message reference. Other recipients may see them."_q,
 		u"В чат отправятся название источника и ссылка или номер сообщения. Их увидят получатели."_q),

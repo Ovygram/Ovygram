@@ -916,8 +916,7 @@ void BuildExtraFeatures(
 		Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open,
 		Fn<rpl::producer<ForwardedDateOptions>()> forwardedDateOptions,
 		Fn<void(ForwardedDateOptions)> setForwardedDateOptions,
-		Fn<void()> fillKeywords,
-		Fn<void()> secretChats) {
+		Fn<void()> fillKeywords) {
 	const auto details = [=](ExtraFeature feature, QString en, QString ru) {
 		open([=](not_null<Ui::GenericBox*> box) {
 			box->setWidth(Px(440));
@@ -1034,9 +1033,6 @@ void BuildExtraFeatures(
 		add(layout, ExtraFeature::LinkDestinations,
 			u"Show destinations of suspicious links"_q,
 			u"Показывать адрес подозрительных ссылок"_q);
-		layout->add(object_ptr<Ui::SettingsButton>(layout,
-			TrValue(u"Secret chats · TDLib"_q, u"Секретные чаты · TDLib"_q),
-			st::settingsPluginSave))->addClickHandler(secretChats);
 		const auto protectedMedia = ExtraFeature::SaveProtectedMedia;
 		const auto enabled = std::make_shared<rpl::variable<bool>>(value(protectedMedia));
 		const auto manage = [=] {

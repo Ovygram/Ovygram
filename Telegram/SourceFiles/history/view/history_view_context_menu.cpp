@@ -598,11 +598,12 @@ bool AddForwardSelectedAction(
 	}
 
 	if (!list->hasCopyRestrictionForSelected()) {
-		menu->addAction(Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
+		AddMessageMenuAction(menu, u"send_to_saved"_q,
+			Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
 			[=, ids = ExtractIdsList(request.selectedItems)] {
 				Window::ForwardToSelf(list->controller()->uiShow(), { ids });
 				list->cancelSelection();
-			}, &st::menuIconForward);
+			}, &st::menuIconSavedMessages);
 	}
 	menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
 		const auto weak = base::make_weak(list);
@@ -641,6 +642,18 @@ bool AddForwardMessageAction(
 		}
 	}
 	const auto itemId = item->fullId();
+#ifdef OVYGRAM_ENABLED
+	if (!list->hasCopyRestriction(item)) {
+		AddMessageMenuAction(menu, u"send_to_saved"_q,
+			Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"), [=] {
+				if (const auto current = owner->message(itemId)) {
+					Window::ForwardToSelf(list->controller()->uiShow(), {
+						asGroup ? owner->itemOrItsGroup(current) : MessageIdsList{ 1, itemId },
+					});
+				}
+			}, &st::menuIconSavedMessages);
+	}
+#endif
 	AddMessageMenuAction(menu, u"forward"_q, tr::lng_context_forward_msg(tr::now), [=] {
 		if (const auto item = owner->message(itemId)) {
 			Window::ShowForwardMessagesBox(
@@ -1371,7 +1384,7 @@ bool AddSelectMessageAction(
 	const auto owner = &item->history()->owner();
 	const auto itemId = item->fullId();
 	const auto asGroup = (request.pointState != PointState::GroupPart);
-	menu->addAction(tr::lng_context_select_msg(tr::now), [=] {
+	AddMessageMenuAction(menu, u"select"_q, tr::lng_context_select_msg(tr::now), [=] {
 		if (const auto item = owner->message(itemId)) {
 			if (asGroup) {
 				list->selectItemAsGroup(item);

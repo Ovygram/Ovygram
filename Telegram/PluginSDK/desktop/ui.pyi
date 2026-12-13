@@ -268,24 +268,28 @@ class MenuContext:
     selected_text: str = ...
     selected_entities: tuple[TLObject, ...] = ...
 
-MessageMenuAction = Literal["reply", "copy_text", "copy_link", "forward", "edit", "pin"]
+MessageMenuAction = Literal["reply", "copy_text", "copy_link", "forward", "edit", "pin", "select", "send_to_saved"]
 MESSAGE_MENU_ACTIONS: tuple[MessageMenuAction, ...]
 PopupMenuAction = MessageMenuAction | Literal["silent", "schedule", "when_online", "open_profile", "edit_contact"]
 PopupMenu = Literal["message", "chat", "profile", "send"]
 MenuCondition = Literal["text_selected", "messages_selected"]
 POPUP_MENU_ACTIONS: dict[PopupMenu, tuple[PopupMenuAction, ...]]
 
+class MenuRule(WidgetRule):
+    def move(self, *, before: PopupMenuAction | None = None,
+             after: PopupMenuAction | None = None) -> None: ...
+
 def add_menu_item(menu: Literal["main"] | PopupMenu, text: str,
                   callback: Callable[[MenuContext], Any],
                   kinds: Iterable[Literal["user", "chat", "channel"]] | None = None, *,
                   before: PopupMenuAction | None = None, after: PopupMenuAction | None = None,
-                  when: MenuCondition | None = None) -> WidgetRule: ...
+                  when: MenuCondition | None = None) -> MenuRule: ...
 
 def add_menu_info(menu: PopupMenu, text: str, *,
                   kinds: Iterable[Literal["user", "chat", "channel"]] | None = None,
                   before: PopupMenuAction | None = None, after: PopupMenuAction | None = None,
                   on_open: Callable[[MenuContext], Any] | None = None,
-                  when: MenuCondition | None = None) -> WidgetRule: ...
+                  when: MenuCondition | None = None) -> MenuRule: ...
 
 def modify_menu_item(menu: PopupMenu, action: PopupMenuAction, *, hide: bool = False,
                      text: str | None = None, before: PopupMenuAction | None = None,
@@ -295,4 +299,4 @@ def modify_menu_item(menu: PopupMenu, action: PopupMenuAction, *, hide: bool = F
 def add_menu_submenu(menu: PopupMenu, text: str, actions: Iterable[tuple[str, Callable[[MenuContext], Any]]], *,
                      kinds: Iterable[Literal["user", "chat", "channel"]] | None = None,
                      before: PopupMenuAction | None = None, after: PopupMenuAction | None = None,
-                  when: MenuCondition | None = None) -> WidgetRule: ...
+                  when: MenuCondition | None = None) -> MenuRule: ...

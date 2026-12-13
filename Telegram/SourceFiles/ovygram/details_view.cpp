@@ -6,6 +6,7 @@
 #include "ovygram/profile_registration_anchors.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_variant.h"
+#include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
@@ -17,6 +18,7 @@
 #include "styles/style_plugin_management.h"
 
 #include <QtCore/QLocale>
+#include <QtCore/QDateTime>
 #include <QtCore/QStringList>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
@@ -133,6 +135,22 @@ std::vector<object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>> MakeProfileInfo(
 		result.push_back(std::move(row.wrap));
 	}
 	return result;
+}
+
+void AppendJoinDate(TextWithEntities &about, const QString &label, int date, const QString &formatted) {
+	if (date <= 0) {
+		return;
+	}
+	if (!about.empty()) {
+		about.append("\n\n");
+	}
+	const auto when = QDateTime::fromSecsSinceEpoch(date).toLocalTime();
+	about.append(Ui::Text::Italic(label + u": "_q));
+	about.append(Ui::Text::Link(
+		Ui::Text::Italic(formatted.isEmpty()
+			? QLocale().toString(when, QLocale::ShortFormat)
+			: formatted),
+		u"internal:~join_date~:show:"_q + QString::number(date)));
 }
 
 void AddLocalHideMenuItem(

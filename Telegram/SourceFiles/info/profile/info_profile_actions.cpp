@@ -1,3 +1,4 @@
+#include "ovygram/message_info.h"
 /*
 This file is part of Telegram Desktop,
 the official desktop application for the Telegram messaging service.
@@ -257,7 +258,11 @@ base::options::toggle ShowChannelJoinedBelowAbout({
 				Italic(Lang::FormatCountDecimal(raw)),
 				kPeerIdLinkIndex));
 		}
+#ifdef OVYGRAM_ENABLED
+		if (peer->isChannel()) {
+#else
 		if (ShowChannelJoinedBelowAbout.value()) {
+#endif
 			if (const auto channel = peer->asChannel()) {
 				if (!channel->amCreator() && channel->inviteDate) {
 					if (!value.empty()) {
@@ -1733,10 +1738,29 @@ BlockPart DetailsFiller::makeInfo() {
 		auto label = user->isBot()
 			? tr::lng_info_about_label()
 			: tr::lng_info_bio_label();
+		const auto memberDate = std::make_shared<rpl::variable<int>>(0);
+#ifdef OVYGRAM_ENABLED
+		if (const auto group = controller->memberGroup()) {
+			Ovygram::RequestJoinDate(group, user, [weak = std::weak_ptr(memberDate)](int date) {
+				if (const auto value = weak.lock()) {
+					*value = date;
+				}
+			});
+		}
+#endif
+		const auto aboutValue = [=] {
+			return rpl::combine(AboutWithAdvancedValue(user), memberDate->value(),
+				[memberDate](TextWithEntities value, int date) {
+					Ovygram::AppendJoinDate(value,
+						Ovygram::Tr(u"Joined the group", u"Дата вступления в группу"),
+						date, date ? langDateTimeFull(base::unixtime::parse(date)) : QString());
+					return value;
+				});
+		};
 		const auto about = addInfoLine(
 			std::move(label),
-			pluginText(u"profile_about"_q, AboutWithAdvancedValue(user)));
-		setupAboutContextMenu(about.text, AboutWithAdvancedValue(user));
+			pluginText(u"profile_about"_q, aboutValue()));
+		setupAboutContextMenu(about.text, aboutValue());
 		SetupAboutPeerIdDrag(about.text, user);
 
 		const auto usernameLine = addInfoOneLine(

@@ -1,3 +1,4 @@
+#include "ovygram/message_info.h"
 /*
 This file is part of Telegram Desktop,
 the official desktop application for the Telegram messaging service.
@@ -440,6 +441,9 @@ void TopBarWidget::showPeerMenu() {
 			_menu->addSeparator();
 		}
 		const auto chat = _activeChat.key;
+		if (const auto history = chat.history()) {
+			Ovygram::AddRestoreHiddenMessagesAction(_menu.get(), history);
+		}
 		Ovygram::AddHistoryStartAction(_menu.get(), [
 			this,
 			weak = base::make_weak(this),

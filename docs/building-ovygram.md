@@ -196,22 +196,6 @@ runner. The remaining 15 minutes are for stopping processes, reporting and
 uploading artifacts. Paid runners are not configured; increasing the attempt
 time does not increase the account's free quotas.
 
-For `plugins`, a dedicated Windows job builds TDLib 1.8.72 from the pinned
-`tdlib/td` commit before the client job. It builds the x64 Release `tdjson`
-target with the static MSVC runtime, OpenSSL and zlib. The job checks the
-DLL imports, the four client exports and the version using a local TDLib
-request. It needs no Telegram credentials. The separate job has a 120-minute
-timeout and its intermediate artifact expires after one day.
-
-The client job checks the SHA-256 from the producer job before setting
-`OVYGRAM_TDJSON_LIBRARY`. CMake pins that hash in the executable and copies
-`python/tdjson.dll`. Packaging verifies the DLL and includes the dependency
-notices in both the portable ZIP and the installer. The run summary includes
-the DLL size on disk and its compressed size in the ZIP. For a manual build,
-set `OVYGRAM_TDJSON_LIBRARY` to the absolute path of an equivalent standalone
-library at configure time. Copying a DLL next to an unconfigured build will
-not enable secret chats.
-
 For the `plugins` mode, keep `require_dependency_cache=true`: without a
 compatible Release cache, the workflow stops before preparing the corresponding
 dependency group. A Debug cache does not replace finished Release dependencies.

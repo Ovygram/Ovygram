@@ -35,6 +35,7 @@ struct PluginPopupMenuRow {
 	Fn<void()> activate;
 	PluginPopupMenuAnchor anchor;
 	Fn<void(not_null<Ui::Menu::ItemBase*>)> ready;
+	PluginPopupMenuAnchor fallback;
 	std::vector<std::pair<QString, Fn<void()>>> submenu;
 };
 

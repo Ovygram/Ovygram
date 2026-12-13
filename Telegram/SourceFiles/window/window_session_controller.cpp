@@ -1,3 +1,4 @@
+#include "info/info_content_widget.h"
 /*
 This file is part of Telegram Desktop,
 the official desktop application for the Telegram messaging service.
@@ -1617,6 +1618,23 @@ void SessionNavigation::showPeerInfo(
 	//}
 	showSection(std::make_shared<Info::Memento>(peer), params);
 }
+
+#ifdef OVYGRAM_ENABLED
+void SessionNavigation::showGroupMemberInfo(
+		not_null<PeerData*> peer,
+		not_null<PeerData*> group) {
+	if (!peer->isUser() || (!group->isChat() && !group->isMegagroup())) {
+		showPeerInfo(peer);
+		return;
+	}
+	if (Ovygram::ChatListFilter::Blocked(parentController(), peer)) {
+		return;
+	}
+	auto memento = std::make_shared<Info::Memento>(peer);
+	memento->content()->setMemberGroup(group);
+	showSection(std::move(memento));
+}
+#endif
 
 void SessionNavigation::showPeerInfo(
 		not_null<Data::Thread*> thread,

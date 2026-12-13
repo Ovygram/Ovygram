@@ -680,6 +680,18 @@ class DesktopUiTests(unittest.TestCase):
                    value={"account_id": "42"})
         self.assertEqual(len(clicks), 2)
 
+    def test_move_message_item_preserves_registration(self):
+        rule = self.as_plugin(self.a, lambda: ui.add_menu_item(
+            "message", "Notes", lambda _: None, after="select"))
+        command = self.commands_list()[-1]
+        self.assertEqual(command["anchor"], "select")
+        self.as_plugin(self.a, lambda: rule.move(before="send_to_saved"))
+        moved = self.commands_list()[-1]
+        self.assertEqual((moved["method"], moved["rule_id"], moved["anchor"], moved["after"]),
+                         ("ui.menu.move", command["rule_id"], "send_to_saved", False))
+        self.as_plugin(self.a, rule.move)
+        self.assertNotIn("anchor", self.commands_list()[-1])
+
     def test_main_menu_item_and_validation(self):
         clicks = []
         self.as_plugin(self.a, lambda: ui.add_menu_item("main", "Сводка", clicks.append))

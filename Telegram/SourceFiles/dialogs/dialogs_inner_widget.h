@@ -775,6 +775,7 @@ private:
 	Ui::Text::String _searchFromUserText;
 	std::unique_ptr<SearchTags> _searchTags;
 	int _searchTagsLeft = 0;
+	void toggleBatchChat(PeerId id);
 	base::flat_set<PeerId> _batchChats;
 	RowDescriptor _menuRow;
 

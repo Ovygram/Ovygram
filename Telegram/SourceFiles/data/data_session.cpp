@@ -1,3 +1,4 @@
+#include "ovygram/message_info.h"
 /*
 This file is part of Telegram Desktop,
 the official desktop application for the Telegram messaging service.
@@ -2944,6 +2945,9 @@ void Session::applyPinnedChats(
 		});
 	}
 	chatsList(folder)->pinned()->applyList(this, list);
+#ifdef OVYGRAM_ENABLED
+	Ovygram::RememberOverflowPins(this, folder);
+#endif
 	notifyPinnedDialogsOrderUpdated();
 }
 

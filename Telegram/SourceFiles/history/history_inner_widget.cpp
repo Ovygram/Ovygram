@@ -3301,6 +3301,23 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				mapFromGlobal(_mousePosition),
 				Element::Moused())
 		) != HistoryView::PointState::GroupPart);
+	const auto addSavedAction = [&](not_null<HistoryItem*> item, bool group) {
+#ifdef OVYGRAM_ENABLED
+		const auto ids = group ? session->data().itemOrItsGroup(item.get())
+			: MessageIdsList{ 1, item->fullId() };
+		const auto allowed = ranges::all_of(ids, [&](const FullMsgId &id) {
+			const auto current = session->data().message(id);
+			return current && current->allowsForward()
+				&& !IsAnchoredEphemeral(current) && !hasCopyRestriction(current);
+		});
+		if (allowed) {
+			HistoryView::AddMessageMenuAction(_menu.get(), u"send_to_saved"_q,
+				Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
+				[=] { Window::ForwardToSelf(_controller->uiShow(), { ids }); },
+				&st::menuIconSavedMessages);
+		}
+#endif
+	};
 	const auto addLocalHideAction = [&] {
 #ifdef OVYGRAM_ENABLED
 		if (selectedState.count <= 1) {
@@ -3311,7 +3328,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	const auto addSelectMessageAction = [&](not_null<HistoryItem*> item) {
 		if (item->canBeSelected() && !hasSelectRestriction()) {
 			const auto itemId = item->fullId();
-			_menu->addAction(tr::lng_context_select_msg(tr::now), [=] {
+			HistoryView::AddMessageMenuAction(_menu.get(), u"select"_q, tr::lng_context_select_msg(tr::now), [=] {
 				if (const auto item = session->data().message(itemId)) {
 					if ([[maybe_unused]] const auto view = viewByItem(item)) {
 						clearTextSelection();
@@ -3587,6 +3604,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			const auto blockSender = item->history()->peer->isRepliesChat();
 			if (isUponSelected != -2) {
 				if (item->allowsForward() && !IsAnchoredEphemeral(item)) {
+					addSavedAction(item, false);
 					HistoryView::AddMessageMenuAction(_menu.get(), u"forward"_q, tr::lng_context_forward_msg(tr::now), [=] {
 						forwardItem(itemId);
 					}, &st::menuIconForward);
@@ -3897,6 +3915,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				|| item->isEphemeral())) {
 			if (isUponSelected != -2) {
 				if (canForward) {
+					addSavedAction(item, true);
 					HistoryView::AddMessageMenuAction(_menu.get(), u"forward"_q, tr::lng_context_forward_msg(tr::now), [=] {
 						forwardAsGroup(itemId);
 					}, &st::menuIconForward);
@@ -3991,11 +4010,12 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	if (isUponSelected == 2 && selectedState.count > 0
 			&& selectedState.count == selectedState.canForwardCount
 			&& !hasCopyRestrictionForSelected()) {
-		_menu->addAction(Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
+		HistoryView::AddMessageMenuAction(_menu.get(), u"send_to_saved"_q,
+			Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
 			[=, ids = getSelectedForwardItems()] {
 				Window::ForwardToSelf(_controller->uiShow(), { ids });
 				clearSelected();
-			}, &st::menuIconForward);
+			}, &st::menuIconSavedMessages);
 	}
 	if (_dragStateItem && selectedState.count <= 1) {
 		Ovygram::AddMessageInfoAction(

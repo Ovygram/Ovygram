@@ -150,29 +150,6 @@ class BaselineTests(unittest.TestCase):
         self.assertIn(f'AppVersionStr = "{baseline.CLIENT_VERSION}";', source)
         self.assertIn(f'OvygramVersionStr = "{baseline.OVYGRAM_VERSION}";', source)
 
-    def stage_tdlib(self, directory):
-        data = b'test x64 tdjson'
-        (directory / 'tdjson.dll').write_bytes(data)
-        for name in baseline.TDLIB_LICENSES:
-            (directory / name).write_text('license', encoding='utf-8')
-        return hashlib.sha256(data).hexdigest()
-
-    def test_tdlib_checked_before_configure(self):
-        directory = self.root / 'tdlib'
-        runtime = self.root / 'plugin-python/python'
-        runtime.mkdir(parents=True)
-        directory.mkdir()
-        digest = self.stage_tdlib(directory)
-        self.assertEqual(baseline.tdlib_options(self.root, digest), [
-            '-D', 'OVYGRAM_TDJSON_LIBRARY:FILEPATH=' + (directory / 'tdjson.dll').as_posix()])
-        for name in baseline.TDLIB_LICENSES:
-            self.assertEqual((runtime / name).read_text(), 'license')
-        with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
-            baseline.tdlib_options(self.root, '0' * 64)
-        (directory / 'TDLib-LICENSE.txt').unlink()
-        with self.assertRaisesRegex(RuntimeError, 'notice'):
-            baseline.tdlib_options(self.root, digest)
-
     def test_plugin_package_uses_release_outputs(self):
         debug = self.root / 'out/Debug'
         debug.mkdir(parents=True)
@@ -185,14 +162,7 @@ class BaselineTests(unittest.TestCase):
         (release / 'modules/x64').mkdir(parents=True)
         (release / 'modules/x64/TelegramWidgetHelper.exe').write_bytes(b'release helper')
         (runtime / 'ovygram_host.dll').write_bytes(b'release host')
-        with self.assertRaisesRegex(RuntimeError, 'tdjson.dll'):
-            baseline.package(self.root, self.root / 'artifacts', True, 'Release')
-        digest = self.stage_tdlib(runtime)
-        with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
-            baseline.package(self.root, self.root / 'artifacts', True, 'Release',
-                             tdlib_sha256='0' * 64)
-        archive = baseline.package(self.root, self.root / 'artifacts', True, 'Release',
-                                   tdlib_sha256=digest)
+        archive = baseline.package(self.root, self.root / 'artifacts', True, 'Release')
         self.assertEqual(
             archive.name,
             f'ovygram-{baseline.OVYGRAM_VERSION}-{baseline.CLIENT_VERSION}-win64-release.zip')
@@ -201,9 +171,6 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(source.read('OvygramUpdater.exe'), b'release updater')
             self.assertEqual(source.read('modules/x64/TelegramWidgetHelper.exe'), b'release helper')
             self.assertEqual(source.read('python/ovygram_host.dll'), b'release host')
-            self.assertEqual(hashlib.sha256(source.read('python/tdjson.dll')).hexdigest(), digest)
-            for name in baseline.TDLIB_LICENSES:
-                self.assertEqual(source.read('python/' + name), b'license')
 
     def test_plugin_package_reads_version_from_source_header(self):
         header = self.root / 'Telegram/SourceFiles/core/version.h'
@@ -217,9 +184,7 @@ class BaselineTests(unittest.TestCase):
         (release / 'modules/x64').mkdir(parents=True)
         (release / 'modules/x64/TelegramWidgetHelper.exe').write_bytes(b'release helper')
         (runtime / 'ovygram_host.dll').write_bytes(b'release host')
-        digest = self.stage_tdlib(runtime)
-        archive = baseline.package(self.root, self.root / 'artifacts', True, 'Release',
-                                   tdlib_sha256=digest)
+        archive = baseline.package(self.root, self.root / 'artifacts', True, 'Release')
         self.assertEqual(archive.name, f'ovygram-0.2.3-{baseline.CLIENT_VERSION}-win64-release.zip')
 
     def test_installer_packages_same_files_without_portable_marker(self):
@@ -233,8 +198,6 @@ class BaselineTests(unittest.TestCase):
             'OvygramUpdater.exe': b'updater',
             'modules/x64/TelegramWidgetHelper.exe': b'module',
             'python/ovygram_host.dll': b'python',
-            'python/tdjson.dll': b'test x64 tdjson',
-            'python/TDLib-LICENSE.txt': b'license',
         }
         with zipfile.ZipFile(archive, 'w') as output:
             output.writestr('TelegramForcePortable', '')

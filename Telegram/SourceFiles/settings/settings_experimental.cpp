@@ -482,7 +482,9 @@ PreviewRow SetupExperimental(
 			{
 				Window::kOptionViewProfileInChatsListContextMenu,
 				Info::Profile::kOptionShowPeerIdBelowAbout,
+#ifndef OVYGRAM_ENABLED
 				Info::Profile::kOptionShowChannelJoinedBelowAbout,
+#endif
 				Info::Profile::kOptionProfileMediaTabs,
 				Info::Profile::kOptionProfileMediaTabsExpanded,
 			}

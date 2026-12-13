@@ -1,12 +1,4 @@
 #include "settings/sections/settings_extra_features.h"
-#include "ovygram/secret_chats.h"
-#include "config.h"
-#include "settings.h"
-#include "main/main_session.h"
-#include "data/data_user.h"
-#include "storage/storage_account.h"
-#include "QtCore/QCoreApplication"
-#include "QtCore/QRandomGenerator"
 #include <QtCore/QTimer>
 #include "ovygram/keywords.h"
 #include "styles/style_plugin_management.h"
@@ -47,38 +39,7 @@ void FillFeaturePage(
 		},
 		Ovygram::ForwardedDateOptionsValue,
 		Ovygram::SetForwardedDateOptions,
-		[=] { Ovygram::Keywords::Setup(layout, controller); },
-		[controller] {
-			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				Ovygram::ProtectSurface(box);
-				auto config = Ovygram::SecretChats::Config();
-#ifdef OVYGRAM_TDJSON_SHA256
-				auto &session = controller->session();
-				config.userId = session.userId().bare;
-				config.phone = session.user()->phone();
-				config.test = session.isTestMode();
-				config.apiId = ApiId;
-				config.apiHash = QString::fromLatin1(ApiHash);
-				config.directory = cWorkingDir() + u"tdata/secret-%1"_q.arg(session.uniqueId());
-				config.library = QCoreApplication::applicationDirPath()
-#ifdef Q_OS_WIN
-					+ u"/python/tdjson.dll"_q;
-#else
-					+ u"/python/tdjson.so"_q;
-#endif
-				config.sha256 = OVYGRAM_TDJSON_SHA256;
-				config.key = session.local().readPref<QByteArray>("ovygram.tdKey");
-				if (config.key.isEmpty()) {
-					for (auto i = 0; i < 8; ++i) {
-						const auto value = QRandomGenerator::system()->generate();
-						config.key.append(reinterpret_cast<const char*>(&value), sizeof(value));
-					}
-					session.local().writePref<QByteArray>("ovygram.tdKey", config.key);
-				}
-#endif
-				box->lifetime().make_state<Ovygram::SecretChats::Client>(box, std::move(config));
-			}));
-		});
+		[=] { Ovygram::Keywords::Setup(layout, controller); });
 }
 
 template <Page page>

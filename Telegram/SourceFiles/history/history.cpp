@@ -1705,12 +1705,23 @@ void History::newItemAdded(not_null<HistoryItem*> item, NewAddType type) {
 		.item = item,
 		.type = Data::ItemNotificationType::Message,
 	};
+	const auto keywordAlert =
+#ifdef OVYGRAM_ENABLED
+		Ovygram::Keywords::Notify(item);
+#else
+		false;
+#endif
 	if (item->showNotification()) {
 		item->notificationThread()->pushNotification(notification);
 	}
 	owner().notifyNewItemAdded(item);
 	const auto stillShow = item->showNotification(); // Could be read already.
-	if (stillShow) {
+	if (keywordAlert) {
+		const auto thread = item->notificationThread();
+		thread->popNotification(notification);
+		thread->pushNotification(notification);
+	}
+	if (stillShow || keywordAlert) {
 		Core::App().notifications().schedule(notification);
 	}
 	if (item->out()) {

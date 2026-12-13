@@ -17,6 +17,8 @@ template <typename Widget>
 class SlideWrap;
 } // namespace Ui
 
+struct TextWithEntities;
+
 namespace Ovygram {
 
 enum class ProfilePeerKind { User, Group, Channel };
@@ -30,6 +32,8 @@ enum class ProfilePeerKind { User, Group, Channel };
 	ProfilePeerKind kind,
 	QString id,
 	rpl::producer<QString> registration = nullptr);
+
+void AppendJoinDate(TextWithEntities &about, const QString &label, int date, const QString &formatted = {});
 
 struct MessageInfo {
 	std::vector<std::pair<QString, QString>> rows;

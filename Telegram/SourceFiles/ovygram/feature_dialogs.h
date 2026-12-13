@@ -9,26 +9,6 @@
 
 namespace Ovygram {
 
-inline void AuthorSearchBox(not_null<Ui::GenericBox*> box, Fn<void(QString)> find) {
-	box->setTitle(TrValue(u"Find messages by author"_q, u"Поиск сообщений автора"_q));
-	const auto field = box->addRow(object_ptr<Ui::InputField>(box,
-		st::defaultInputField, Ui::InputField::Mode::NoNewlines,
-		TrValue(u"@username"_q, u"@имя пользователя"_q)));
-	box->setFocusCallback([=] { field->setFocusFast(); });
-	const auto submit = [=] {
-		auto name = field->getLastText().trimmed();
-		if (name.startsWith(QChar(u'@'))) {
-			name.remove(0, 1);
-		}
-		if (!name.isEmpty()) {
-			box->closeBox();
-			find(name);
-		}
-	};
-	box->addButton(TrValue(u"Search"_q, u"Искать"_q), submit);
-	field->submits() | rpl::on_next(submit, field->lifetime());
-}
-
 inline void DeviceBox(not_null<Ui::GenericBox*> box, QString device, QString system,
 		QString defaultDevice, QString defaultSystem, Fn<void(QString, QString)> save) {
 	box->setTitle(TrValue(u"This device"_q, u"Это устройство"_q));

@@ -1,3 +1,4 @@
+#include "ovygram/message_info.h"
 /*
 This file is part of Telegram Desktop,
 the official desktop application for the Telegram messaging service.
@@ -513,7 +514,11 @@ void ApiWrap::savePinnedOrder(Data::Folder *folder) {
 		MTP_flags(MTPmessages_ReorderPinnedDialogs::Flag::f_force),
 		MTP_int(folder ? folder->id() : 0),
 		MTP_vector(peers)
-	)).send();
+	)).done([=] {
+#ifdef OVYGRAM_ENABLED
+		Ovygram::RememberOverflowPins(&_session->data(), folder);
+#endif
+	}).send();
 }
 
 void ApiWrap::savePinnedOrder(not_null<Data::Forum*> forum) {
@@ -1254,6 +1259,9 @@ mtpRequestId ApiWrap::sendPinnedDialogsRequest(
 				data.vmessages().v,
 				data.vdialogs().v);
 			_session->data().chatsListChanged(folder);
+#ifdef OVYGRAM_ENABLED
+			Ovygram::RememberOverflowPins(&_session->data(), folder);
+#endif
 			_session->data().notifyPinnedDialogsOrderUpdated();
 			if (!folder
 				&& _initialDialogs.current() == InitialDialogs::Waiting

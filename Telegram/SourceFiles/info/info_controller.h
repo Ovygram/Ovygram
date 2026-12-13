@@ -347,6 +347,7 @@ public:
 	Key key() const override {
 		return _key;
 	}
+	[[nodiscard]] PeerData *memberGroup() const { return _memberGroup; }
 	PeerData *migrated() const override {
 		return _migrated;
 	}
@@ -414,6 +415,7 @@ private:
 
 	not_null<WrapWidget*> _widget;
 	Key _key;
+	PeerData *_memberGroup = nullptr;
 	PeerData *_migrated = nullptr;
 	rpl::variable<Wrap> _wrap;
 	Section _section;
