@@ -547,7 +547,7 @@ protected:
 			SettingsButton::paintEvent(e);
 			return;
 		}
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		const auto defaultFill = isLink
 			? (over ? WithAlpha(st::windowFg->c, 13) : QColor(0, 0, 0, 0))
 			: (over ? st().textBgOver : st().textBg)->c;
@@ -559,7 +559,7 @@ protected:
 		paintText(p, over, width());
 	}
 
-	void paintSurface(Painter &p, QRectF bounds, int radius, QColor fill) {
+	void paintSurface(QPainter &p, QRectF bounds, int radius, QColor fill) {
 		const auto quality = PainterHighQualityEnabler(p);
 		const auto path = ButtonShape(bounds, radius);
 		if (fill.alpha() > 0) {
@@ -628,7 +628,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		const auto over = (isOver() || isDown()) && !isDisabled();
 		const auto defaultFill = over
 			? WithAlpha(st::windowFg->c, 13)
@@ -644,7 +644,8 @@ protected:
 			p.setPen((over ? _colors.hoverText : std::nullopt).value_or(
 				_colors.text.value_or(
 					(over ? st::lightButtonFgOver : st::lightButtonFg)->c)));
-			p.drawTextRight(
+			Ui::DrawTextRight(
+				p,
 				st().padding.right(),
 				(height() - font->height) / 2,
 				width(),
@@ -710,7 +711,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		const auto over = (isOver() || isDown()) && !isDisabled();
 		const auto fill = _selected
 			? st::settingsPluginChoiceSelected->c
@@ -725,7 +726,7 @@ protected:
 			p.setFont(font);
 			p.setPen((over ? _colors.hoverText : std::nullopt).value_or(
 				_colors.text.value_or((_selected ? st::windowFgActive : st::windowSubTextFg)->c)));
-			p.drawTextRight(st().padding.right(), (height() - font->height) / 2,
+			Ui::DrawTextRight(p, st().padding.right(), (height() - font->height) / 2,
 				width(), _detail);
 		}
 	}

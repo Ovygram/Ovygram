@@ -20,7 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ovygram/time_format.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 
 #include "styles/style_chat.h"
 

@@ -19,17 +19,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ovygram/time_format.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/peer_list_dummy.h"
-#include "ui/text/text_utilities.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/painter.h"
 #include "ui/vertical_list.h"
 
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_polls.h"
+
+#include <QtGui/QPainter>
 
 namespace Info::Polls {
 namespace {
@@ -101,7 +101,7 @@ public:
 	QMargins rightActionMargins() const override;
 	bool rightActionDisabled() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -176,7 +176,7 @@ bool VoterRow::rightActionDisabled() const {
 }
 
 void VoterRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -584,10 +584,11 @@ ListController *CreateAnswerRows(
 	const auto count = (answer.votes <= kFirstPage)
 		? answer.votes
 		: (kFirstPage - kLeavePreloaded);
-	const auto placeholder = container->add(object_ptr<PeerListDummy>(
-		container,
-		count,
-		st::infoCommonGroupsList));
+	const auto placeholder = container->add(
+		Ui::Skeleton::CreateStaticPeerRows(
+			container,
+			st::infoCommonGroupsList.item,
+			count));
 
 	controller->count(
 	) | rpl::filter(_1 > 0) | rpl::on_next([=] {

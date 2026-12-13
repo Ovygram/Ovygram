@@ -30,7 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h" // MainWidget::stopAndClosePlayer
-#include "mainwindow.h"
 #include "media/audio/media_audio.h"
 #include "media/audio/media_audio_capture.h"
 #include "media/audio/media_audio_edit.h"
@@ -51,7 +50,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animation_value_f.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h" // ShouldSubmit.
 #include "ui/widgets/tooltip.h"
 #include "ui/dynamic_image.h"
@@ -3051,6 +3049,7 @@ void VoiceRecordBar::startRecording() {
 	}
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
+		_recordingPeer = currentPeer();
 	}
 	auto appearanceCallback = [=] {
 		if (_showAnimation.animating()) {
@@ -3346,10 +3345,10 @@ void VoiceRecordBar::stop(bool send) {
 	}
 	const auto ttlBeforeHide = peekTTLState();
 	auto disappearanceCallback = [=] {
-		hide();
-
 		const auto type = send ? StopType::Send : StopType::Cancel;
 		stopRecording(type, ttlBeforeHide);
+
+		hide();
 	};
 	visibilityAnimate(false, std::move(disappearanceCallback));
 }
@@ -3390,10 +3389,25 @@ void VoiceRecordBar::hideFast() {
 }
 
 void VoiceRecordBar::dismiss() {
+	_startTimer.cancel();
+	_recordingTipRequire = 0;
+	if (isHidden()) {
+		return;
+	}
+	const auto active = isActive();
 	auto ghost = _liveText ? _liveText->createGhost() : nullptr;
 	hideFast();
 	_liveTextGhost = std::move(ghost);
-	::Media::Capture::instance()->stop();
+	if (_videoRecorder) {
+		_videoRecorder->hide();
+	}
+	if (active) {
+		::Media::Capture::instance()->stop();
+	}
+}
+
+void VoiceRecordBar::discardPendingResults() {
+	invalidate_weak_ptrs(&_resultGuard);
 }
 
 void VoiceRecordBar::clearResumePrefix() {
@@ -3483,8 +3497,12 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 	} else if (type == StopType::Listen) {
 		if (const auto recorder = _videoRecorder.get()) {
 			const auto weak = base::make_weak(recorder);
+			const auto guard = base::make_weak(&_resultGuard);
 			recorder->pause([=](Ui::RoundVideoResult data) {
 				crl::on_main(weak, [=, data = std::move(data)]() mutable {
+					if (!guard) {
+						return;
+					}
 					window()->raise();
 					window()->activateWindow();
 
@@ -3513,7 +3531,8 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			instance()->pause(true);
 		} else {
 			const auto recognizer = base::make_weak(_recognizer);
-			instance()->pause(true, crl::guard(this, [=](Result &&data) {
+			instance()->pause(true, crl::guard(&_resultGuard, [=](
+					Result &&data) {
 				if (isHidden()) {
 					return;
 				}
@@ -3555,11 +3574,16 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			}));
 		}
 	} else if (type == StopType::Send) {
+		const auto weak = base::make_weak(this);
+		const auto peer = _recordingPeer;
+		const auto outdated = [=] {
+			return !weak || weak->currentPeer() != peer;
+		};
 		if (_videoRecorder) {
-			const auto weak = base::make_weak(this);
+			const auto guard = base::make_weak(&_resultGuard);
 			_videoRecorder->hide([=](Ui::RoundVideoResult data) {
 				crl::on_main([=, data = std::move(data)]() mutable {
-					if (weak) {
+					if (guard) {
 						window()->raise();
 						window()->activateWindow();
 						const auto options = Api::SendOptions{
@@ -3573,12 +3597,13 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 							.duration = data.duration,
 							.options = options,
 							.video = true,
+							.outdated = outdated,
 						});
 					}
 				});
 			});
 		}
-		instance()->stop(crl::guard(this, [=](Result &&data) {
+		instance()->stop(crl::guard(&_resultGuard, [=](Result &&data) {
 			_pausedRawDuration = 0;
 			auto combined = mergeWithResumePrefix(
 				ToRoundVideoResult(std::move(data)));
@@ -3602,6 +3627,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 				.waveform = _data.waveform,
 				.duration = _data.duration,
 				.options = options,
+				.outdated = outdated,
 			});
 		}));
 	}

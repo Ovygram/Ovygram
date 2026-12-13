@@ -100,7 +100,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		p.fillRect(rect(), st::windowBg);
 		p.fillRect(0, 0, width(), st::lineWidth, st::shadowFg);
 		const auto height = rowHeight();

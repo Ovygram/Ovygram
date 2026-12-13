@@ -1,5 +1,29 @@
 # Working rules for Ovygram
 
+## Always use the latest stable Telegram Desktop release
+
+- Before starting or resuming work, inspect the working tree and fetch all
+  remote Ovygram branches. Check the latest official stable release of
+  [Telegram Desktop](https://github.com/telegramdesktop/tdesktop/releases/latest)
+  and resolve its tag to the exact upstream commit. Repeat this check before
+  pushing changes or dispatching a build.
+- Compare the release with `AppVersionStr` in `Telegram/SourceFiles/core/version.h`
+  and `CLIENT_VERSION` and `UPSTREAM` in `tools/ovygram/baseline.py` on
+  `origin/main`, the working branch and any newer Ovygram branches. Compare
+  version components numerically. A branch name or a local checkout alone
+  cannot establish which base is current.
+- Start from updated `origin/main` with the latest stable base. If it lags,
+  integrate the existing Ovygram update for that release first, or port
+  Ovygram to the official release if no such update exists. Carry forward
+  pending work and preserve existing Ovygram features and fixes. Never
+  silently fall back to an older base or discard local changes.
+- Pin the selected upstream commit and its matching submodule revisions.
+  Synchronize version metadata, build scripts, tests and documentation.
+  Verify the recursive submodule checkout and the exact source commit used
+  by the build. If freshness cannot be verified, report that before publishing.
+
+## UI, builds and plugins
+
 - Mandatory UI rule: every Ovygram-owned dialog and window uses Telegram's
   native UI components and theme palette, including plugin installation,
   warnings and confirmations. Do not introduce unstyled Qt/OS message boxes.
@@ -39,7 +63,5 @@
   `docs/protected-ui-architecture.md`; the Windows restrictions in
   `ovygram_sandbox_windows.py` stay unverified until they have run on Windows.
 - Keep the registry endpoint and plugin index configurable. Pin trusted public keys in the client.
-- Keep upstream and submodules pinned to the selected official release,
-  Telegram Desktop v7.5.1. Preserve existing Ovygram changes when merging upstream.
 - Do not report full plan completion from unit-test counts. Track source
   implementation, executed tests, and pending GitHub/manual validation separately.

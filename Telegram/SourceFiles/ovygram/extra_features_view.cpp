@@ -266,7 +266,7 @@ private:
 		const SampleMessage &msg,
 		int maxBubbleWidth) const;
 	void paintBubble(
-		Painter &p,
+		QPainter &p,
 		const SampleMessage &msg,
 		QRect rect) const;
 
@@ -419,7 +419,7 @@ int ForwardedDatePreview::resizeGetHeight(int newWidth) {
 }
 
 void ForwardedDatePreview::paintBubble(
-		Painter &p,
+		QPainter &p,
 		const SampleMessage &msg,
 		QRect rect) const {
 	const auto pad = st::msgPadding;
@@ -480,14 +480,14 @@ void ForwardedDatePreview::paintBubble(
 		p.setFont(fwdFont);
 		p.setPen(serviceFg);
 		if (withPrefix) {
-			p.drawTextLeft(cx, y, width(), fwdPrefix);
+			Ui::DrawTextLeft(p, cx, y, width(), fwdPrefix);
 			cx += fwdFont->width(fwdPrefix);
 		}
 		drawAvatar(cx, y + fwdFont->height / 2);
 		cx += avaSize + avaGap;
 		p.setFont(fwdFont);
 		p.setPen(serviceFg);
-		p.drawTextLeft(cx, y, width(), msg.sender);
+		Ui::DrawTextLeft(p, cx, y, width(), msg.sender);
 		cx += fwdFont->width(msg.sender);
 		return cx;
 	};
@@ -501,9 +501,10 @@ void ForwardedDatePreview::paintBubble(
 		if (endX + dotW + dateW <= x0 + availW) {
 			p.setFont(fwdFont);
 			p.setPen(dateFg);
-			p.drawTextLeft(endX, y, width(), dotText);
+			Ui::DrawTextLeft(p, endX, y, width(), dotText);
 			p.setFont(dateFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				endX + dotW,
 				y + (fwdFont->height - dateFont->height) / 2,
 				width(),
@@ -513,7 +514,7 @@ void ForwardedDatePreview::paintBubble(
 			y += fwdFont->height + Px(1);
 			p.setFont(dateFont);
 			p.setPen(dateFg);
-			p.drawTextLeft(x0, y, width(), dateFont->elided(origDate, availW));
+			Ui::DrawTextLeft(p, x0, y, width(), dateFont->elided(origDate, availW));
 			y += dateFont->height;
 		}
 		break;
@@ -523,7 +524,7 @@ void ForwardedDatePreview::paintBubble(
 		y += fwdFont->height + Px(1);
 		p.setFont(dateFont);
 		p.setPen(dateFg);
-		p.drawTextLeft(x0, y, width(), dateFont->elided(origDate, availW));
+		Ui::DrawTextLeft(p, x0, y, width(), dateFont->elided(origDate, availW));
 		y += dateFont->height + Px(1);
 		break;
 	}
@@ -535,7 +536,8 @@ void ForwardedDatePreview::paintBubble(
 		arrow.paint(p, x0, y + (dateFont->height - arrow.height()) / 2, width(), color);
 		p.setFont(dateFont);
 		p.setPen(color);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			x0 + arrowW,
 			y,
 			width(),
@@ -567,7 +569,8 @@ void ForwardedDatePreview::paintBubble(
 			arrow.paint(p, bx + padX, by + (badgeH - arrow.height()) / 2, width(), serviceFg);
 			p.setFont(dateFont);
 			p.setPen(serviceFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				bx + padX + arrowW,
 				by + (badgeH - dateFont->height) / 2,
 				width(),
@@ -595,7 +598,7 @@ void ForwardedDatePreview::paintBubble(
 
 	p.setFont(bodyFont);
 	p.setPen(bodyFg);
-	p.drawTextLeft(x0, y, width(), bodyFont->elided(msg.text, availW));
+	Ui::DrawTextLeft(p, x0, y, width(), bodyFont->elided(msg.text, availW));
 
 	const auto metaY = oneLine
 		? (y + bodyFont->height - dateFont->height)
@@ -607,12 +610,12 @@ void ForwardedDatePreview::paintBubble(
 		p.setFont(dateFont);
 		p.setPen(dateFg);
 		const auto prefix = origDate + u" \u00B7 "_q;
-		p.drawTextLeft(mx, metaY, width(), prefix);
+		Ui::DrawTextLeft(p, mx, metaY, width(), prefix);
 		mx += dateFont->width(prefix);
 	}
 	p.setFont(dateFont);
 	p.setPen(dateFg);
-	p.drawTextLeft(mx, metaY, width(), sentText);
+	Ui::DrawTextLeft(p, mx, metaY, width(), sentText);
 	if (msg.out) {
 		mx += sentW + Px(3);
 		auto hq = PainterHighQualityEnabler(p);
@@ -632,7 +635,7 @@ void ForwardedDatePreview::paintBubble(
 }
 
 void ForwardedDatePreview::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto full = rect();
 	const auto dark = (st::windowBg->c.lightness() < 128);
 	const auto radius = Px(10);

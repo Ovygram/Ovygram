@@ -43,7 +43,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/userpic_button.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/padding_wrap.h"
@@ -99,7 +98,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -138,7 +137,7 @@ QMargins SubscriptionRow::rightActionMargins() const {
 }
 
 void SubscriptionRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -156,7 +155,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -185,7 +184,7 @@ QMargins RequestedRow::rightActionMargins() const {
 }
 
 void RequestedRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -648,7 +647,7 @@ void Controller::setupAboveJoinedWidget() {
 		const auto allCredits = current.subscription.credits * current.usage;
 		widget->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(widget);
+			auto p = QPainter(widget);
 			p.setBrush(Qt::NoBrush);
 			p.setPen(st.nameFg);
 			name->draw(p, {
@@ -670,7 +669,8 @@ void Controller::setupAboveJoinedWidget() {
 				: QString();
 			p.setPen(st.statusFg);
 			p.setFont(st::contactsStatusFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st.statusPosition.x(),
 				st.statusPosition.y(),
 				widget->width() - st.statusPosition.x(),

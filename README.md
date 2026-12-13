@@ -2,7 +2,7 @@
 
 Ovygram is an unofficial fork of [Telegram Desktop](https://github.com/telegramdesktop/tdesktop)
 for Windows x64 and Linux x64 with an embedded Python runtime and a plugin SDK.
-It is based on Telegram Desktop **v7.5.1** and targets Windows 11 and Linux.
+It is based on Telegram Desktop **v7.5.3** and targets Windows 11 and Linux.
 
 Plugins are managed in **Settings → Plugins**. See the [Ovygram documentation](https://ovygram.github.io/ovygram-docs/) for installation, updates, and the Desktop Plugin SDK.
 
