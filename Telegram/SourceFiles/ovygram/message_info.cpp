@@ -355,7 +355,7 @@ void JoinDate(not_null<Window::SessionController*> controller,
 						inspect(*self);
 					}
 				});
-			}, [](const MTPDchannelFull &) {});
+			}, [](const auto &) {});
 			show(date);
 		}).fail([=](const MTP::Error &) { show(0); }).send();
 		return;
