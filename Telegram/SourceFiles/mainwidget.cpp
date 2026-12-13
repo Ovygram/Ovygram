@@ -2393,6 +2393,9 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 			}
 		} else if (const auto pinned = dynamic_cast<PinnedMemento*>(
 				memento)) {
+			if (pinned->kind() == HistoryView::PinnedListKind::LocallyHidden) {
+				return;
+			}
 			auto saved = Window::SavedChatFromThread(
 				pinned->getThread(),
 				pinned->getHighlightId());

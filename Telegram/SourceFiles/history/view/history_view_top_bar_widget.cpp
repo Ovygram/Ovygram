@@ -441,8 +441,8 @@ void TopBarWidget::showPeerMenu() {
 			_menu->addSeparator();
 		}
 		const auto chat = _activeChat.key;
-		if (const auto history = chat.history()) {
-			Ovygram::AddRestoreHiddenMessagesAction(_menu.get(), history);
+		if (const auto history = chat.owningHistory()) {
+			Ovygram::AddHiddenMessagesAction(_menu.get(), _controller, history);
 		}
 		Ovygram::AddHistoryStartAction(_menu.get(), [
 			this,
@@ -1222,6 +1222,12 @@ int TopBarWidget::countSelectedButtonsTop(float64 selectedShown) {
 	return (1. - selectedShown) * (-st::topBarHeight);
 }
 
+void TopBarWidget::setSearchAvailable(bool available) {
+	_searchAvailable = available;
+	updateSearchVisibility();
+	updateControlsGeometry();
+}
+
 void TopBarWidget::updateSearchVisibility() {
 	const auto pinnedInSavedMessages = (_activeChat.section == Section::Pinned)
 		&& _activeChat.key.peer()
@@ -1232,7 +1238,7 @@ void TopBarWidget::updateSearchVisibility() {
 			&& !pinnedInSavedMessages)
 		|| (_activeChat.section == Section::SavedSublist
 			&& _activeChat.key.sublist());
-	_search->setVisible(searchAllowedMode && !_chooseForReportReason);
+	_search->setVisible(_searchAvailable && searchAllowedMode && !_chooseForReportReason);
 }
 
 void TopBarWidget::updateInfoButtonVisibility() {

@@ -37,6 +37,11 @@ class PinnedMemento;
 class TranslateBar;
 struct PinnedThreadLifetime;
 
+enum class PinnedListKind {
+	Pinned,
+	LocallyHidden,
+};
+
 class PinnedWidget final
 	: public Window::SectionWidget
 	, private WindowListDelegate
@@ -46,7 +51,8 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
 		not_null<Data::Thread*> thread,
-		std::shared_ptr<PinnedThreadLifetime> threadLifetime);
+		std::shared_ptr<PinnedThreadLifetime> threadLifetime,
+		PinnedListKind kind);
 	~PinnedWidget();
 
 	[[nodiscard]] not_null<Data::Thread*> thread() const;
@@ -85,6 +91,7 @@ public:
 
 	// ListDelegate interface.
 	Context listContext() override;
+	[[nodiscard]] bool listShowLocallyHidden() const override;
 	bool listScrollTo(int top, bool syntetic = true) override;
 	void listCancelRequest() override;
 	void listDeleteRequest() override;
@@ -177,6 +184,17 @@ private:
 		Data::MessagePosition position,
 		FullMsgId originId = {});
 
+#ifdef OVYGRAM_ENABLED
+	void setupLocallyHidden();
+	void requestHiddenMessages();
+	[[nodiscard]] rpl::producer<Data::MessagesSlice> hiddenListSource(
+		Data::MessagePosition aroundId,
+		int limitBefore,
+		int limitAfter);
+	base::flat_set<FullMsgId> _hiddenRequested;
+	rpl::event_stream<> _hiddenRowsChanged;
+	int _hiddenPending = 0;
+#endif
 	void setupClearButton();
 	void setupTranslateBar();
 	void setupShortcuts();
@@ -194,6 +212,7 @@ private:
 	void setMessagesCount(int count);
 	void refreshClearButtonText();
 
+	const PinnedListKind _kind;
 	const not_null<Data::Thread*> _thread;
 	const not_null<History*> _history;
 	std::shared_ptr<PinnedThreadLifetime> _threadLifetime;
@@ -224,7 +243,8 @@ public:
 	explicit PinnedMemento(
 		not_null<Data::Thread*> thread,
 		UniversalMsgId highlightId = 0,
-		std::shared_ptr<PinnedThreadLifetime> threadLifetime = nullptr);
+		std::shared_ptr<PinnedThreadLifetime> threadLifetime = nullptr,
+		PinnedListKind kind = PinnedListKind::Pinned);
 
 	object_ptr<Window::SectionWidget> createWidget(
 		QWidget *parent,
@@ -233,6 +253,7 @@ public:
 		const QRect &geometry) override;
 
 	[[nodiscard]] bool expired() const;
+	[[nodiscard]] PinnedListKind kind() const { return _kind; }
 	[[nodiscard]] not_null<Data::Thread*> getThread() const;
 
 	[[nodiscard]] not_null<ListMemento*> list() {
@@ -246,6 +267,7 @@ public:
 	Data::SavedSublist *sublistForRemoveRequests() const override;
 
 private:
+	const PinnedListKind _kind;
 	const not_null<Data::Thread*> _thread;
 	const std::shared_ptr<PinnedThreadLifetime> _threadLifetime;
 	const UniversalMsgId _highlightId = 0;

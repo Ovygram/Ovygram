@@ -47,6 +47,9 @@
 #include "ui/widgets/separate_panel.h"
 #include "ui/wrap/slide_wrap.h"
 #include "styles/style_boxes.h"
+#include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_info.h"
 #include "styles/style_info_profile_actions.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -611,9 +614,19 @@ public:
 			}
 			_layers.showSpecialLayer(std::move(layer), anim::type::instant);
 			finishSoon();
+		} else if (_scenario.startsWith(u"hidden-messages"_q)) {
+			showHiddenMessagesPreview();
+			if (_scenario == u"hidden-messages-menu"_q) {
+				openHiddenMessagePreviewMenu(0, mapToGlobal(QPoint(width() / 2, height() / 3)));
+				_captureWindow = _messageMenu.get();
+			}
+			finishSoon();
 		} else if (_scenario == u"history-start"_q) {
 			_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 			_messageMenu->deleteOnHide(false);
+			Ovygram::AddHiddenMessagesMenuItem(_messageMenu.get(), [this] {
+				showHiddenMessagesPreview();
+			});
 			Ovygram::AddHistoryStartAction(_messageMenu.get(), [this] {
 				_messageMenuActivations.push_back(u"history-start"_q);
 			});
@@ -675,6 +688,8 @@ private:
 	void showPluginMessageMenu(const QJsonObject &sample = {});
 	void showProfileInfo();
 	void showMessageInfoMenu();
+	void showHiddenMessagesPreview(bool original = false);
+	void openHiddenMessagePreviewMenu(int index, QPoint position);
 	void showInlinePoll();
 	void showFeatureMenu();
 	void showFeaturePage(Ovygram::FeaturePage page);
@@ -1268,6 +1283,8 @@ private:
 	int _settingsOptionSequence = 0;
 	QString _settingsFocusField;
 	QStringList _messageMenuActivations;
+	base::unique_qptr<Ui::RpWidget> _hiddenPreviewPage;
+	std::array<bool, 2> _hiddenPreview = { true, true };
 	rpl::variable<bool> _keywordAlerts = true;
 	rpl::variable<QJsonObject> _keywordRules;
 	std::array<rpl::variable<bool>, int(Ovygram::ExtraFeature::Count)> _featureValues;
@@ -1695,6 +1712,119 @@ void Preview::showProfileInfo() {
 		layout->add(std::move(row));
 	}
 	_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+}
+
+void Preview::showHiddenMessagesPreview(bool original) {
+	using Ovygram::Tr;
+	_hiddenPreviewPage = base::make_unique_q<Ui::RpWidget>(this);
+	const auto page = _hiddenPreviewPage.get();
+	const auto bar = Ui::CreateChild<Ui::RpWidget>(page);
+	bar->paintRequest() | rpl::on_next([=] {
+		QPainter(bar).fillRect(bar->rect(), st::topBarBg);
+	}, bar->lifetime());
+	const auto titleText = original
+		? Tr(u"Book club", u"Книжный клуб")
+		: Ovygram::HiddenMessagesTitle();
+	const auto title = Ui::CreateChild<Ui::FlatLabel>(bar, titleText, st::boxTitle);
+	title->setAccessibleName(titleText);
+	const auto back = Ui::CreateChild<Ui::IconButton>(bar, st::separatePanelBack);
+	back->setAccessibleName(Tr(u"Back", u"Назад"));
+	back->setClickedCallback([=, this] {
+		QTimer::singleShot(0, this, [=, this] { showHiddenMessagesPreview(!original); });
+	});
+	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(page, st::boxScroll);
+	const auto layout = scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(scroll));
+	const auto messages = QStringList{
+		Tr(u"I’ve sent the reading list.", u"Я отправила список книг."),
+		Tr(u"Let’s meet at seven.", u"Давайте встретимся в семь."),
+	};
+	const auto addBubble = [&](QString text, QString time, bool outgoing, int index) {
+		const auto bubble = layout->add(object_ptr<Ui::RpWidget>(layout),
+			style::margins(0, 0, 0, 0));
+		bubble->resize(100, style::ConvertScale(66));
+		bubble->setAccessibleName(text);
+		if (!original && index >= 0) {
+			bubble->setContextMenuPolicy(Qt::CustomContextMenu);
+			connect(bubble, &QWidget::customContextMenuRequested, bubble,
+				[=, this](QPoint point) {
+					openHiddenMessagePreviewMenu(index, bubble->mapToGlobal(point));
+				});
+		}
+		bubble->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(bubble);
+			const auto scale = [](int px) { return style::ConvertScale(px); };
+			p.fillRect(bubble->rect(), st::dialogsBg);
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setFont(st::normalFont->f);
+			const auto textWidth = p.fontMetrics().horizontalAdvance(text);
+			const auto w = std::min(bubble->width() - scale(32), textWidth + scale(46));
+			const auto x = outgoing ? bubble->width() - w - scale(16) : scale(16);
+			const auto rect = QRect(x, scale(8), w, scale(50));
+			p.setPen(Qt::NoPen);
+			p.setBrush(outgoing ? st::msgOutBg->c : st::msgInBg->c);
+			p.drawRoundedRect(rect, scale(11), scale(11));
+			p.setPen(st::windowFg);
+			p.drawText(rect.adjusted(scale(13), scale(6), -scale(12), -scale(18)),
+				Qt::AlignLeft | Qt::AlignVCenter, text);
+			p.setFont(st::msgDateFont->f);
+			p.setPen(st::windowSubTextFg);
+			p.drawText(rect.adjusted(0, 0, -scale(10), -scale(5)),
+				Qt::AlignRight | Qt::AlignBottom, time);
+		}, bubble->lifetime());
+	};
+	if (original) {
+		addBubble(Tr(u"Thanks for organizing.", u"Спасибо за организацию."), u"18:30"_q, false, -1);
+	}
+	for (auto i = 0; i != messages.size(); ++i) {
+		if (_hiddenPreview[i] != original) {
+			addBubble(messages[i], i ? u"18:42"_q : u"18:36"_q, i == 1, i);
+		}
+	}
+	if (original) {
+		addBubble(Tr(u"See you soon!", u"До встречи!"), u"18:50"_q, true, -1);
+	} else if (!_hiddenPreview[0] && !_hiddenPreview[1]) {
+		layout->add(object_ptr<Ui::FlatLabel>(layout,
+			Tr(u"No hidden messages", u"Нет скрытых сообщений"), st::boxLabel));
+	}
+	const auto showAll = original ? nullptr : Ui::CreateChild<Ui::FlatButton>(
+		page, Ovygram::ShowAllHiddenMessagesText(), st::historyComposeButton);
+	if (showAll) {
+		showAll->setAccessibleName(Ovygram::ShowAllHiddenMessagesText());
+		showAll->setDisabled(!_hiddenPreview[0] && !_hiddenPreview[1]);
+		showAll->setClickedCallback([this] {
+			_hiddenPreview.fill(false);
+			QTimer::singleShot(0, this, [this] { showHiddenMessagesPreview(true); });
+		});
+	}
+	sizeValue() | rpl::on_next([=](QSize size) {
+		page->resize(size);
+		bar->resize(size.width(), st::topBarHeight);
+		back->moveToLeft(0, (bar->height() - back->height()) / 2, bar->width());
+		title->resizeToWidth(std::max(1, bar->width() - back->width()));
+		title->moveToLeft(back->width(), (bar->height() - title->height()) / 2, bar->width());
+		layout->resizeToWidth(size.width());
+		const auto footer = showAll ? showAll->height() : 0;
+		const auto bottom = size.height() - footer;
+		const auto top = std::max(bar->height(), bottom - layout->height());
+		scroll->setGeometry(0, top, size.width(), std::max(0, bottom - top));
+		if (showAll) {
+			showAll->resizeToWidth(size.width());
+			showAll->move(0, bottom);
+		}
+	}, page->lifetime());
+	page->show();
+}
+
+void Preview::openHiddenMessagePreviewMenu(int index, QPoint position) {
+	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	_messageMenu->deleteOnHide(false);
+	Ovygram::AddHiddenMessageActions(_messageMenu.get(), [=, this] {
+		_hiddenPreview[index] = false;
+		QTimer::singleShot(0, this, [this] { showHiddenMessagesPreview(); });
+	}, [this] {
+		QTimer::singleShot(0, this, [this] { showHiddenMessagesPreview(true); });
+	});
+	_messageMenu->popup(position);
 }
 
 void Preview::showMessageInfoMenu() {
@@ -2586,14 +2716,55 @@ void Preview::verify() {
 			Check(!_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
 				"Protected media save was not disabled.");
 		}
+	} else if (_scenario == u"hidden-messages"_q) {
+		const auto message = Ovygram::Tr(u"I’ve sent the reading list.", u"Я отправила список книг.");
+		const auto settle = [this] {
+			QTest::qWait(350);
+			_layers.finishAnimating();
+			QApplication::processEvents();
+		};
+		const auto openMenu = [&] {
+			const auto row = ByName(this, message);
+			Check(row, "Hidden message is missing.");
+			const auto point = row->rect().center();
+			auto event = QContextMenuEvent(QContextMenuEvent::Mouse, point, row->mapToGlobal(point));
+			QApplication::sendEvent(row, &event);
+			Check(_messageMenu && _messageMenu->items().size() == 2,
+				"The hidden message popup should contain Show and Go to message.");
+			settle();
+		};
+		openMenu();
+		_messageMenu->items().back()->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+		settle();
+		Check(ByName(this, Ovygram::Tr(u"Book club", u"Книжный клуб"))
+			&& !ByName(this, message) && _hiddenPreview[0] && _hiddenPreview[1],
+			"Jumping to the chat must keep messages hidden.");
+		Click(this, Ovygram::Tr(u"Back", u"Назад"));
+		settle();
+		openMenu();
+		_messageMenu->items().front()->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+		settle();
+		Check(!ByName(this, message) && !_hiddenPreview[0] && _hiddenPreview[1],
+			"Restoring one message must leave other messages hidden.");
+		Click(this, Ovygram::ShowAllHiddenMessagesText());
+		settle();
+		Check(ByName(this, message) && !_hiddenPreview[0] && !_hiddenPreview[1],
+			"Show all must restore both messages in the chat.");
 	} else if (_scenario == u"history-start"_q) {
 		if (_captureWindow) {
-			_messageMenu->items().front()->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+			_messageMenu->items().back()->setClicked(Ui::Menu::TriggeredSource::Keyboard);
 			QApplication::processEvents();
 			_captureWindow.clear();
 		}
 		Check(_messageMenuActivations == QStringList{ u"history-start"_q },
 			"The history start action was not triggered.");
+		_messageMenu->popup(mapToGlobal(QPoint(width() / 2, height() / 4)));
+		QTest::qWait(350);
+		_messageMenu->items().front()->setClicked(Ui::Menu::TriggeredSource::Keyboard);
+		QTest::qWait(350);
+		Check(ByName(this, Ovygram::HiddenMessagesTitle())
+			&& ByName(this, Ovygram::ShowAllHiddenMessagesText()),
+			"The chat menu did not open the hidden messages page.");
 	} else if (_scenario.startsWith(u"inline-poll-results"_q)) {
 		const auto visible = (_scenario == u"inline-poll-results"_q);
 		Check(bool(ByName(this, u"25% · 2"_q)) == visible
@@ -2733,7 +2904,7 @@ void Preview::verify() {
 				"A user ID above the table should show the latest reference month as a bound.");
 		}
 	} else if (_scenario.startsWith(u"message-info"_q)) {
-		const auto hide = Ovygram::Tr(u"Hide on this computer", u"Скрыть на этом компьютере");
+		const auto hide = Ovygram::Tr(u"Hide for me", u"Скрыть у себя");
 		if (_actions.contains(hide)) {
 			Check(_messageMenuActivations == QStringList{ u"hide_locally"_q },
 				"Local hiding must not trigger deletion.");
@@ -3028,7 +3199,7 @@ int main(int argc, char **argv) {
 			u"message-info-voice"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
 			u"device"_q, u"keywords"_q, u"keyword-rules"_q, u"extra-features"_q, u"extra-features-linux"_q,
 			u"extra-features-warning"_q, u"extra-features-forwarded-date"_q,
-			u"history-start"_q,
+			u"history-start"_q, u"hidden-messages"_q, u"hidden-messages-menu"_q,
 			u"inline-poll-results"_q, u"inline-poll-results-hidden"_q,
 			u"settings-autosave"_q, u"settings-reset"_q }.contains(scenario), "Unknown preview scenario.");
 		Check(!(parser.isSet(u"menu"_q) && parser.isSet(u"setting"_q)), "Choose --menu or --setting.");

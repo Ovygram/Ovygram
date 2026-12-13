@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "ovygram/details_view.h"
+#include "ovygram/message_info.h"
 
 #include "history/view/history_view_list_widget.h"
 
@@ -4641,6 +4643,40 @@ void ListWidget::showContextMenu(
 		}
 	}
 
+	const auto overItem = highlighted
+		? highlighted->view->data().get()
+		: _overItemExact
+		? _overItemExact
+		: _overElement
+		? _overElement->data().get()
+		: nullptr;
+#ifdef OVYGRAM_ENABLED
+	if (_delegate->listShowLocallyHidden()) {
+		_menu = nullptr;
+		if (!overItem || !Ovygram::LocallyHidden(overItem)) {
+			return;
+		}
+		const auto id = overItem->fullId();
+		const auto window = base::make_weak(controller().get());
+		_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+		Ovygram::AddHiddenMessageActions(_menu.get(), [=] {
+			if (const auto strong = window.get()) {
+				if (const auto item = strong->session().data().message(id)) {
+					Ovygram::RestoreLocallyHidden(item->history(), id);
+				}
+			}
+		}, [=] {
+			if (const auto strong = window.get()) {
+				if (const auto item = strong->session().data().message(id)) {
+					strong->showMessage(item);
+				}
+			}
+		});
+		_menu->popup(e->globalPos());
+		e->accept();
+		return;
+	}
+#endif
 	const auto link = highlighted ? nullptr : ClickHandler::getActive();
 	if (controller()->showFrozenError()) {
 		return;
@@ -4654,13 +4690,6 @@ void ListWidget::showContextMenu(
 			session().data().reactions().favoriteId())) {
 		return;
 	}
-	const auto overItem = highlighted
-		? highlighted->view->data().get()
-		: _overItemExact
-		? _overItemExact
-		: _overElement
-		? _overElement->data().get()
-		: nullptr;
 #ifdef OVYGRAM_ENABLED
 	if (overItem && Ovygram::BeforeClientAction(
 			u"message_menu"_q, nullptr, overItem).cancelled) {

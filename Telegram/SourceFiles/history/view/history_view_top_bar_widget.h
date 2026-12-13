@@ -85,6 +85,7 @@ public:
 		ActiveChat activeChat,
 		SendActionPainter *sendAction);
 	void setCustomTitle(const QString &title);
+	void setSearchAvailable(bool available);
 	void setTitleShownRatio(float64 shown);
 	[[nodiscard]] int titleLeft() const;
 
@@ -259,6 +260,7 @@ private:
 
 	object_ptr<Ui::IconButton> _call;
 	object_ptr<Ui::IconButton> _groupCall;
+	bool _searchAvailable = true;
 	object_ptr<Ui::IconButton> _search;
 	object_ptr<Ui::IconButton> _infoToggle;
 	object_ptr<Ui::IconButton> _menuToggle;

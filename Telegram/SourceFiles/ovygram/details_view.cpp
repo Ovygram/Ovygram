@@ -157,9 +157,34 @@ void AddLocalHideMenuItem(
 		not_null<Ui::PopupMenu*> menu,
 		Fn<void()> activate) {
 	menu->addAction(
-		Tr(u"Hide on this computer", u"Скрыть на этом компьютере"),
+		Tr(u"Hide for me", u"Скрыть у себя"),
 		std::move(activate),
-		&st::menuIconDevices);
+		&st::ovygramMenuIconHideForMe);
+}
+
+QString HiddenMessagesTitle() {
+	return Tr(u"Hidden Messages", u"Скрытые сообщения");
+}
+
+QString ShowAllHiddenMessagesText() {
+	return Tr(u"Show all", u"Показать всё");
+}
+
+void AddHiddenMessagesMenuItem(
+		not_null<Ui::PopupMenu*> menu,
+		Fn<void()> activate) {
+	menu->addAction(HiddenMessagesTitle(), std::move(activate),
+		&st::ovygramMenuIconHideForMe);
+}
+
+void AddHiddenMessageActions(
+		not_null<Ui::PopupMenu*> menu,
+		Fn<void()> restore,
+		Fn<void()> jump) {
+	menu->addAction(Tr(u"Show", u"Показать"), std::move(restore),
+		&st::menuIconShowInChat);
+	menu->addAction(Tr(u"Go to message", u"Перейти к сообщению"),
+		std::move(jump), &st::menuIconChatBubble);
 }
 
 void AddMessageInfoMenuItem(

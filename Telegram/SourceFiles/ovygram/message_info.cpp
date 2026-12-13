@@ -25,6 +25,7 @@
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/view/history_view_pinned_section.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "main/main_session.h"
@@ -317,6 +318,11 @@ using MediaDateRow = std::pair<QString, QString>;
 
 namespace {
 
+rpl::event_stream<History*> &HiddenChanges() {
+	static auto changes = rpl::event_stream<History*>();
+	return changes;
+}
+
 std::string HiddenKey(not_null<History*> history) {
 	return "ovygram.hidden." + std::to_string(history->peer->id.value);
 }
@@ -375,7 +381,7 @@ void RequestJoinDateImpl(not_null<PeerData*> group, not_null<UserData*> user,
 
 } // namespace
 
-bool LocallyHidden(not_null<HistoryItem*> item) {
+bool LocallyHidden(not_null<const HistoryItem*> item) {
 	if (!item->isRegular()) {
 		return false;
 	}
@@ -451,24 +457,93 @@ void RequestJoinDate(not_null<PeerData*> group, not_null<UserData*> user,
 	RequestJoinDateImpl(group, user, std::move(show));
 }
 
-void AddRestoreHiddenMessagesAction(not_null<Ui::PopupMenu*> menu,
-		not_null<History*> history) {
-	const auto key = HiddenKey(history);
-	if (!history->session().local().readPref<QByteArray>(key).isEmpty()) {
-		menu->addAction(Tr(u"Restore hidden messages", u"Вернуть скрытые сообщения"), [=] {
-			auto &local = history->session().local();
-			const auto ids = local.readPref<QByteArray>(key).split(',');
-			local.clearPref(key);
-			for (const auto &raw : ids) {
-				if (!raw.isEmpty()) {
-					if (const auto item = history->owner().message(
-							FullMsgId(history->peer->id, MsgId(raw.toLongLong())))) {
-						history->owner().requestItemResize(item);
-					}
-				}
+MessageIdsList LocallyHiddenMessages(not_null<History*> history) {
+	auto result = MessageIdsList();
+	const auto collect = [&](not_null<History*> entry) {
+		const auto raw = entry->session().local().readPref<QByteArray>(
+			HiddenKey(entry));
+		for (const auto &value : raw.split(',')) {
+			const auto id = MsgId(value.toLongLong());
+			if (id) {
+				result.emplace_back(entry->peer->id, id);
 			}
-		});
+		}
+	};
+	collect(history);
+	if (const auto migrated = history->migrateFrom()) {
+		collect(migrated);
 	}
+	ranges::sort(result);
+	result.erase(std::unique(result.begin(), result.end()), result.end());
+	return result;
+}
+
+rpl::producer<> LocallyHiddenChanges(not_null<History*> history) {
+	return HiddenChanges().events() | rpl::filter([=](History *changed) {
+		return changed == history || changed == history->migrateFrom();
+	}) | rpl::to_empty;
+}
+
+void RestoreLocallyHidden(not_null<History*> history, FullMsgId id) {
+	const auto restore = [&](not_null<History*> entry) {
+		if (id && id.peer != entry->peer->id) {
+			return;
+		}
+		auto &local = entry->session().local();
+		const auto key = HiddenKey(entry);
+		const auto raw = local.readPref<QByteArray>(key);
+		if (raw.isEmpty()) {
+			return;
+		}
+		auto kept = QByteArray(",");
+		auto restored = std::vector<MsgId>();
+		for (const auto &value : raw.split(',')) {
+			const auto message = MsgId(value.toLongLong());
+			if (!message) {
+				continue;
+			} else if (!id || id.msg == message) {
+				restored.push_back(message);
+			} else {
+				kept += QByteArray::number(message.bare) + ",";
+			}
+		}
+		if (restored.empty()) {
+			return;
+		}
+		if (kept.size() == 1) {
+			local.clearPref(key);
+		} else {
+			local.writePref<QByteArray>(key, kept);
+		}
+		for (const auto message : restored) {
+			if (const auto item = entry->owner().message(entry->peer->id, message)) {
+				entry->owner().requestItemResize(item);
+			}
+		}
+		HiddenChanges().fire_copy(entry.get());
+	};
+	restore(history);
+	if (const auto migrated = history->migrateFrom()) {
+		restore(migrated);
+	}
+}
+
+void AddHiddenMessagesAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Window::SessionController*> controller,
+		not_null<History*> history) {
+	if (LocallyHiddenMessages(history).empty()) {
+		return;
+	}
+	AddHiddenMessagesMenuItem(menu, [weak = base::make_weak(controller.get()), history] {
+		if (const auto window = weak.get()) {
+			window->showSection(std::make_shared<HistoryView::PinnedMemento>(
+				history,
+				MsgId(),
+				nullptr,
+				HistoryView::PinnedListKind::LocallyHidden));
+		}
+	});
 }
 
 void AddLocalHideAction(
@@ -484,13 +559,14 @@ void AddLocalHideAction(
 	AddLocalHideMenuItem(menu, [=] {
 		const auto window = weak.get();
 		const auto current = window ? window->session().data().message(id) : nullptr;
-		if (current) {
+		if (current && !LocallyHidden(current)) {
 			auto &local = window->session().local();
 			const auto key = HiddenKey(current->history());
 			auto ids = local.readPref<QByteArray>(key, QByteArray(","));
 			ids += QByteArray::number(current->id.bare) + ",";
 			local.writePref<QByteArray>(key, ids);
 			current->history()->owner().requestItemResize(current);
+			HiddenChanges().fire_copy(current->history().get());
 			window->showToast(Tr(u"Restore from the chat menu", u"Вернуть можно в меню чата"));
 		}
 	});

@@ -34,6 +34,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_view_swipe_back_session.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/details_view.h"
+#include "ovygram/i18n.h"
+#include "ovygram/message_info.h"
+#endif
 #include "storage/storage_account.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/text_utilities.h"
@@ -83,8 +88,10 @@ namespace {
 PinnedMemento::PinnedMemento(
 	not_null<Data::Thread*> thread,
 	UniversalMsgId highlightId,
-	std::shared_ptr<PinnedThreadLifetime> threadLifetime)
-: _thread(thread)
+	std::shared_ptr<PinnedThreadLifetime> threadLifetime,
+	PinnedListKind kind)
+: _kind(kind)
+, _thread(thread)
 , _threadLifetime(std::move(threadLifetime))
 , _highlightId(highlightId) {
 	_list.setAroundPosition({
@@ -114,7 +121,8 @@ object_ptr<Window::SectionWidget> PinnedMemento::createWidget(
 		parent,
 		controller,
 		_thread,
-		_threadLifetime);
+		_threadLifetime,
+		_kind);
 	result->setInternalState(geometry, this);
 	return result;
 }
@@ -142,9 +150,11 @@ PinnedWidget::PinnedWidget(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
 	not_null<Data::Thread*> thread,
-	std::shared_ptr<PinnedThreadLifetime> threadLifetime)
+	std::shared_ptr<PinnedThreadLifetime> threadLifetime,
+	PinnedListKind kind)
 : Window::SectionWidget(parent, controller, thread->peer())
 , WindowListDelegate(controller)
+, _kind(kind)
 , _thread(thread->migrateToOrMe())
 , _history(thread->owningHistory())
 , _migratedPeer(thread->asHistory()
@@ -188,6 +198,12 @@ PinnedWidget::PinnedWidget(
 	_topBar->resizeToWidth(width());
 	_topBar->show();
 	_topBar->setCustomTitle(tr::lng_contacts_loading(tr::now));
+#ifdef OVYGRAM_ENABLED
+	if (listShowLocallyHidden()) {
+		_topBar->setCustomTitle(Ovygram::HiddenMessagesTitle());
+		_topBar->setSearchAvailable(false);
+	}
+#endif
 
 	_topBar->deleteSelectionRequest(
 	) | rpl::on_next([=] {
@@ -238,9 +254,16 @@ PinnedWidget::PinnedWidget(
 		_scroll->keyPressEvent(e);
 	}, lifetime());
 
-	setupClearButton();
-	setupTranslateBar();
-	setupShortcuts();
+#ifdef OVYGRAM_ENABLED
+	if (listShowLocallyHidden()) {
+		setupLocallyHidden();
+	} else
+#endif
+	{
+		setupClearButton();
+		setupTranslateBar();
+		setupShortcuts();
+	}
 	Window::SetupSwipeBackSection(this, _scroll.get(), _inner);
 
 	if (threadLifetime) {
@@ -298,6 +321,100 @@ void PinnedWidget::threadDestroyed() {
 	}
 	showHistoryAfterThreadDestroyed(_history);
 }
+
+#ifdef OVYGRAM_ENABLED
+void PinnedWidget::setupLocallyHidden() {
+	_clearButton->setText(Ovygram::ShowAllHiddenMessagesText());
+	_clearButton->setClickedCallback([=] {
+		Ovygram::RestoreLocallyHidden(_history);
+		controller()->showBackFromStack();
+	});
+	const auto refresh = [=] {
+		_clearButton->setDisabled(Ovygram::LocallyHiddenMessages(_history).empty());
+		requestHiddenMessages();
+		_hiddenRowsChanged.fire({});
+		_inner->update();
+	};
+	Ovygram::LocallyHiddenChanges(_history)
+		| rpl::on_next(refresh, lifetime());
+	_history->owner().itemRemoved() | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		if (Ovygram::LocallyHidden(item)) {
+			crl::on_main(this, refresh);
+		}
+	}, lifetime());
+	refresh();
+}
+
+void PinnedWidget::requestHiddenMessages() {
+	if (_hiddenPending) {
+		return;
+	}
+	auto batch = MessageIdsList();
+	const auto ids = Ovygram::LocallyHiddenMessages(_history);
+	const auto owner = &_history->owner();
+	for (auto i = ids.rbegin(); i != ids.rend() && batch.size() < 64; ++i) {
+		if (IsServerMsgId(i->msg) && !owner->message(*i)
+			&& _hiddenRequested.emplace(*i).second) {
+			batch.push_back(*i);
+		}
+	}
+	_hiddenPending = int(batch.size());
+	for (const auto &id : batch) {
+		_history->session().api().requestMessageData(
+			owner->peer(id.peer).get(),
+			id.msg,
+			crl::guard(this, [=] {
+				if (--_hiddenPending == 0) {
+					requestHiddenMessages();
+					_hiddenRowsChanged.fire({});
+					_inner->update();
+				}
+			}));
+	}
+}
+
+rpl::producer<Data::MessagesSlice> PinnedWidget::hiddenListSource(
+		Data::MessagePosition aroundId,
+		int limitBefore,
+		int limitAfter) {
+	return _hiddenRowsChanged.events_starting_with({}) | rpl::map([=] {
+		const auto owner = &_history->owner();
+		auto positions = std::vector<Data::MessagePosition>();
+		for (const auto &id : Ovygram::LocallyHiddenMessages(_history)) {
+			if (const auto item = owner->message(id); item && !item->isEmpty()) {
+				positions.push_back(item->position());
+			}
+		}
+		ranges::sort(positions);
+		const auto aroundItem = aroundId.fullId
+			? owner->message(aroundId.fullId)
+			: nullptr;
+		const auto around = aroundItem
+			? aroundItem->position()
+			: aroundId.date
+			? aroundId
+			: Data::MaxMessagePosition;
+		const auto count = int(positions.size());
+		const auto index = int(std::lower_bound(
+			positions.begin(), positions.end(), around) - positions.begin());
+		const auto pivot = std::min(index, std::max(count - 1, 0));
+		const auto from = std::max(pivot - limitBefore, 0);
+		const auto till = std::min(pivot + limitAfter + 1, count);
+		auto result = Data::MessagesSlice{
+			.skippedBefore = from,
+			.skippedAfter = count - till,
+			.fullCount = count,
+		};
+		if (count) {
+			result.nearestToAround = positions[pivot].fullId;
+		}
+		for (auto i = from; i != till; ++i) {
+			result.ids.push_back(positions[i].fullId);
+		}
+		return result;
+	});
+}
+#endif
 
 void PinnedWidget::setupClearButton() {
 	Data::CanPinMessagesValue(
@@ -364,6 +481,9 @@ void PinnedWidget::setupShortcuts() {
 }
 
 void PinnedWidget::searchInPinned() {
+	if (listShowLocallyHidden()) {
+		return;
+	}
 	if (_history->peer->isSelf()) {
 		return;
 	}
@@ -522,7 +642,7 @@ bool PinnedWidget::showInternal(
 		not_null<Window::SectionMemento*> memento,
 		const Window::SectionShow &params) {
 	if (auto logMemento = dynamic_cast<PinnedMemento*>(memento.get())) {
-		if (logMemento->expired()) {
+		if (logMemento->expired() || logMemento->kind() != _kind) {
 			return false;
 		} else if (logMemento->getThread() == thread()
 			|| logMemento->getThread()->migrateToOrMe() == thread()) {
@@ -545,7 +665,8 @@ std::shared_ptr<Window::SectionMemento> PinnedWidget::createMemento() {
 	auto result = std::make_shared<PinnedMemento>(
 		thread(),
 		MsgId(),
-		_threadLifetime);
+		_threadLifetime,
+		_kind);
 	saveState(result.get());
 	return result;
 }
@@ -555,7 +676,8 @@ auto PinnedWidget::createIdentityMemento()
 	return std::make_shared<PinnedMemento>(
 		thread(),
 		MsgId(),
-		_threadLifetime);
+		_threadLifetime,
+		_kind);
 }
 
 bool PinnedWidget::showMessage(
@@ -702,6 +824,10 @@ QRect PinnedWidget::floatPlayerAvailableRect() {
 	return mapToGlobal(_scroll->geometry());
 }
 
+bool PinnedWidget::listShowLocallyHidden() const {
+	return _kind == PinnedListKind::LocallyHidden;
+}
+
 Context PinnedWidget::listContext() {
 	return Context::Pinned;
 }
@@ -725,7 +851,9 @@ void PinnedWidget::listCancelRequest() {
 }
 
 void PinnedWidget::listDeleteRequest() {
-	confirmDeleteSelected();
+	if (!listShowLocallyHidden()) {
+		confirmDeleteSelected();
+	}
 }
 
 void PinnedWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
@@ -735,6 +863,11 @@ rpl::producer<Data::MessagesSlice> PinnedWidget::listSource(
 		Data::MessagePosition aroundId,
 		int limitBefore,
 		int limitAfter) {
+#ifdef OVYGRAM_ENABLED
+	if (listShowLocallyHidden()) {
+		return hiddenListSource(aroundId, limitBefore, limitAfter);
+	}
+#endif
 	const auto messageId = aroundId.fullId.msg
 		? aroundId.fullId.msg
 		: (ServerMaxMsgId - 1);
@@ -780,12 +913,12 @@ rpl::producer<Data::MessagesSlice> PinnedWidget::listSource(
 }
 
 bool PinnedWidget::listAllowsMultiSelect() {
-	return true;
+	return !listShowLocallyHidden();
 }
 
 bool PinnedWidget::listIsItemGoodForSelection(
 		not_null<HistoryItem*> item) {
-	return item->canBeSelected();
+	return !listShowLocallyHidden() && item->canBeSelected();
 }
 
 bool PinnedWidget::listIsLessInOrder(
@@ -912,8 +1045,21 @@ void PinnedWidget::listOpenDocument(
 }
 
 void PinnedWidget::listPaintEmpty(
-	QPainter &p,
-	const Ui::ChatPaintContext &context) {
+		QPainter &p,
+		const Ui::ChatPaintContext &context) {
+#ifdef OVYGRAM_ENABLED
+	if (!listShowLocallyHidden()) {
+		return;
+	}
+	const auto text = _hiddenPending
+		? Ovygram::Tr(u"Loading…", u"Загрузка…")
+		: Ovygram::LocallyHiddenMessages(_history).empty()
+		? Ovygram::Tr(u"No hidden messages", u"Нет скрытых сообщений")
+		: Ovygram::Tr(u"No messages available", u"Сообщения недоступны");
+	p.setPen(st::windowSubTextFg->c);
+	p.setFont(st::normalFont->f);
+	p.drawText(_inner->rect(), Qt::AlignCenter, text);
+#endif
 }
 
 QString PinnedWidget::listElementAuthorRank(not_null<const Element*> view) {

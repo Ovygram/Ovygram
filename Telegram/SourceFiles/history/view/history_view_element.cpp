@@ -1659,7 +1659,7 @@ bool Element::isHiddenByGroup() const {
 
 bool Element::isHidden() const {
 #ifdef OVYGRAM_ENABLED
-	if (Ovygram::LocallyHidden(data())) {
+	if (!_delegate->elementShowLocallyHidden() && Ovygram::LocallyHidden(data())) {
 		return true;
 	}
 #endif

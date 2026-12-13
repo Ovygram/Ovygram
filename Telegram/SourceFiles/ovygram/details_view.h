@@ -45,6 +45,16 @@ struct MessageInfo {
 void AddLocalHideMenuItem(
 	not_null<Ui::PopupMenu*> menu,
 	Fn<void()> activate);
+[[nodiscard]] QString HiddenMessagesTitle();
+[[nodiscard]] QString ShowAllHiddenMessagesText();
+void AddHiddenMessagesMenuItem(
+	not_null<Ui::PopupMenu*> menu,
+	Fn<void()> activate);
+void AddHiddenMessageActions(
+	not_null<Ui::PopupMenu*> menu,
+	Fn<void()> restore,
+	Fn<void()> jump);
+
 void AddMessageInfoMenuItem(
 	not_null<Ui::PopupMenu*> menu,
 	Fn<void()> activate);

@@ -49,6 +49,8 @@ tools/ovygram/ui-preview --scenario profile-info-channel --lang en --check
 tools/ovygram/ui-preview --scenario message-info --lang ru --click 'Информация' \
   --check --screenshot /tmp/message-info.png
 tools/ovygram/ui-preview --scenario message-info-protected --lang en --click 'Information' --check
+tools/ovygram/ui-preview --scenario hidden-messages --lang ru --check
+tools/ovygram/ui-preview --scenario hidden-messages-menu --lang ru --screenshot /tmp/hidden-messages-menu.png
 tools/ovygram/ui-preview --scenario settings-autosave --check
 tools/ovygram/ui-preview --scenario settings-reset --check
 tools/ovygram/ui-preview --scenario keyword-rules --lang ru --check
