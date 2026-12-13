@@ -61,11 +61,14 @@ const char kOptionDialogsMuteIcon[] = "dialogs-mute-icon";
 namespace {
 
 [[nodiscard]] bool ShowsPin(not_null<const Dialogs::Entry*> entry, FilterId filter) {
-	return entry->isPinnedDialog(filter)
+	if (entry->isPinnedDialog(filter)) {
+		return true;
+	}
 #ifdef OVYGRAM_ENABLED
-		|| Ovygram::LocalPin(entry->asHistory(), filter)
+	return Ovygram::LocalPin(entry->asHistory(), filter) != 0;
+#else
+	return false;
 #endif
-		;
 }
 
 

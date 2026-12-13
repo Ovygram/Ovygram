@@ -351,7 +351,8 @@ rpl::producer<Dialogs::Stories::Content> Widget::titleStories() {
 }
 
 bool Widget::showInternal(not_null<ContentMemento*> memento) {
-	if (!controller()->validateMementoPeer(memento)) {
+	if (!controller()->validateMementoPeer(memento)
+		|| memento->memberGroup() != controller()->memberGroup()) {
 		return false;
 	}
 	if (auto profileMemento = dynamic_cast<Memento*>(memento.get())) {

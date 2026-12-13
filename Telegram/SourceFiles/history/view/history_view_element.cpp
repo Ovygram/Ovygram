@@ -2521,6 +2521,9 @@ ClickHandlerPtr Element::fromLink() const {
 	}
 	const auto item = data();
 	if (const auto from = displayFrom()) {
+#ifdef OVYGRAM_ENABLED
+		const auto group = item->history()->peer;
+#endif
 		_fromLink = std::make_shared<LambdaClickHandler>([=](
 				ClickContext context) {
 			if (context.button != Qt::LeftButton) {
@@ -2530,7 +2533,7 @@ ClickHandlerPtr Element::fromLink() const {
 			const auto session = &from->session();
 			if (const auto window = ContextOrSessionWindow(my, session)) {
 #ifdef OVYGRAM_ENABLED
-				window->showGroupMemberInfo(from, item->history()->peer);
+				window->showGroupMemberInfo(from, group);
 #else
 				window->showPeerInfo(from);
 #endif
