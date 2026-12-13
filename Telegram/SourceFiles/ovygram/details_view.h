@@ -38,6 +38,9 @@ struct MessageInfo {
 	rpl::producer<std::pair<QString, QString>> mediaDate;
 };
 
+void AddLocalHideMenuItem(
+	not_null<Ui::PopupMenu*> menu,
+	Fn<void()> activate);
 void AddMessageInfoMenuItem(
 	not_null<Ui::PopupMenu*> menu,
 	Fn<void()> activate);

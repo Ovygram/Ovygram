@@ -557,6 +557,7 @@ public:
 			}), Ui::LayerOption::KeepOther, anim::type::instant);
 			finishSoon();
 		} else if (_scenario.startsWith(u"extra-features"_q)) {
+			_featureValues[int(Ovygram::ExtraFeature::HidePaid)] = true;
 			if (_scenario == u"extra-features-forwarded-date"_q) {
 				_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)] = true;
 				_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)] = true;
@@ -1663,6 +1664,19 @@ void Preview::showMessageInfoMenu() {
 	_messageMenu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	_messageMenu->deleteOnHide(false);
 	_messageMenu->addAction(Ovygram::Tr(u"Reply", u"Ответить"), [] {}, &st::menuIconReply);
+	_messageMenu->addAction(Ovygram::Tr(u"Edit", u"Изменить"), [] {}, &st::menuIconEdit);
+	_messageMenu->addAction(Ovygram::Tr(u"Pin", u"Закрепить"), [] {}, &st::menuIconPin);
+	if (_scenario != u"message-info-protected"_q) {
+		_messageMenu->addAction(Ovygram::Tr(u"Copy text", u"Копировать текст"), [] {}, &st::menuIconCopy);
+		_messageMenu->addAction(Ovygram::Tr(u"Forward", u"Переслать"), [] {}, &st::menuIconForward);
+	}
+	_messageMenu->addAction(Ovygram::Tr(u"Delete", u"Удалить"), [this] {
+		_messageMenuActivations.push_back(u"delete"_q);
+	}, &st::menuIconDelete);
+	Ovygram::AddLocalHideMenuItem(_messageMenu.get(), [this] {
+		_messageMenuActivations.push_back(u"hide_locally"_q);
+	});
+	_messageMenu->addAction(Ovygram::Tr(u"Select", u"Выделить"), [] {}, &st::menuIconSelect);
 	Ovygram::AddMessageInfoMenuItem(_messageMenu.get(), [this] {
 		const auto allowed = _scenario != u"message-info-protected"_q;
 		auto info = Ovygram::MessageInfo{
@@ -2317,6 +2331,7 @@ void Preview::verify() {
 			u"Скрывать окно от захвата");
 		const auto links = Ovygram::Tr(u"Show destinations of suspicious links",
 			u"Показывать адрес подозрительных ссылок");
+		const auto hidePaid = Ovygram::Tr(u"Hide paid reactions", u"Скрыть платные реакции");
 		const auto confirmVotes = Ovygram::Tr(u"Confirm votes in polls",
 			u"Подтверждать голос в опросах");
 		const auto polls = Ovygram::Tr(u"Poll results before voting",
@@ -2372,11 +2387,24 @@ void Preview::verify() {
 			}
 			Check(ByName(this, forwardedDate) && ByName(this, categories) && ByName(this, forwarding)
 				&& ByName(this, save) && ByName(this, polls) && ByName(this, seconds)
-				&& ByName(this, confirmVotes)
+				&& ByName(this, confirmVotes) && ByName(this, hidePaid)
 				&& !ByName(this, pages.front()) && !ByName(this, back),
 				"Expected one list of extra features.");
 		};
 		flat();
+		const auto hideToggle = Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(hidePaid);
+		const auto &hideSetting = _featureValues[int(Ovygram::ExtraFeature::HidePaid)];
+		Check(hideSetting.current(), "Paid reactions should be hidden by default.");
+		Click(this, hideToggle);
+		Check(!hideSetting.current(), "Disabling Hide paid reactions should show them.");
+		Click(this, hidePaid);
+		Check(!hideSetting.current() && ByName(this, done),
+			"Opening paid reaction details should keep the setting.");
+		Click(this, Ovygram::Tr(u"Enabled", u"Включено"));
+		Check(hideSetting.current(), "Enabling hiding in details did not update the switch.");
+		Click(this, done);
+		_layers.finishAnimating();
+		QApplication::processEvents();
 		const auto voteToggle = Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(confirmVotes);
 		const auto &voteSetting = _featureValues[int(Ovygram::ExtraFeature::ConfirmVotes)];
 		const auto initial = voteSetting.current();
@@ -2401,7 +2429,7 @@ void Preview::verify() {
 		Click(this, switchMode);
 		select(0);
 		Check(ByName(this, Ovygram::Tr(u"Show mutual contacts", u"Отмечать взаимные контакты"))
-			&& ByName(this, Ovygram::Tr(u"Paid reactions in channels", u"Платные реакции в каналах"))
+			&& ByName(this, hidePaid) && hideSetting.current()
 			&& ByName(this, Ovygram::Tr(u"Show call bandwidth", u"Скорость соединения в звонке"))
 			&& ByName(this, polls) && ByName(this, categories) && !ByName(this, forwarding)
 			&& !ByName(this, forwardedDate),
@@ -2682,7 +2710,19 @@ void Preview::verify() {
 				"A user ID above the table should show the latest reference month as a bound.");
 		}
 	} else if (_scenario.startsWith(u"message-info"_q)) {
+		const auto hide = Ovygram::Tr(u"Hide on this computer", u"Скрыть на этом компьютере");
+		if (_actions.contains(hide)) {
+			Check(_messageMenuActivations == QStringList{ u"hide_locally"_q },
+				"Local hiding must not trigger deletion.");
+			return;
+		}
 		if (_captureWindow == _messageMenu.get()) {
+			const auto &items = _messageMenu->items();
+			const auto size = items.size();
+			Check(size >= 4 && items[size - 4]->text() == Ovygram::Tr(u"Delete", u"Удалить")
+				&& items[size - 3]->text() == hide
+				&& items[size - 2]->text() == Ovygram::Tr(u"Select", u"Выделить"),
+				"Local hiding must follow Delete and precede Select.");
 			_messageMenu->menu()->clearSelection();
 			QTest::keyClick(_messageMenu.get(), Qt::Key_Up);
 			QTest::keyClick(_messageMenu.get(), Qt::Key_Return);

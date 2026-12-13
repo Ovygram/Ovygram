@@ -3957,7 +3957,7 @@ std::vector<Data::MessageReaction> HistoryItem::reactionsWithLocal() const {
 		result,
 		Data::ReactionId::Paid(),
 		&Data::MessageReaction::id);
-	if (history()->peer->isBroadcast() && !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowPaid)) {
+	if (history()->peer->isBroadcast() && Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::HidePaid)) {
 		if (i != end(result)) {
 			result.erase(i);
 		}

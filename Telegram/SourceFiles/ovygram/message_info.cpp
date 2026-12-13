@@ -445,6 +445,31 @@ void AddChatTools(not_null<Window::SessionController*> controller,
 	}
 }
 
+void AddLocalHideAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Window::SessionController*> controller,
+		HistoryItem *item) {
+	if (!CanShowMessageInfo(item) || !item->isRegular()
+			|| item->groupId() || LocallyHidden(item)) {
+		return;
+	}
+	const auto weak = base::make_weak(controller.get());
+	const auto id = item->fullId();
+	AddLocalHideMenuItem(menu, [=] {
+		const auto window = weak.get();
+		const auto current = window ? window->session().data().message(id) : nullptr;
+		if (current) {
+			auto &local = window->session().local();
+			const auto key = HiddenKey(current->history());
+			auto ids = local.readPref<QByteArray>(key, QByteArray(","));
+			ids += QByteArray::number(current->id.bare) + ",";
+			local.writePref<QByteArray>(key, ids);
+			current->history()->owner().requestItemResize(current);
+			window->showToast(Tr(u"Restore from the chat menu", u"Вернуть можно в меню чата"));
+		}
+	});
+}
+
 void AddMessageInfoAction(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<Window::SessionController*> controller,
@@ -455,21 +480,6 @@ void AddMessageInfoAction(
 	}
 	const auto weak = base::make_weak(controller.get());
 	const auto id = item->fullId();
-	if (item->isRegular() && !item->groupId() && !LocallyHidden(item)) {
-		menu->addAction(Tr(u"Hide on this device", u"Скрыть на этом компьютере"), [=] {
-			const auto window = weak.get();
-			const auto current = window ? window->session().data().message(id) : nullptr;
-			if (current) {
-				auto &local = window->session().local();
-				const auto key = HiddenKey(current->history());
-				auto ids = local.readPref<QByteArray>(key, QByteArray(","));
-				ids += QByteArray::number(current->id.bare) + ",";
-				local.writePref<QByteArray>(key, ids);
-				current->history()->owner().requestItemResize(current);
-				window->showToast(Tr(u"Restore from the chat menu", u"Вернуть можно в меню чата"));
-			}
-		});
-	}
 	const auto group = item->history()->peer;
 	const auto author = item->from()->asUser();
 	if ((group->isChat() || group->isMegagroup()) && author) {

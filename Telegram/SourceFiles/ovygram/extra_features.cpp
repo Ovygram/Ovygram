@@ -15,6 +15,12 @@ namespace {
 constexpr auto kForwardedDateStyleKey = "ovygram.forwardedDateStyle";
 constexpr auto kForwardedDateAlwaysFullKey = "ovygram.forwardedDateAlwaysFull";
 
+// The existing showPaid preference stores visibility. Invert it at the
+// storage boundary in both directions so users keep their previous choice.
+[[nodiscard]] constexpr bool ConvertPreference(ExtraFeature feature, bool value) {
+	return (feature == ExtraFeature::HidePaid) ? !value : value;
+}
+
 [[nodiscard]] std::string_view Key(ExtraFeature feature) {
 	switch (feature) {
 	case ExtraFeature::PauseRound: return "ovygram.pauseRound";
@@ -26,7 +32,7 @@ constexpr auto kForwardedDateAlwaysFullKey = "ovygram.forwardedDateAlwaysFull";
 	case ExtraFeature::FastUpload: return "ovygram.fastUpload";
 	case ExtraFeature::ConfirmVotes: return "ovygram.confirmVotes";
 	case ExtraFeature::ShowBandwidth: return "ovygram.showBandwidth";
-	case ExtraFeature::ShowPaid: return "ovygram.showPaid";
+	case ExtraFeature::HidePaid: return "ovygram.showPaid";
 	case ExtraFeature::Mutual: return "ovygram.mutual";
 	case ExtraFeature::ShowSettingsCategories: return "ovygram.showSettingsCategories";
 	case ExtraFeature::Count: break;
@@ -66,12 +72,12 @@ constexpr auto kForwardedDateAlwaysFullKey = "ovygram.forwardedDateAlwaysFull";
 
 bool ExtraFeatureEnabled(ExtraFeature feature) {
 #ifndef OVYGRAM_ENABLED
-	return feature == ExtraFeature::ShowPaid;
+	return false;
 #endif
 	if (!Core::IsAppLaunched()) {
 		return false;
 	}
-	return Core::App().settings().readPref<bool>(Key(feature), false);
+	return ConvertPreference(feature, Core::App().settings().readPref<bool>(Key(feature), false));
 }
 
 rpl::producer<bool> ExtraFeatureValue(ExtraFeature feature) {
@@ -86,7 +92,7 @@ void SetExtraFeatureEnabled(ExtraFeature feature, bool enabled) {
 	if (!Core::IsAppLaunched() || ExtraFeatureEnabled(feature) == enabled) {
 		return;
 	}
-	Core::App().settings().writePref<bool>(Key(feature), enabled);
+	Core::App().settings().writePref<bool>(Key(feature), ConvertPreference(feature, enabled));
 	Core::App().saveSettingsDelayed();
 	Changes().fire_copy(feature);
 }

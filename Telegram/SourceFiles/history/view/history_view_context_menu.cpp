@@ -1451,6 +1451,11 @@ void AddMessageActions(
 	AddOfferAction(menu, request, list);
 	AddSendNowAction(menu, request, list);
 	AddDeleteAction(menu, request, list);
+#ifdef OVYGRAM_ENABLED
+	if (request.selectedItems.size() <= 1) {
+		Ovygram::AddLocalHideAction(menu, list->controller(), request.item);
+	}
+#endif
 	AddDownloadFilesAction(menu, request, list);
 	AddSaveRichHtmlAction(menu, request, list);
 	AddReportAction(menu, request, list);

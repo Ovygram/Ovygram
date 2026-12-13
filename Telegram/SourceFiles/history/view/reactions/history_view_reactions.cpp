@@ -908,7 +908,7 @@ InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 	result.reactions = item->reactionsWithLocal();
 
 	const auto shouldAddEmptyPaidButton = [&] {
-		if (item->history()->peer->isBroadcast() && !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowPaid)) {
+		if (item->history()->peer->isBroadcast() && Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::HidePaid)) {
 			return false;
 		}
 		if (view->context() == Context::ChatPreview) {

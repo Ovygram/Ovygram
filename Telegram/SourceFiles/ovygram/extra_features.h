@@ -29,7 +29,7 @@ enum class ExtraFeature {
 	FastUpload,
 	ConfirmVotes,
 	ShowBandwidth,
-	ShowPaid,
+	HidePaid,
 	Mutual,
 	ShowSettingsCategories,
 	Count,

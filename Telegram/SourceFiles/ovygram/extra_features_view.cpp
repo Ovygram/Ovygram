@@ -85,9 +85,9 @@ QString FeatureHelp(ExtraFeature feature) {
 	case ExtraFeature::ConfirmVotes:
 		return Tr(u"Ask for confirmation before voting in quizzes and polls that don’t allow you to change your vote.",
 			u"В викторинах и опросах, где нельзя изменить ответ, перед отправкой появится запрос подтверждения.");
-	case ExtraFeature::ShowPaid:
-		return Tr(u"Show the paid reaction button and counts in channels.",
-			u"Показывать в каналах кнопку платной реакции и количество таких реакций.");
+	case ExtraFeature::HidePaid:
+		return Tr(u"Hide the paid reaction button and the number of paid reactions in channels.",
+			u"В каналах будут скрыты кнопка платной реакции и счётчик таких реакций.");
 	case ExtraFeature::TimestampSeconds:
 		return Tr(u"Include seconds in message timestamps, for example 12:34:56.",
 			u"Время сообщения будет включать секунды, например 12:34:56.");
@@ -952,7 +952,7 @@ void BuildExtraFeatures(
 			u"Show seconds in timestamps"_q,
 			u"Показывать секунды в метках времени"_q);
 		add(layout, ExtraFeature::Mutual, u"Show mutual contacts"_q, u"Отмечать взаимные контакты"_q);
-		add(layout, ExtraFeature::ShowPaid, u"Paid reactions in channels"_q, u"Платные реакции в каналах"_q);
+		add(layout, ExtraFeature::HidePaid, u"Hide paid reactions"_q, u"Скрыть платные реакции"_q);
 		add(layout, ExtraFeature::PollResults, u"Poll results before voting"_q,
 			u"Результаты опросов до голосования"_q);
 		add(layout, ExtraFeature::ShowBandwidth, u"Show call bandwidth"_q, u"Скорость соединения в звонке"_q);

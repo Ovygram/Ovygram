@@ -18,6 +18,11 @@ namespace Ovygram {
 void AddChatTools(not_null<Window::SessionController*> controller,
 	not_null<History*> history, Fn<void(QString, Fn<void()>)> add);
 
+void AddLocalHideAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<Window::SessionController*> controller,
+	HistoryItem *item);
+
 void AddMessageInfoAction(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<Window::SessionController*> controller,

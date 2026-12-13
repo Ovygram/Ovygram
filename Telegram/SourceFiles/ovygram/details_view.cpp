@@ -135,6 +135,15 @@ std::vector<object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>> MakeProfileInfo(
 	return result;
 }
 
+void AddLocalHideMenuItem(
+		not_null<Ui::PopupMenu*> menu,
+		Fn<void()> activate) {
+	menu->addAction(
+		Tr(u"Hide on this computer", u"Скрыть на этом компьютере"),
+		std::move(activate),
+		&st::menuIconDevices);
+}
+
 void AddMessageInfoMenuItem(
 		not_null<Ui::PopupMenu*> menu,
 		Fn<void()> activate) {

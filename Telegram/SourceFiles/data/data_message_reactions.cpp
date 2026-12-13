@@ -318,7 +318,7 @@ PossibleItemReactionsRef LookupPossibleReactions(
 			toFront(ReactionId::Paid());
 		}
 	}
-	if (peer->isBroadcast() && !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowPaid)) {
+	if (peer->isBroadcast() && Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::HidePaid)) {
 		std::erase_if(result.recent, [](const auto reaction) {
 			return reaction->id.paid();
 		});
