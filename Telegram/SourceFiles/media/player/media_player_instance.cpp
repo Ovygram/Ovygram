@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_instance.h"
+#include "ovygram/extra_features.h"
 
 #include "base/options.h"
 #include "base/power_save_blocker.h"
@@ -1352,7 +1353,9 @@ void Instance::updateSeeking(AudioMsgId::Type type, float64 progress) {
 
 void Instance::finishSeeking(AudioMsgId::Type type, float64 progress) {
 	if (const auto data = getData(type)) {
-		seekStreamed(data, progress, false);
+		const auto document = data->current.audio();
+		seekStreamed(data, progress, document && document->isVideoMessage()
+			&& Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::PauseRound));
 	}
 	cancelSeeking(type);
 	_seekingChanges.fire({ .seeking = Seeking::Finish, .type = type });

@@ -1041,7 +1041,7 @@ class HiddenChats:
     """Chats hidden from the chat list and its folders by the calling
     plugin. Search still finds them. Undone by remove() or unload."""
 
-    def __init__(self, owner, chats):
+    def __init__(self, owner, chats, *, locked=False):
         self.owner = owner
         self.id = _identity()
         self.accounts = {}
@@ -1056,7 +1056,8 @@ class HiddenChats:
         for account_id, chat_ids in self.accounts.items():
             owner.manager.runtime.submit_ui(
                 owner, "ui.chat_list.hide", rule_id=f"{self.id}:{account_id}",
-                account_id=account_id, chat_ids=sorted(chat_ids))
+                account_id=account_id, chat_ids=sorted(chat_ids),
+                **({"locked": True} if locked else {}))
 
     def remove(self):
         if not self.owner.active:
@@ -1070,6 +1071,22 @@ class HiddenChats:
 def hide_chats(chats):
     """Hides chats (Chat objects, possibly from several accounts)."""
     return HiddenChats(context(), list(chats))
+
+
+class LockedChat(HiddenChats):
+    """Navigation gate owned by this installation, independent of search."""
+
+    def open(self, *, window=""):
+        if self.owner.active:
+            for account_id in self.accounts:
+                self.owner.manager.runtime.submit_ui(
+                    self.owner, "ui.chat_list.open", rule_id=f"{self.id}:{account_id}",
+                    window=window)
+
+
+def lock_chat(chat):
+    """Hide a chat and block ordinary navigation. The plugin decides when to open it."""
+    return LockedChat(context(), [chat], locked=True)
 
 
 async def compose_text():

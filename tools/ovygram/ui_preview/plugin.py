@@ -80,7 +80,13 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
                         manager.forward("complete", None, request={"id": command["id"], "result": None})
                     elif not method.startswith("ui.") or method.startswith("compose."):
                         reply = {"id": command["id"]}
-                        if method in SAMPLE_REPLIES:
+                        if method == "pick_chats":
+                            from desktop import tl
+                            import base64
+                            reply["result"] = [{"id": "32", "name": "Alex", "kind": "user", "account_id": "1",
+                                                "input_peer": base64.b64encode(tl.encode(
+                                                    tl.inputPeerUser(user_id=32, access_hash=1))).decode("ascii")}]
+                        elif method in SAMPLE_REPLIES:
                             reply["result"] = SAMPLE_REPLIES[method]
                         else:
                             reply["error"] = {"name": "PREVIEW_OFFLINE",
@@ -103,6 +109,12 @@ def run(path, selected_menu, selected_setting, dependencies, language="en", scen
                 manager.settings_action(identity, action)
             elif scenario == "plugin-message-menu" or scenario.startswith("plugin-selection-"):
                 context = dict(MESSAGE_MENU_CONTEXT)
+                if version["metadata"]["id"] == "edit_diff":
+                    for point, phrase in [("new_message", "В пятницу" if language == "ru" else "On Friday"),
+                                          ("edited_message", "В субботу" if language == "ru" else "On Saturday")]:
+                        context["message"] = {**context["message"], "text": phrase}
+                        manager.forward("native_event", None, event={
+                            "point": point, "account_id": "1", "message": context["message"]})
                 if scenario == "plugin-selection-text":
                     from desktop import tl
                     import base64

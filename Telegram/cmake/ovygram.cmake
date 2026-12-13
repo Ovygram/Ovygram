@@ -1,5 +1,10 @@
 set(OVYGRAM_PYTHON_ROOT "" CACHE PATH "Pinned Ovygram Python bundle")
 option(OVYGRAM_SYSTEM_PYTHON "Link the system Python instead of the bundled one (Linux)." OFF)
+# Native settings and menus also compile without the optional plugin runtime.
+target_sources(Telegram PRIVATE
+    SourceFiles/ovygram/i18n.cpp
+    SourceFiles/ovygram/extra_features.cpp
+)
 if (NOT OVYGRAM_PYTHON_ROOT)
     return()
 endif()
@@ -36,7 +41,6 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/cross_account_forward.h
     SourceFiles/ovygram/forward_account_strip.cpp
     SourceFiles/ovygram/forward_account_strip.h
-    SourceFiles/ovygram/i18n.cpp
     SourceFiles/ovygram/i18n.h
     SourceFiles/ovygram/i18n_rpl.h
     SourceFiles/ovygram/message_decorations.cpp
@@ -71,9 +75,10 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/plugin_popup_menu.h
     SourceFiles/ovygram/details_view.cpp
     SourceFiles/ovygram/details_view.h
-    SourceFiles/ovygram/extra_features.cpp
+    SourceFiles/ovygram/keywords.cpp
     SourceFiles/ovygram/forward_copy.cpp
     SourceFiles/ovygram/forward_copy.h
+    SourceFiles/ovygram/feature_dialogs.h
     SourceFiles/ovygram/extra_features.h
     SourceFiles/ovygram/extra_features_view.cpp
     SourceFiles/settings/sections/settings_extra_features.cpp
@@ -209,3 +214,15 @@ add_custom_command(TARGET Telegram POST_BUILD
         "$<TARGET_FILE_DIR:Telegram>/python/$<TARGET_FILE_NAME:ovygram_host>"
     VERBATIM
 )
+
+# Optional trusted TDLib build, with the exact binary pinned in the executable.
+set(OVYGRAM_TDJSON_LIBRARY "" CACHE FILEPATH "Path to a trusted standalone tdjson shared library")
+if (OVYGRAM_TDJSON_LIBRARY)
+    file(SHA256 "${OVYGRAM_TDJSON_LIBRARY}" tdjson_sha)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OVYGRAM_TDJSON_LIBRARY}")
+    target_compile_definitions(Telegram PRIVATE OVYGRAM_TDJSON_SHA256="${tdjson_sha}")
+    add_custom_command(TARGET Telegram POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OVYGRAM_TDJSON_LIBRARY}"
+            "$<TARGET_FILE_DIR:Telegram>/python/tdjson${CMAKE_SHARED_LIBRARY_SUFFIX}"
+        VERBATIM)
+endif()

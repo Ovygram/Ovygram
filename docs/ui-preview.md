@@ -51,6 +51,8 @@ tools/ovygram/ui-preview --scenario message-info --lang ru --click 'Информ
 tools/ovygram/ui-preview --scenario message-info-protected --lang en --click 'Information' --check
 tools/ovygram/ui-preview --scenario settings-autosave --check
 tools/ovygram/ui-preview --scenario settings-reset --check
+tools/ovygram/ui-preview --scenario keyword-rules --lang ru --check
+tools/ovygram/ui-preview --scenario keywords --lang en --check
 tools/ovygram/ui-preview --scenario extra-features --lang ru --check
 tools/ovygram/ui-preview --scenario extra-features-linux --lang en --check
 tools/ovygram/ui-preview --scenario extra-features-warning --lang ru --check

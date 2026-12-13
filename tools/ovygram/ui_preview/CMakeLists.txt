@@ -88,6 +88,7 @@ target_precompile_headers(ovygram-ui-preview PRIVATE ${src_loc}/ui/ui_pch.h)
 include(${submodules_loc}/lib_ui/cmake/generate_styles.cmake)
 set(preview_styles
     ovygram/plugin_management.style
+    settings/settings.style
     ui/menu_icons.style
     boxes/boxes.style
     chat_helpers/chat_helpers.style

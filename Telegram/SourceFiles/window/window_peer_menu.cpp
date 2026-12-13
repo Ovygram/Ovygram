@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "ovygram/message_info.h"
 
 #include "window/window_peer_menu.h"
 
@@ -1996,6 +1997,13 @@ void Filler::fillContextMenuActions() {
 	addHidePromotion();
 	addToggleArchive();
 	addTogglePin();
+#ifdef OVYGRAM_ENABLED
+	if (history && !_topic) {
+		Ovygram::AddChatTools(_controller, history, [&](QString text, Fn<void()> handler) {
+			_addAction(text, std::move(handler), &st::menuIconInfo);
+		});
+	}
+#endif
 	if (ViewProfileInChatsListContextMenu.value()) {
 		addInfo();
 	}

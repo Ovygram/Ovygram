@@ -1,4 +1,13 @@
 #include "ovygram/message_info.h"
+#include "data/data_chat.h"
+#include "ovygram/feature_dialogs.h"
+#include "apiwrap.h"
+#include "data/data_channel.h"
+#include "storage/storage_account.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/fields/input_field.h"
+#include "styles/style_widgets.h"
+#include "ovygram/i18n_rpl.h"
 
 #include "api/api_common.h"
 #include "base/unixtime.h"
@@ -304,6 +313,138 @@ using MediaDateRow = std::pair<QString, QString>;
 
 } // namespace
 
+namespace {
+
+std::string HiddenKey(not_null<History*> history) {
+	return "ovygram.hidden." + std::to_string(history->peer->id.value);
+}
+
+void JoinDate(not_null<Window::SessionController*> controller,
+		not_null<PeerData*> group, not_null<UserData*> user) {
+	const auto weak = base::make_weak(controller.get());
+	const auto show = [=](int date) {
+		if (const auto window = weak.get()) {
+			window->showToast(date > 0
+				? Tr(u"Joined on %1", u"Дата вступления — %1")
+					.arg(base::unixtime::parse(date).toString(u"dd.MM.yyyy HH:mm"_q))
+				: Tr(u"Join date unavailable", u"Дата вступления недоступна"));
+		}
+	};
+	if (const auto chat = group->asChat()) {
+		const auto id = peerToUser(user->id).bare;
+		controller->session().api().request(MTPmessages_GetFullChat(
+			chat->inputChat()
+		)).done([=](const MTPmessages_ChatFull &result) {
+			auto date = 0;
+			const auto inspect = [&](const MTPChatParticipant &participant) {
+				participant.match([&](const auto &data) {
+					if constexpr (requires { data.vdate(); }) {
+						if (data.vuser_id().v == id) {
+							date = data.vdate().v;
+						}
+					}
+				});
+			};
+			result.c_messages_chatFull().vfull_chat().match([&](const MTPDchatFull &data) {
+				data.vparticipants().match([&](const MTPDchatParticipants &list) {
+					for (const auto &participant : list.vparticipants().v) {
+						inspect(participant);
+					}
+				}, [&](const MTPDchatParticipantsForbidden &list) {
+					if (const auto self = list.vself_participant()) {
+						inspect(*self);
+					}
+				});
+			}, [](const MTPDchannelFull &) {});
+			show(date);
+		}).fail([=](const MTP::Error &) { show(0); }).send();
+		return;
+	}
+	const auto channel = group->asChannel();
+	if (!channel) {
+		show(0);
+		return;
+	}
+	controller->session().api().request(MTPchannels_GetParticipant(
+		channel->inputChannel(), user->isSelf() ? MTP_inputPeerSelf() : user->input()
+	)).done([=](const MTPchannels_ChannelParticipant &result) {
+		result.match([&](const MTPDchannels_channelParticipant &data) {
+			data.vparticipant().match([&](const MTPDchannelParticipant &p) {
+				show(p.vdate().v);
+			}, [&](const MTPDchannelParticipantSelf &p) {
+				show(p.vdate().v);
+			}, [&](const MTPDchannelParticipantAdmin &p) {
+				show(p.vdate().v);
+			}, [&](const auto &) { show(0); });
+		});
+	}).fail([=](const MTP::Error &) { show(0); }).send();
+}
+
+} // namespace
+
+bool LocallyHidden(not_null<HistoryItem*> item) {
+	if (!item->isRegular()) {
+		return false;
+	}
+	const auto data = item->history()->session().local().readPref<QByteArray>(
+		HiddenKey(item->history()));
+	return !data.isEmpty() && data.contains("," + QByteArray::number(item->id.bare) + ",");
+}
+
+int LocalPin(const History *history) {
+	return history ? history->session().local().readPref<int>(
+		"ovygram.pin." + std::to_string(history->peer->id.value)) : 0;
+}
+
+void AddChatTools(not_null<Window::SessionController*> controller,
+		not_null<History*> history, Fn<void(QString, Fn<void()>)> add) {
+	const auto pinned = LocalPin(history);
+	add(pinned ? Tr(u"Unpin locally", u"Открепить на компьютере")
+		: Tr(u"Pin locally", u"Закрепить на компьютере"), [=] {
+		auto &local = history->session().local();
+		const auto key = "ovygram.pin." + std::to_string(history->peer->id.value);
+		if (pinned) {
+			local.clearPref(key);
+		} else {
+			const auto order = local.readPref<int>("ovygram.pinOrder") + 1;
+			local.writePref<int>("ovygram.pinOrder", order);
+			local.writePref<int>(key, order);
+		}
+		history->updateChatListSortPosition();
+	});
+	const auto key = HiddenKey(history);
+	if (!history->session().local().readPref<QByteArray>(key).isEmpty()) {
+		add(Tr(u"Restore hidden messages", u"Вернуть скрытые сообщения"), [=] {
+			auto &local = history->session().local();
+			const auto ids = local.readPref<QByteArray>(key).split(',');
+			local.clearPref(key);
+			for (const auto &raw : ids) {
+				if (!raw.isEmpty()) {
+					if (const auto item = history->owner().message(
+							FullMsgId(history->peer->id, MsgId(raw.toLongLong())))) {
+						history->owner().requestItemResize(item);
+					}
+				}
+			}
+		});
+	}
+	if (history->peer->isChannel() || history->peer->isChat()) {
+		add(Tr(u"My join date", u"Моя дата вступления"), [=] {
+			JoinDate(controller, history->peer, controller->session().user());
+		});
+	}
+	if (history->peer->isMegagroup() || history->peer->isChat()) {
+		add(Tr(u"Search by @username", u"Искать по @имени автора"), [=] {
+			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+				ProtectSurface(box);
+				AuthorSearchBox(box, [=](QString name) {
+					controller->searchByUsername(history, name);
+				});
+			}));
+		});
+	}
+}
+
 void AddMessageInfoAction(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<Window::SessionController*> controller,
@@ -314,6 +455,30 @@ void AddMessageInfoAction(
 	}
 	const auto weak = base::make_weak(controller.get());
 	const auto id = item->fullId();
+	if (item->isRegular() && !item->groupId() && !LocallyHidden(item)) {
+		menu->addAction(Tr(u"Hide on this device", u"Скрыть на этом компьютере"), [=] {
+			const auto window = weak.get();
+			const auto current = window ? window->session().data().message(id) : nullptr;
+			if (current) {
+				auto &local = window->session().local();
+				const auto key = HiddenKey(current->history());
+				auto ids = local.readPref<QByteArray>(key, QByteArray(","));
+				ids += QByteArray::number(current->id.bare) + ",";
+				local.writePref<QByteArray>(key, ids);
+				current->history()->owner().requestItemResize(current);
+				window->showToast(Tr(u"Restore from the chat menu", u"Вернуть можно в меню чата"));
+			}
+		});
+	}
+	const auto group = item->history()->peer;
+	const auto author = item->from()->asUser();
+	if ((group->isChat() || group->isMegagroup()) && author) {
+		menu->addAction(Tr(u"Author’s join date", u"Дата вступления автора"), [=] {
+			if (const auto window = weak.get()) {
+				JoinDate(window, group, author);
+			}
+		});
+	}
 	AddMessageInfoMenuItem(menu, [=] {
 		const auto window = weak.get();
 		if (!window) {

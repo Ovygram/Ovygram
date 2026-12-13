@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_inner_widget.h"
+#include "ovygram/chat_list_filter.h"
+#include "ovygram/i18n.h"
 
 #include "api/api_chat_filters.h"
 #include "api/api_feed_events.h"
@@ -962,6 +964,7 @@ void InnerWidget::changeOpenedFolder(Data::Folder *folder) {
 	if (_openedFolder == folder) {
 		return;
 	}
+	clearBatchSelection();
 	stopReorderPinned();
 	clearSelection();
 	_openedFolder = folder;
@@ -978,6 +981,7 @@ void InnerWidget::changeOpenedForum(Data::Forum *forum) {
 	if (_openedForum == forum) {
 		return;
 	}
+	clearBatchSelection();
 	stopReorderPinned();
 	clearSelection();
 
@@ -1220,11 +1224,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		const auto cacheRatio = style::DevicePixelRatio();
 		const auto cacheKey = RowsCacheKey(row->entry());
 		const auto cacheSize = QSize(fullWidth, row->height()) * cacheRatio;
-		const auto cacheSelected = _menuRow.key
+		const auto marked = row->history() && _batchChats.contains(row->history()->peer->id);
+		const auto cacheSelected = marked || (_menuRow.key
 			? (row->key() == _menuRow.key)
 			: _chatPreviewRow.key
 			? (row->key() == _chatPreviewRow.key)
-			: selected;
+			: selected);
 		const auto cacheAllowed = _rowsScrollCache.scrolling()
 			&& (!videoUserpic || !context.narrow)
 			&& !active
@@ -1317,11 +1322,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			? childListShown.shown
 			: 0.;
 		context.active = active;
-		context.selected = _menuRow.key
-			? (row->key() == _menuRow.key)
-			: _chatPreviewRow.key
-			? (row->key() == _chatPreviewRow.key)
-			: selected;
+		context.selected = cacheSelected;
 		context.topicJumpSelected = selected
 			&& _selectedTopicJump
 			&& (!_pressed || _pressedTopicJump);
@@ -4282,6 +4283,39 @@ bool InnerWidget::scheduleChatPreview(QPoint positionOverride) {
 
 void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 	_menu = nullptr;
+	if (!_batchChats.empty()) {
+		_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+		const auto apply = [=](auto callback) {
+			const auto ids = base::take(_batchChats);
+			update();
+			for (const auto id : ids) {
+				if (const auto history = session().data().historyLoaded(id)) {
+					callback(history);
+				}
+			}
+		};
+		_menu->addAction(Ovygram::Tr(u"Mark as read (%1)", u"Прочитать (%1)")
+			.arg(int(_batchChats.size())), [=] {
+			apply([](History *h) { MarkAsReadMenu::MarkAsReadThread(h); });
+		});
+		for (const auto archive : { true, false }) {
+			_menu->addAction(archive ? Ovygram::Tr(u"Archive", u"В архив")
+				: Ovygram::Tr(u"Unarchive", u"Вернуть из архива"), [=] {
+				apply([=](History *h) {
+					if (Window::CanArchive(h, h->peer) && h->folderKnown()
+							&& bool(h->folder()) != archive) {
+						Window::ToggleHistoryArchived(_controller->uiShow(), h, archive);
+					}
+				});
+			});
+		}
+		_menu->addAction(Ovygram::Tr(u"Clear selection", u"Снять выделение"), [=] {
+			_batchChats.clear();
+			update();
+		});
+		_menu->popup(e->globalPos());
+		return;
+	}
 
 	const auto fromMouse = e->reason() == QContextMenuEvent::Mouse;
 
@@ -4731,7 +4765,12 @@ void InnerWidget::refreshFilterResults() {
 		: TextUtilities::PrepareSearchWords(_filter);
 	_filterResults.clear();
 	const auto append = [&](not_null<IndexedList*> list) {
-		const auto results = list->filtered(words);
+		auto results = list->filtered(words);
+#ifdef OVYGRAM_ENABLED
+		std::erase_if(results, [](const auto row) {
+			return Ovygram::ChatListFilter::Locked(row->key().peer());
+		});
+#endif
 		auto top = filteredHeight();
 		auto i = _filterResults.insert(
 			end(_filterResults),
@@ -4769,6 +4808,11 @@ void InnerWidget::refreshFilterResults() {
 }
 
 void InnerWidget::appendToFiltered(Key key) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Locked(key.peer())) {
+		return;
+	}
+#endif
 	for (const auto &row : _filterResults) {
 		if (row.key() == key) {
 			return;
@@ -5141,6 +5185,14 @@ void InnerWidget::searchReceived(
 	_searchWaiting = false;
 	_searchLoading = false;
 
+#ifdef OVYGRAM_ENABLED
+	std::erase_if(messages, [](const auto item) {
+		return Ovygram::ChatListFilter::Locked(item->history()->peer);
+	});
+	if (inject && Ovygram::ChatListFilter::Locked(inject->history()->peer)) {
+		inject = nullptr;
+	}
+#endif
 	const auto uniquePeers = uniqueSearchResults();
 	const auto withPreview = _searchWithPostsPreview;
 	const auto toPreview = withPreview && type.posts;
@@ -5217,6 +5269,11 @@ void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {
 		appendToFiltered(peer->owner().history(peer));
 	}
 	const auto inlist = [&](not_null<PeerData*> peer) {
+#ifdef OVYGRAM_ENABLED
+		if (Ovygram::ChatListFilter::Locked(peer)) {
+			return true;
+		}
+#endif
 		if (const auto history = peer->owner().historyLoaded(peer)) {
 			// Skip existing chats.
 			return history->inChatList();
@@ -5752,6 +5809,9 @@ void InnerWidget::clearFilter() {
 }
 
 void InnerWidget::setState(WidgetState state) {
+	if (state != _state) {
+		clearBatchSelection();
+	}
 	_state = state;
 	updateCommunityRequestableGeometry();
 	refreshListViews();
@@ -6099,6 +6159,7 @@ void InnerWidget::switchToFilter(FilterId filterId) {
 		jumpToTop();
 		return;
 	}
+	clearBatchSelection();
 	saveChatsFilterScrollState(_filterId);
 	if (_openedFolder) {
 		_filterId = filterId;
@@ -6294,6 +6355,21 @@ bool InnerWidget::chooseRow(
 		Qt::KeyboardModifiers modifiers,
 		MsgId pressedTopicRootId,
 		PeerId pressedSublistPeerId) {
+	if (_state == WidgetState::Default && _selected && _selected->history()
+			&& (modifiers == Qt::ControlModifier || !_batchChats.empty())) {
+		const auto id = _selected->history()->peer->id;
+		if (_batchChats.contains(id)) {
+			_batchChats.remove(id);
+		} else {
+			_batchChats.emplace(id);
+		}
+		update();
+		if (!_batchChats.empty()) {
+			_controller->showToast(Ovygram::Tr(u"%1 selected · Right-click for actions",
+				u"Выбрано %1 · Правая кнопка для действий").arg(int(_batchChats.size())));
+		}
+		return true;
+	}
 	if (chooseHashtag()) {
 		return true;
 	} else if (_selectedMorePosts) {
@@ -7111,7 +7187,19 @@ bool InnerWidget::processKeyDispatch(QKeyEvent *e) {
 	return true;
 }
 
+bool InnerWidget::clearBatchSelection() {
+	if (_batchChats.empty()) {
+		return false;
+	}
+	_batchChats.clear();
+	update();
+	return true;
+}
+
 void InnerWidget::keyPressEvent(QKeyEvent *e) {
+	if (e->key() == Qt::Key_Escape && clearBatchSelection()) {
+		return;
+	}
 	if (processKeyDispatch(e)) {
 		return;
 	} else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {

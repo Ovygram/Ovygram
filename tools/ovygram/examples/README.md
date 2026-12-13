@@ -10,6 +10,8 @@ Russian localization (`__name_i18n__`, `__description_i18n__`, `desktop.i18n` /
 
 | Example | What it does | What it teaches |
 | --- | --- | --- |
+| [`quick_save`](quick_save.ovyplugin) | Choose a recipient and confirm the forwarding destination | Per-account settings and selection menus |
+| [`edit_diff`](edit_diff.ovyplugin) | Compare edits observed while running | Bounded in-memory history and deletion events |
 | [`currency_rates`](currency_rates.ovyplugin) | Exchange rates page opened from the main menu or settings | Background HTTP with the standard library, atomic disk cache, periodic timer, `ui.Section`, `ui.Card`, `ui.settings.Link` |
 | [`weather`](weather.ovyplugin) | `/weather City` (and `/погода`) sends current weather to the chat | PyPI dependency (`requests`), message-field commands with city suggestions (`desktop.commands`), background task, `desktop.i18n` |
 | [`wiki_summary`](wiki_summary.ovyplugin) | "What is this?" in the message menu fetches a Wikipedia summary | Async menu item, REST API, URL escaping, native `Dialog` with `footer_action`, auto language selection |

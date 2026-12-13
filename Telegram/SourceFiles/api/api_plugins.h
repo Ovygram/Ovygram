@@ -37,6 +37,7 @@ enum class PluginEventBit : unsigned {
 	Reaction = 10, Read = 11, Topic = 12, Selection = 13,
 	DownloadStarted = 14, DownloadFinished = 15, Theme = 16, Language = 17,
 	ClientAction = 18, LinkOpened = 19, AppState = 20, Interface = 21,
+	SearchText = 24,
 };
 
 class PluginClient final : public QObject {

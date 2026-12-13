@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwidget.h"
+#include "ovygram/chat_list_filter.h"
 
 #include "api/api_news_feed.h"
 #include "api/api_updates.h"
@@ -1476,6 +1477,11 @@ void MainWidget::showHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(_controller, session().data().peerLoaded(peerId))) {
+		return;
+	}
+#endif
 	if (peerId && _controller->window().locked()) {
 		if (params.activation != anim::activation::background) {
 			_controller->window().activate();

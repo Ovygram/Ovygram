@@ -37,6 +37,8 @@ Authorizations::Entry ParseEntry(const MTPDauthorization &data) {
 	result.incomplete = data.is_password_pending();
 	result.callsDisabled = data.is_call_requests_disabled();
 
+	result.official = data.is_official_app();
+	result.created = data.vdate_created().v;
 	const auto apiId = result.apiId = data.vapi_id().v;
 	const auto isTest = (apiId == TestApiId);
 	const auto isDesktop = (apiId == DesktopApiId)

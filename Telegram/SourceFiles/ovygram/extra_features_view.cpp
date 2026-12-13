@@ -1,4 +1,13 @@
 #include "ovygram/extra_features.h"
+#include "ovygram/keywords.h"
+#include "ui/vertical_list.h"
+#include "styles/style_layers.h"
+#include "styles/style_settings.h"
+#include "styles/style_widgets.h"
+#include "ui/ui_utility.h"
+#ifndef OVYGRAM_UI_PREVIEW
+#include "settings/settings_common.h"
+#endif
 
 #include "ovygram/i18n_rpl.h"
 #include "ovygram/time_format.h"
@@ -47,6 +56,66 @@ namespace {
 	return {};
 }
 
+QString FeatureHelp(ExtraFeature feature) {
+	switch (feature) {
+	case ExtraFeature::ShowSettingsCategories:
+		return Tr(u"Group extra features by category. Turn this off to see all settings in one list.",
+			u"Включите, чтобы разделить дополнительные функции по категориям. Выключите, чтобы видеть все настройки одним списком.");
+	case ExtraFeature::FastPreview:
+		return Tr(u"Open the chat preview after 220 ms instead of one second.",
+			u"Предпросмотр чата откроется через 220 мс вместо одной секунды.");
+	case ExtraFeature::Mutual:
+		return Tr(u"Show a label in the profile when you and the other person have saved each other as contacts.",
+			u"Отметка в профиле появится, если вы и собеседник добавили друг друга в контакты.");
+	case ExtraFeature::LocalDrafts:
+		return Tr(u"Keep a nonempty draft on this computer when a new draft arrives from another device.",
+			u"Сохранить непустой черновик на этом компьютере при получении черновика с другого устройства.");
+	case ExtraFeature::ForwardFromAccount:
+		return Tr(u"Choose a different account when forwarding messages.",
+			u"При пересылке сообщений можно будет выбрать другой аккаунт.");
+	case ExtraFeature::NoPreview:
+		return Tr(u"Keep links in the message without automatically loading a preview.",
+			u"Ссылки останутся в сообщении без автоматической загрузки предпросмотра.");
+	case ExtraFeature::ReviewRecording:
+		return Tr(u"Review a voice or video note before sending it.",
+			u"После записи можно будет прослушать голосовое сообщение или посмотреть кружок перед отправкой.");
+	case ExtraFeature::PollResults:
+		return Tr(u"Show available poll results before choosing an answer.",
+			u"Показать доступные результаты опроса до выбора ответа.");
+	case ExtraFeature::ConfirmVotes:
+		return Tr(u"Ask for confirmation before submitting a vote that cannot be changed.",
+			u"Перед отправкой ответа, который нельзя изменить, появится запрос подтверждения.");
+	case ExtraFeature::ShowPaid:
+		return Tr(u"Show the paid reaction button and counts in channels.",
+			u"Показывать в каналах кнопку платной реакции и количество таких реакций.");
+	case ExtraFeature::TimestampSeconds:
+		return Tr(u"Include seconds in message timestamps, for example 12:34:56.",
+			u"Время сообщения будет включать секунды, например 12:34:56.");
+	case ExtraFeature::PauseRound:
+		return Tr(u"Pause video notes when you finish seeking. Voice messages and music are unaffected.",
+			u"После перемотки кружок останется на паузе. Голосовые сообщения и музыка продолжат играть как обычно.");
+	case ExtraFeature::ShowBandwidth:
+		return Tr(u"Show estimated outgoing bandwidth in kbps during supported calls.",
+			u"Во время звонка рядом с длительностью появится оценка исходящей скорости в кбит/с, если она доступна.");
+	case ExtraFeature::FastDownload:
+		return Tr(u"Request more file parts in parallel at the start of a download. Speed depends on the connection.",
+			u"В начале скачивания клиент запросит больше частей файла одновременно. Скорость зависит от соединения.");
+	case ExtraFeature::FastUpload:
+		return Tr(u"Shorten the interval between upload requests. Speed depends on the connection.",
+			u"Сократить паузу между запросами при отправке файлов. Скорость зависит от соединения.");
+	case ExtraFeature::HideFromCapture:
+		return Tr(u"Ask the operating system to hide this window in screen captures.",
+			u"Попросить операционную систему скрывать окно при записи экрана и на скриншотах.");
+	case ExtraFeature::LinkDestinations:
+		return Tr(u"Check where a suspicious link leads before opening it.",
+			u"Перед открытием подозрительной ссылки можно будет проверить адрес перехода.");
+	case ExtraFeature::SaveProtectedMedia:
+		return Tr(u"Only copy content with the owner's permission.",
+			u"Копируйте материалы только с разрешения владельца.");
+	default: Unexpected("Feature has a separate editor.");
+	}
+}
+
 class SplitToggleRow final : public Ui::RpWidget {
 public:
 	SplitToggleRow(
@@ -55,7 +124,8 @@ public:
 		rpl::producer<QString> subtitle,
 		rpl::producer<bool> toggled,
 		Fn<void()> onRowClick,
-		Fn<void(bool)> onToggle);
+		Fn<void(bool)> onToggle,
+		QString toggleLabel);
 
 protected:
 	int resizeGetHeight(int newWidth) override;
@@ -76,7 +146,8 @@ SplitToggleRow::SplitToggleRow(
 	rpl::producer<QString> subtitle,
 	rpl::producer<bool> toggled,
 	Fn<void()> onRowClick,
-	Fn<void(bool)> onToggle)
+	Fn<void(bool)> onToggle,
+	QString toggleLabel)
 : Ui::RpWidget(parent)
 , _main(Ui::CreateChild<Ui::SettingsButton>(
 	this,
@@ -96,12 +167,11 @@ SplitToggleRow::SplitToggleRow(
 	false,
 	[this] { _toggleCanvas->update(); })
 , _toggleCanvas(Ui::CreateChild<Ui::RpWidget>(_toggle.get())) {
-	const auto &st = st::settingsPluginSettingRow;
-	_main->setPaddingOverride(style::margins(
-		st.padding.left(),
-		st.padding.top() - Px(2),
-		st.padding.right(),
-		st.padding.bottom() + Px(16)));
+	_main->setAllowTextLines();
+	_toggle->setAccessibleName(toggleLabel);
+	if (_subtitle->accessibilityName().isEmpty()) {
+		_subtitle->hide();
+	}
 	_main->addClickHandler(std::move(onRowClick));
 
 	_subtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -123,9 +193,6 @@ SplitToggleRow::SplitToggleRow(
 	std::move(toggled) | rpl::on_next([this](bool value) {
 		_checked = value;
 		_toggleView.setChecked(value, anim::type::normal);
-		_toggle->setAccessibleName(Tr(
-			u"Toggle original date on forwarded messages",
-			u"Переключить дату пересланного сообщения"));
 	}, lifetime());
 	_toggleView.finishAnimating();
 
@@ -142,12 +209,18 @@ int SplitToggleRow::resizeGetHeight(int newWidth) {
 		newWidth,
 		_toggleCanvas->width() + st.toggleSkip + Px(14));
 	const auto mainW = std::max(0, newWidth - toggleW);
+	if (!_subtitle->isHidden()) {
+		const auto available = std::max(1, mainW - st.padding.left() - st.padding.right());
+		_subtitle->resizeToWidth(available);
+		_main->setPaddingOverride(style::margins(
+			st.padding.left(),
+			st.padding.top() - Px(2),
+			st.padding.right(),
+			st.padding.bottom() + std::max(Px(16), _subtitle->height())));
+	}
 	_main->resizeToWidth(mainW);
 	_main->moveToLeft(0, 0, newWidth);
-
 	const auto h = _main->height();
-	const auto subAvail = std::max(1, mainW - st.padding.left() - st.padding.right());
-	_subtitle->resizeToWidth(subAvail);
 	_subtitle->moveToLeft(
 		st.padding.left(),
 		h - _subtitle->height() - Px(7),
@@ -706,80 +779,267 @@ void BuildForwardedDateSettingsBox(
 	});
 }
 
-void BuildExtraFeatures(
+rpl::producer<QString> FeaturePageTitle(FeaturePage page) {
+	switch (page) {
+	case FeaturePage::Chats: return TrValue(u"Chats"_q, u"Чаты"_q);
+	case FeaturePage::Appearance: return TrValue(u"Appearance"_q, u"Оформление"_q);
+	case FeaturePage::Keywords: return TrValue(u"Keyword alerts"_q, u"Ключевые слова"_q);
+	case FeaturePage::Privacy: return TrValue(u"Privacy"_q, u"Конфиденциальность"_q);
+	}
+	Unexpected("Unknown extra features page.");
+}
+
+void BuildFeatureMenu(
 		not_null<Ui::VerticalLayout*> layout,
+		bool categorized,
+		Fn<void(FeaturePage)> navigate,
+		Fn<void(FeaturePage)> fill) {
+	const auto add = [&](FeaturePage page, const style::icon &icon) {
+		if (!categorized && page != FeaturePage::Keywords) {
+			fill(page);
+			return;
+		}
+#ifdef OVYGRAM_UI_PREVIEW
+		// The standalone preview does not link the session settings controller.
+		const auto button = layout->add(object_ptr<Ui::SettingsButton>(
+			layout, FeaturePageTitle(page), st::settingsButton));
+		button->setAllowTextLines();
+		const auto image = Ui::CreateChild<Ui::RpWidget>(button);
+		image->setAttribute(Qt::WA_TransparentForMouseEvents);
+		image->resize(icon.size());
+		button->sizeValue() | rpl::on_next([=](QSize size) {
+			image->moveToLeft(st::settingsButton.iconLeft,
+				(size.height() - image->height()) / 2, size.width());
+		}, image->lifetime());
+		image->paintRequest() | rpl::on_next([=, &icon] {
+			auto painter = QPainter(image);
+			icon.paint(painter, 0, 0, image->width());
+		}, image->lifetime());
+#else
+		const auto button = Settings::AddButtonWithIcon(
+			layout, FeaturePageTitle(page), st::settingsButton, { &icon });
+#endif
+		button->addClickHandler([=] { navigate(page); });
+	};
+	add(FeaturePage::Appearance, st::menuIconPalette);
+	add(FeaturePage::Chats, st::menuIconChatBubble);
+	add(FeaturePage::Privacy, st::menuIconLock);
+	if (!categorized) {
+		Ui::AddDivider(layout);
+	}
+	add(FeaturePage::Keywords, st::menuIconNotifications);
+}
+
+void Keywords::BuildPage(
+		not_null<Ui::VerticalLayout*> layout,
+		rpl::producer<bool> enabled,
+		Fn<void(bool)> setEnabled,
+		rpl::producer<QJsonObject> rules,
+		Fn<void(QString, QJsonObject)> edit,
+		Fn<void(QString, bool)> toggle) {
+	const auto master = layout->add(object_ptr<Ui::SettingsButton>(layout,
+		TrValue(u"Enable alerts for this account"_q, u"Уведомления для этого аккаунта"_q),
+		st::settingsPluginSettingRow));
+	master->setAllowTextLines();
+	master->toggleOn(std::move(enabled));
+	master->toggledChanges() | rpl::on_next(std::move(setEnabled), master->lifetime());
+	Ui::AddDividerText(layout, TrValue(
+		u"Turn off alerts to pause all rules. Your words and delivery settings will be kept."_q,
+		u"Выключите уведомления, чтобы приостановить все правила. Слова и способы доставки сохранятся."_q),
+		st::settingsPluginSectionMargin);
+	layout->add(object_ptr<Ui::FlatLabel>(layout,
+		TrValue(u"Rules"_q, u"Правила"_q), st::settingsPluginSectionTitle),
+		st::settingsPluginSectionMargin);
+
+	const auto data = layout->lifetime().make_state<rpl::variable<QJsonObject>>(std::move(rules));
+	const auto list = layout->add(object_ptr<Ui::VerticalLayout>(layout));
+	// Keep rows and scroll position intact when toggling individual rules.
+	data->value() | rpl::map([](const QJsonObject &rules) {
+		auto rows = QJsonObject();
+		for (auto i = rules.begin(); i != rules.end(); ++i) {
+			auto rule = i.value().toObject();
+			rule.remove("enabled");
+			rows.insert(i.key(), rule);
+		}
+		return rows;
+	}) | rpl::distinct_until_changed() | rpl::on_next([=](const QJsonObject &rows) {
+		list->clear();
+		if (rows.size() < MaxRules) {
+			list->add(object_ptr<Ui::SettingsButton>(list,
+				TrValue(u"Add rule"_q, u"Добавить правило"_q),
+				st::settingsPluginSave))->addClickHandler([=] { edit({}, {}); });
+		}
+		if (rows.isEmpty()) {
+			list->add(object_ptr<Ui::FlatLabel>(list, TrValue(
+				u"Add a word, phrase or regular expression to match incoming messages."_q,
+				u"Добавьте слово, фразу или регулярное выражение для поиска во входящих сообщениях."_q),
+				st::boxLabel), st::settingsPluginTextMargin);
+		}
+		for (auto i = rows.begin(); i != rows.end(); ++i) {
+			const auto id = i.key();
+			const auto rule = i.value().toObject();
+			const auto pattern = rule.value("pattern").toString();
+			const auto destination = [&] {
+				switch (rule.value("mode").toInt()) {
+				case 1: return TrValue(u"Saved Messages"_q, u"Избранное"_q);
+				case 2: {
+					const auto recipient = rule.value("recipient").toString();
+					return TrValue(u"Chat · %1"_q.arg(recipient), u"Чат · %1"_q.arg(recipient));
+				}
+				default: return TrValue(u"Normal notification"_q, u"Обычное уведомление"_q);
+				}
+			};
+			list->add(object_ptr<SplitToggleRow>(list,
+				rpl::single(pattern),
+				destination(),
+				data->value() | rpl::map([=](const QJsonObject &rules) {
+					return rules.value(id).toObject().value("enabled").toBool();
+				}) | rpl::distinct_until_changed(),
+				[=] { edit(id, data->current().value(id).toObject()); },
+				[=](bool checked) { toggle(id, checked); },
+				Tr(u"Toggle rule %1", u"Переключить правило %1").arg(pattern)));
+		}
+		list->resizeToWidth(list->widthNoMargins());
+	}, list->lifetime());
+}
+
+void BuildExtraFeatures(
+		FeaturePage page,
+		not_null<Ui::VerticalLayout*> layout,
+		bool categorized,
 		bool captureSupported,
 		Fn<rpl::producer<bool>(ExtraFeature)> value,
 		Fn<void(ExtraFeature, bool)> set,
 		Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open,
 		Fn<rpl::producer<ForwardedDateOptions>()> forwardedDateOptions,
-		Fn<void(ForwardedDateOptions)> setForwardedDateOptions) {
-	const auto add = [&](ExtraFeature feature, QString en, QString ru) {
-		const auto button = layout->add(object_ptr<Ui::SettingsButton>(
-			layout, TrValue(std::move(en), std::move(ru)),
-			st::settingsPluginSettingRow));
-		button->toggleOn(value(feature));
-		button->toggledChanges() | rpl::on_next([=](bool enabled) {
-			set(feature, enabled);
-		}, button->lifetime());
+		Fn<void(ForwardedDateOptions)> setForwardedDateOptions,
+		Fn<void()> fillKeywords,
+		Fn<void()> secretChats) {
+	const auto details = [=](ExtraFeature feature, QString en, QString ru) {
+		open([=](not_null<Ui::GenericBox*> box) {
+			box->setWidth(Px(440));
+			box->setTitle(TrValue(en, ru));
+			box->addRow(object_ptr<Ui::FlatLabel>(box, FeatureHelp(feature), st::boxLabel));
+			const auto button = box->addRow(object_ptr<Ui::SettingsButton>(box,
+				TrValue(u"Enabled"_q, u"Включено"_q), st::settingsPluginSettingRow),
+				style::margins());
+			const auto &padding = st::settingsPluginSettingRow.padding;
+			button->setPaddingOverride(style::margins(
+				st::boxRowPadding.left(), padding.top(),
+				st::boxRowPadding.right(), padding.bottom()));
+			button->toggleOn(value(feature));
+			button->toggledChanges() | rpl::on_next([=](bool enabled) {
+				set(feature, enabled);
+			}, button->lifetime());
+			box->addButton(TrValue(u"Done"_q, u"Готово"_q), [=] { box->closeBox(); });
+		});
 	};
-	add(ExtraFeature::ForwardFromAccount,
-		u"Forward from another account"_q, u"Пересылка с другого аккаунта"_q);
-	if (captureSupported) {
-		add(ExtraFeature::HideFromCapture,
-			u"Hide window from capture"_q, u"Скрывать окно от захвата"_q);
-	} else {
-		layout->add(object_ptr<Ui::FlatLabel>(layout, TrValue(
-			u"Window capture protection is unavailable on this platform."_q,
-			u"Защита окна от захвата недоступна на этой платформе."_q),
-			st::boxLabel), st::settingsPluginTextMargin);
-	}
-	add(ExtraFeature::LinkDestinations,
-		u"Show destinations of suspicious links"_q,
-		u"Показывать адрес подозрительных ссылок"_q);
-	add(ExtraFeature::PollResults, u"Poll results before voting"_q,
-		u"Результаты опросов до голосования"_q);
-	add(ExtraFeature::TimestampSeconds,
-		u"Show seconds in timestamps"_q,
-		u"Показывать секунды в метках времени"_q);
-
-	const auto optionsProducer = [=] {
-		return forwardedDateOptions
-			? forwardedDateOptions()
-			: rpl::single(ForwardedDateOptions{});
+	const auto add = [=](not_null<Ui::VerticalLayout*> layout, ExtraFeature feature, QString en, QString ru) {
+		layout->add(object_ptr<SplitToggleRow>(
+			layout, TrValue(en, ru), rpl::single(QString()), value(feature),
+			[=] { details(feature, en, ru); },
+			[=](bool enabled) { set(feature, enabled); },
+			Tr(u"Toggle %1", u"Переключить %1").arg(Tr(en, ru))));
 	};
-	layout->add(object_ptr<SplitToggleRow>(
-		layout,
-		TrValue(
-			u"Original date on forwarded messages"_q,
-			u"Дата пересланного сообщения"_q),
-		optionsProducer() | rpl::map([](ForwardedDateOptions options) {
-			return ForwardedStyleName(options.style);
-		}),
-		value(ExtraFeature::ForwardedOriginalDate),
-		[=] {
-			open([=](not_null<Ui::GenericBox*> box) {
-				BuildForwardedDateSettingsBox(
-					box,
-					optionsProducer(),
-					setForwardedDateOptions,
-					value(ExtraFeature::TimestampSeconds));
-			});
-		},
-		[=](bool enabled) {
-			set(ExtraFeature::ForwardedOriginalDate, enabled);
-		}));
+	switch (page) {
+	case FeaturePage::Appearance: {
+		add(layout, ExtraFeature::ShowSettingsCategories,
+			u"Show settings categories"_q, u"Отображать категории настроек"_q);
+		add(layout, ExtraFeature::TimestampSeconds,
+			u"Show seconds in timestamps"_q,
+			u"Показывать секунды в метках времени"_q);
+		add(layout, ExtraFeature::Mutual, u"Show mutual contacts"_q, u"Отмечать взаимные контакты"_q);
+		add(layout, ExtraFeature::ShowPaid, u"Paid reactions in channels"_q, u"Платные реакции в каналах"_q);
+		add(layout, ExtraFeature::PollResults, u"Poll results before voting"_q,
+			u"Результаты опросов до голосования"_q);
+		add(layout, ExtraFeature::ShowBandwidth, u"Show call bandwidth"_q, u"Скорость соединения в звонке"_q);
+	} break;
+	case FeaturePage::Chats: {
+		const auto subsection = [&](QString en, QString ru, bool first = false) {
+			if (!categorized) {
+				return;
+			}
+			if (!first) {
+				Ui::AddSkip(layout);
+				Ui::AddDivider(layout);
+			}
+			Ui::AddSkip(layout);
+			const auto inset = st::settingsPluginSettingRow.padding.left()
+				- st::defaultSubsectionTitlePadding.left();
+			Ui::AddSubsectionTitle(layout, TrValue(en, ru), style::margins(inset, 0, 0, 0));
+		};
+		subsection(u"General"_q, u"Общие"_q, true);
+		add(layout, ExtraFeature::FastPreview, u"Open previews faster"_q, u"Быстрый предпросмотр чата"_q);
+		add(layout, ExtraFeature::LocalDrafts, u"Keep local drafts"_q, u"Сохранять местные черновики"_q);
 
-	const auto protectedMedia = ExtraFeature::SaveProtectedMedia;
-	const auto button = layout->add(object_ptr<Ui::SettingsButton>(
-		layout, TrValue(u"Copy and forward content"_q,
-			u"Копирование и пересылка контента"_q),
-		st::settingsPluginSettingRow));
-	button->toggleOn(value(protectedMedia), true);
-	button->addClickHandler([=] {
-		if (button->toggled()) {
-			set(protectedMedia, false);
+		subsection(u"Sending"_q, u"Отправка"_q);
+		add(layout, ExtraFeature::ForwardFromAccount,
+			u"Forward from another account"_q, u"Пересылка с другого аккаунта"_q);
+		add(layout, ExtraFeature::NoPreview, u"Disable automatic link previews"_q, u"Без предпросмотра ссылок"_q);
+
+		subsection(u"Messages and polls"_q, u"Сообщения и опросы"_q);
+		const auto optionsProducer = [=] {
+			return forwardedDateOptions
+				? forwardedDateOptions()
+				: rpl::single(ForwardedDateOptions{});
+		};
+		layout->add(object_ptr<SplitToggleRow>(
+			layout,
+			TrValue(
+				u"Original date on forwarded messages"_q,
+				u"Дата пересланного сообщения"_q),
+			optionsProducer() | rpl::map([](ForwardedDateOptions options) {
+				return ForwardedStyleName(options.style);
+			}),
+			value(ExtraFeature::ForwardedOriginalDate),
+			[=] {
+				open([=](not_null<Ui::GenericBox*> box) {
+					BuildForwardedDateSettingsBox(
+						box,
+						optionsProducer(),
+						setForwardedDateOptions,
+						value(ExtraFeature::TimestampSeconds));
+				});
+			},
+			[=](bool enabled) {
+				set(ExtraFeature::ForwardedOriginalDate, enabled);
+			},
+			Tr(u"Toggle original date on forwarded messages",
+				u"Переключить дату пересланного сообщения")));
+		add(layout, ExtraFeature::ConfirmVotes, u"Confirm irreversible votes"_q, u"Предупреждать, если ответ не изменить"_q);
+
+		subsection(u"Voice and video notes"_q, u"Голосовые и кружки"_q);
+		add(layout, ExtraFeature::ReviewRecording, u"Review voice and video notes"_q, u"Проверять голосовые и кружки"_q);
+		add(layout, ExtraFeature::PauseRound, u"Pause video notes after seeking"_q, u"Пауза после перемотки кружка"_q);
+
+		subsection(u"File transfers"_q, u"Передача файлов"_q);
+		add(layout, ExtraFeature::FastDownload, u"Accelerate downloads"_q, u"Ускорять скачивание"_q);
+		add(layout, ExtraFeature::FastUpload, u"Accelerate uploads"_q, u"Ускорять отправку"_q);
+	} break;
+	case FeaturePage::Keywords: fillKeywords(); break;
+	case FeaturePage::Privacy: {
+		if (captureSupported) {
+			add(layout, ExtraFeature::HideFromCapture,
+				u"Hide window from capture"_q, u"Скрывать окно от захвата"_q);
 		} else {
+			layout->add(object_ptr<Ui::FlatLabel>(layout, TrValue(
+				u"Window capture protection is unavailable on this platform."_q,
+				u"Защита окна от захвата недоступна на этой платформе."_q),
+				st::boxLabel), st::settingsPluginTextMargin);
+		}
+		add(layout, ExtraFeature::LinkDestinations,
+			u"Show destinations of suspicious links"_q,
+			u"Показывать адрес подозрительных ссылок"_q);
+		layout->add(object_ptr<Ui::SettingsButton>(layout,
+			TrValue(u"Secret chats · TDLib"_q, u"Секретные чаты · TDLib"_q),
+			st::settingsPluginSave))->addClickHandler(secretChats);
+		const auto protectedMedia = ExtraFeature::SaveProtectedMedia;
+		const auto enabled = std::make_shared<rpl::variable<bool>>(value(protectedMedia));
+		const auto manage = [=] {
+			if (enabled->current()) {
+				details(protectedMedia, u"Copy and forward content"_q, u"Копирование и пересылка контента"_q);
+				return;
+			}
 			open([=](not_null<Ui::GenericBox*> box) {
 				box->setTitle(TrValue(u"Copy and forward content"_q,
 					u"Копирование и пересылка контента"_q));
@@ -808,8 +1068,19 @@ void BuildExtraFeatures(
 					box->closeBox();
 				});
 			});
-		}
-	});
+		};
+		layout->add(object_ptr<SplitToggleRow>(layout,
+			TrValue(u"Copy and forward content"_q, u"Копирование и пересылка контента"_q),
+			rpl::single(QString()), enabled->value(), manage,
+			[=](bool checked) {
+				if (checked) {
+					manage();
+				} else {
+					set(protectedMedia, false);
+				}
+			}, Tr(u"Toggle copying and forwarding", u"Переключить копирование и пересылку")));
+	} break;
+	}
 }
 
 void AddHistoryStartAction(not_null<Ui::PopupMenu*> menu, Fn<void()> click) {

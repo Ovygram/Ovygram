@@ -117,8 +117,30 @@ class Executor:
             "client_action": self.runtime.client_action,
             "execute_ui": self.runtime.execute_ui, "ui_event": self.runtime.ui_event,
             "command": self.runtime.run_command, "command_suggest": self.runtime.suggest_command,
+            "memory": self.memory,
             "shutdown": self.shutdown,
         }
+
+    def memory(self):
+        """Live Python allocations attributed to source files of each installation."""
+        import time
+        import tracemalloc
+        if not tracemalloc.is_tracing() or not self.loaded:
+            return {}
+        now = time.monotonic()
+        key = tuple(self.loaded)
+        if key == getattr(self, "_memory_key", None) and now - self._memory_time < 5:
+            return self._memory_values
+        roots = {context.directory: owner for owner, (_, context, _) in self.loaded.items()}
+        usage = dict.fromkeys(self.loaded, 0)
+        for stat in tracemalloc.take_snapshot().statistics("filename"):
+            path = Path(stat.traceback[0].filename)
+            for parent in path.parents:
+                if parent in roots:
+                    usage[roots[parent]] += stat.size
+                    break
+        self._memory_key, self._memory_time, self._memory_values = key, now, usage
+        return usage
 
     def dispatch(self, action, params):
         self.check_thread()

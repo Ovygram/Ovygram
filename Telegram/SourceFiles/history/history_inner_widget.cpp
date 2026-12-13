@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "ovygram/i18n.h"
 
 #include "history/history_inner_widget.h"
 
@@ -3954,6 +3956,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	}
 
 #ifdef OVYGRAM_ENABLED
+	if (isUponSelected == 2 && selectedState.count > 0
+			&& selectedState.count == selectedState.canForwardCount
+			&& !hasCopyRestrictionForSelected()) {
+		_menu->addAction(Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
+			[=, ids = getSelectedForwardItems()] {
+				Window::ForwardToSelf(_controller->uiShow(), { ids });
+				clearSelected();
+			}, &st::menuIconForward);
+	}
 	if (_dragStateItem && selectedState.count <= 1) {
 		Ovygram::AddMessageInfoAction(
 			_menu,

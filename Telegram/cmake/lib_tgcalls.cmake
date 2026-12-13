@@ -64,9 +64,7 @@ PRIVATE
     v2/ExternalSignalingConnection.h
     v2/InstanceNetworking.cpp
     v2/InstanceNetworking.h
-    v2/InstanceV2ReferenceImpl.cpp
     v2/InstanceV2ReferenceImpl.h
-    v2/InstanceV2Impl.cpp
     v2/InstanceV2Impl.h
     v2/MtProtoDtlsTransport.cpp
     v2/MtProtoDtlsTransport.h
@@ -296,3 +294,22 @@ PRIVATE
     ${tgcalls_loc}
     ${tgcalls_dir}/macos/Sources/BroadcastAudio
 )
+
+# Keep the pinned submodule pristine. Both v2 engines already sample the
+# outgoing WebRTC estimate just before publishing the signal bars.
+foreach(engine InstanceV2Impl InstanceV2ReferenceImpl)
+    set(input "${tgcalls_loc}/v2/${engine}.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${input}")
+    file(READ "${input}" original)
+    string(REPLACE "strong->_signalBarsUpdated((int)(adjustedQuality * signalBarsNorm));"
+        "Ovygram::ReportSignal(strong->_signalBarsUpdated, int(adjustedQuality * signalBarsNorm), sendBitrateKbps);"
+        patched "${original}")
+    if(patched STREQUAL original)
+        message(FATAL_ERROR "Review the bandwidth callback in ${engine}")
+    endif()
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${engine}.cpp"
+        CONTENT "#include \"${CMAKE_CURRENT_LIST_DIR}/../SourceFiles/ovygram/call_bandwidth.h\"
+@patched@" @ONLY)
+    target_sources(lib_tgcalls PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/${engine}.cpp")
+endforeach()
+target_include_directories(lib_tgcalls PRIVATE "${tgcalls_loc}/v2")

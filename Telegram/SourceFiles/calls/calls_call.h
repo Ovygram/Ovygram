@@ -228,6 +228,7 @@ public:
 	[[nodiscard]] not_null<Webrtc::VideoTrack*> videoOutgoing() const;
 
 	crl::time getDurationMs() const;
+	[[nodiscard]] int sendKbps() const { return _sendKbps; }
 	float64 getWaitingSoundPeakValue() const;
 
 	[[nodiscard]] bool ratingRequested() const {
@@ -378,6 +379,7 @@ private:
 	uint64 _accessHash = 0;
 	int _rating = 0;
 	int _discardedDuration = 0;
+	int _sendKbps = 0;
 	bool _ratingRequested = false;
 	bool _ratingInPanel = false;
 	uint64 _keyFingerprint = 0;

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_text.h"
+#include "ovygram/message_info.h"
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/extra_features.h"
 #endif // OVYGRAM_ENABLED
@@ -257,6 +258,13 @@ int Entry::lookupPinnedIndex(FilterId filterId) const {
 
 uint64 Entry::computeSortPosition(FilterId filterId) const {
 	const auto index = lookupPinnedIndex(filterId);
+#ifdef OVYGRAM_ENABLED
+	if (!index) {
+		if (const auto rank = Ovygram::LocalPin(asHistory())) {
+			return 0xFFFFFFFD00000000ULL + rank;
+		}
+	}
+#endif
 	return index ? PinnedDialogPos(index) : _sortKeyByDate;
 }
 

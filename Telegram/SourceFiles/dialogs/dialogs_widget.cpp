@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "api/api_plugins.h"
+#include "ovygram/protected_ui.h"
+#include "ovygram/plugin_widgets.h"
 
 #include "dialogs/dialogs_widget.h"
 #include "data/data_media_types.h"
@@ -463,6 +466,11 @@ Widget::Widget(
 
 	_search->changes(
 	) | rpl::on_next([=] {
+#ifdef OVYGRAM_ENABLED
+		if (!_subsectionTopBar && _search->rawTextEdit()->hasFocus()) {
+			notifySearchTextChanged(_search->getLastText());
+		}
+#endif
 		crl::on_main(this, [=] { applySearchUpdate(); });
 	}, _search->lifetime());
 
@@ -2442,6 +2450,11 @@ void Widget::refreshTopBars() {
 			}, _subsectionTopBar->lifetime());
 			_subsectionTopBar->searchQuery(
 			) | rpl::on_next([=](QString query) {
+#ifdef OVYGRAM_ENABLED
+				if (_subsectionTopBar->searchHasFocus()) {
+					notifySearchTextChanged(query);
+				}
+#endif
 				applySearchUpdate();
 			}, _subsectionTopBar->lifetime());
 			_subsectionTopBar->searchModeChanges(
@@ -3056,6 +3069,9 @@ void Widget::escape() {
 }
 
 void Widget::escape(CancelSearchOptions options) {
+	if (_inner && _inner->clearBatchSelection()) {
+		return;
+	}
 	if (!cancelSearch(options)) {
 		if (const auto forum = controller()->shownForum().current()) {
 			const auto id = controller()->windowId();
@@ -4181,6 +4197,29 @@ QString Widget::validateSearchQuery() {
 	_searchWithPostsPreview = computeSearchWithPostsPreview();
 	return query;
 }
+
+#ifdef OVYGRAM_ENABLED
+void Widget::notifySearchTextChanged(const QString &text) {
+	const auto client = Core::App().pluginClient();
+	const auto bit = Api::PluginEventBit::SearchText;
+	if (!client || !client->observes(bit) || Core::App().passcodeLocked()
+			|| Core::App().screenIsLocked() || Ovygram::ProtectedSurfaceExists()) {
+		return;
+	}
+	auto event = QJsonObject{
+		{ u"point"_q, u"search_text_changed"_q },
+		{ u"account_id"_q, QString::number(session().uniqueId()) },
+		{ u"details"_q, QJsonObject{
+			{ u"text"_q, text },
+			{ u"window"_q, Ovygram::Widgets::HandleFor(window()) },
+		} },
+	};
+	if (const auto peer = _searchState.inChat.peer()) {
+		event.insert(u"chat_id"_q, QString::number(peer->id.value));
+	}
+	client->postLocalEvent(bit, std::move(event));
+}
+#endif
 
 void Widget::applySearchUpdate() {
 	auto copy = _searchState;

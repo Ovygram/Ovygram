@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history.h"
+#include "ovygram/keywords.h"
+#include "ovygram/extra_features.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_text_entities.h"
@@ -317,6 +319,10 @@ void History::takeLocalDraft(not_null<History*> from) {
 void History::createLocalDraftFromCloud(
 		MsgId topicRootId,
 		PeerId monoforumPeerId) {
+	if (Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::LocalDrafts)
+			&& !Data::DraftIsNull(localDraft(topicRootId, monoforumPeerId))) {
+		return;
+	}
 	const auto draft = cloudDraft(topicRootId, monoforumPeerId);
 	if (!draft) {
 		clearLocalDraft(topicRootId, monoforumPeerId);
@@ -1690,6 +1696,9 @@ void History::newItemAdded(not_null<HistoryItem*> item, NewAddType type) {
 		from->madeAction(item->date());
 	}
 	item->contributeToSlowmode();
+#ifdef OVYGRAM_ENABLED
+	Ovygram::Keywords::Deliver(item);
+#endif
 	auto notification = Data::ItemNotification{
 		.item = item,
 		.type = Data::ItemNotificationType::Message,

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_text.h"
+#include "ovygram/extra_features.h"
 #include "ovygram/i18n_rpl.h"
 
 #include "info/profile/info_profile_actions.h"
@@ -1930,6 +1931,14 @@ BlockPart DetailsFiller::makeInfo() {
 		}
 		const auto peer = _peer;
 		const auto user = peer->asUser();
+		if (user && (user->flags() & UserData::Flag::MutualContact)) {
+			addInfoLine(Ovygram::TrValue(u"Contacts"_q, u"Контакты"_q),
+				Ovygram::ExtraFeatureValue(Ovygram::ExtraFeature::Mutual) | rpl::map([](bool on) {
+					return TextWithEntities{ on
+						? Ovygram::Tr(u"Mutual contact", u"Взаимный контакт")
+						: QString() };
+				}));
+		}
 		const auto kind = user
 			? Ovygram::ProfilePeerKind::User
 			: peer->isBroadcast()

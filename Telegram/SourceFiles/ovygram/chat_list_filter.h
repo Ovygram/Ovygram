@@ -2,6 +2,9 @@
 
 #include <QtCore/QJsonObject>
 
+class PeerData;
+namespace Window { class SessionController; }
+
 namespace Dialogs {
 class Entry;
 } // namespace Dialogs
@@ -14,7 +17,9 @@ namespace Ovygram {
 
 namespace ChatListFilter {
 
-// "ui.chat_list.hide" and "ui.chat_list.unhide" commands.
+// Installation-scoped hide, open and unhide commands.
+[[nodiscard]] bool Locked(PeerData *peer);
+[[nodiscard]] bool Blocked(not_null<Window::SessionController*> window, PeerData *peer);
 void Handle(const QJsonObject &command);
 void RemovePlugin(const QString &installationId);
 

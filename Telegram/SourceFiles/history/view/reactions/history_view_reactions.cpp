@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/reactions/history_view_reactions.h"
+#include "ovygram/extra_features.h"
 
 #include "core/click_handler_types.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -910,6 +911,9 @@ InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 	result.reactions = item->reactionsWithLocal();
 
 	const auto shouldAddEmptyPaidButton = [&] {
+		if (item->history()->peer->isBroadcast() && !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowPaid)) {
+			return false;
+		}
 		if (view->context() == Context::ChatPreview) {
 			return false;
 		}

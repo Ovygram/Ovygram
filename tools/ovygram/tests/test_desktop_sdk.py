@@ -129,6 +129,36 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(received[-1].update.max_id, 80)
         self.assertEqual(received[0].message_ids, (75,))
 
+    def test_attributed_memory_is_scoped_to_an_installation(self):
+        import tracemalloc
+        if not tracemalloc.is_tracing():
+            tracemalloc.start(1)
+            self.addCleanup(tracemalloc.stop)
+        directory = self.plugins[self.a].directory
+        source = compile("data = bytearray(81920)", str(directory / "plugin.py"), "exec")
+        scope = {}
+        exec(source, scope)
+        amounts = self.manager.host.call("memory")
+        self.assertGreaterEqual(amounts[self.a], 81920)
+        self.assertLess(amounts[self.b], 81920)
+
+    def test_search_text_is_verbatim_for_every_subscriber(self):
+        from desktop._runtime import POINT_BITS
+        from ovygram_hosts import MASK_BITS
+        self.assertEqual(POINT_BITS["search_text_changed"], 1 << 24)
+        self.assertTrue(POINT_BITS["search_text_changed"] & MASK_BITS)
+        first, second = [], []
+        for owner, events in ((self.a, first), (self.b, second)):
+            self.runtime.register(self.plugins[owner], "search_text_changed", events.append)
+        texts = ["к", "кот", "!:код", "  Котёнок 🐈 ", ""]
+        for text in texts:
+            self.runtime.native_event({"point": "search_text_changed", "account_id": "42",
+                "chat_id": "17", "details": {"text": text, "window": "w1"}})
+        for events in (first, second):
+            self.assertEqual([event.details["text"] for event in events], texts)
+            self.assertTrue(all((event.account_id, event.chat_id, event.details["window"])
+                                == ("42", 17, "w1") for event in events))
+
     def test_local_download_payload_and_notification_rules(self):
         from desktop import notifications
         received = []

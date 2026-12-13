@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_text.h"
+#include "ovygram/message_info.h"
 
 #include "history/view/history_view_element.h"
 
@@ -1659,6 +1660,11 @@ bool Element::isHiddenByGroup() const {
 }
 
 bool Element::isHidden() const {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::LocallyHidden(data())) {
+		return true;
+	}
+#endif
 	return isHiddenByGroup();
 }
 

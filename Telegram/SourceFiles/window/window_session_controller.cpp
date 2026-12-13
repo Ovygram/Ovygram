@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_session_controller.h"
+#include "ovygram/chat_list_filter.h"
 #ifdef OVYGRAM_ENABLED
 #include "api/api_plugins.h"
 #endif
@@ -734,6 +735,11 @@ void OpenPeerWithSidebar(
 void SessionNavigation::showPeerByLinkResolved(
 		not_null<PeerData*> peer,
 		const PeerByLinkInfo &info) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(parentController(), peer)) {
+		return;
+	}
+#endif
 	auto params = SectionShow{
 		SectionShow::Way::Forward
 	};
@@ -1399,6 +1405,11 @@ void SessionNavigation::showRepliesForMessage(
 		MsgId rootId,
 		MsgId commentId,
 		const SectionShow &params) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(parentController(), history->peer)) {
+		return;
+	}
+#endif
 	if (const auto topic = history->peer->forumTopicFor(rootId)) {
 		auto replies = topic->replies();
 		if (replies->unreadCountKnown()) {
@@ -1522,6 +1533,11 @@ void SessionNavigation::showTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId itemId,
 		const SectionShow &params) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(parentController(), topic->forum()->peer())) {
+		return;
+	}
+#endif
 	return showRepliesForMessage(
 		topic->history(),
 		topic->rootId(),
@@ -1548,6 +1564,11 @@ void SessionNavigation::showThread(
 		not_null<Data::Thread*> thread,
 		MsgId itemId,
 		const SectionShow &params) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(parentController(), thread->peer())) {
+		return;
+	}
+#endif
 	if (const auto topic = thread->asTopic()) {
 		showTopic(topic, itemId, params);
 	} else if (const auto sublist = thread->asSublist()) {
@@ -1563,6 +1584,11 @@ void SessionNavigation::showThread(
 void SessionNavigation::showPeerInfo(
 		not_null<PeerData*> peer,
 		const SectionShow &params) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(parentController(), peer)) {
+		return;
+	}
+#endif
 	//if (Adaptive::ThreeColumn()
 	//	&& !Core::App().settings().thirdSectionInfoEnabled()) {
 	//	Core::App().settings().setThirdSectionInfoEnabled(true);
@@ -1574,6 +1600,11 @@ void SessionNavigation::showPeerInfo(
 void SessionNavigation::showPeerInfo(
 		not_null<Data::Thread*> thread,
 		const SectionShow &params) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(parentController(), thread->peer())) {
+		return;
+	}
+#endif
 	if (const auto topic = thread->asTopic()) {
 		showSection(std::make_shared<Info::Memento>(topic), params);
 	} else if (const auto sublist = thread->asSublist()
@@ -2452,6 +2483,11 @@ void SessionController::showForum(
 		not_null<Data::Forum*> forum,
 		const SectionShow &params,
 		MsgId showAtMsgId) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(this, forum->peer())) {
+		return;
+	}
+#endif
 	const auto forced = params.forceTopicsList;
 	if (showForumInDifferentWindow(forum, params, showAtMsgId)) {
 		return;
@@ -3399,6 +3435,11 @@ void SessionController::showPeerHistory(
 		PeerId peerId,
 		const SectionShow &params,
 		MsgId msgId) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(this, session().data().peerLoaded(peerId))) {
+		return;
+	}
+#endif
 	if (const auto peer = session().data().peerLoaded(peerId)) {
 		if (const auto channel = peer->asChannel()) {
 			if (channel->isCommunity()) {
@@ -3413,6 +3454,11 @@ void SessionController::showPeerHistory(
 void SessionController::showMessage(
 		not_null<const HistoryItem*> item,
 		const SectionShow &params) {
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Blocked(this, item->history()->peer)) {
+		return;
+	}
+#endif
 	_window->invokeForSessionController(
 		&item->history()->session().account(),
 		item->history()->peer,

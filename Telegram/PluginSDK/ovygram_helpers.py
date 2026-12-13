@@ -197,6 +197,34 @@ class Helpers:
                 self._cleanup(directory)
             raise
 
+    def memory(self):
+        """Resident bytes of the optional separate helper, never the shared host."""
+        import sys
+        result = {}
+        for owner, (process, _, _) in list(self.children.items()):
+            if process.poll() is not None:
+                continue
+            try:
+                if sys.platform == "linux":
+                    from pathlib import Path
+                    line = Path(f"/proc/{process.pid}/statm").read_text()
+                    result[owner] = int(line.split()[1]) * os.sysconf("SC_PAGE_SIZE")
+                elif sys.platform == "win32":
+                    import ctypes
+                    from ctypes import wintypes
+                    class Counters(ctypes.Structure):
+                        _fields_ = [("size", wintypes.DWORD), ("faults", wintypes.DWORD),
+                                    ("peak", ctypes.c_size_t), ("working", ctypes.c_size_t),
+                                    ("rest", ctypes.c_size_t * 6)]
+                    data = Counters()
+                    data.size = ctypes.sizeof(data)
+                    handle = wintypes.HANDLE(int(process._handle))
+                    if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(data), data.size):
+                        result[owner] = data.working
+            except (OSError, ValueError, IndexError, AttributeError):
+                continue
+        return result
+
     def command(self, installation_id, operation, params):
         from ovygram_i18n import tr
         owner = installation_id

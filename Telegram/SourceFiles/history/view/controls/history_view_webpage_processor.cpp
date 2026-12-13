@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_webpage_processor.h"
+#include "ovygram/extra_features.h"
 
 #include "base/unixtime.h"
 #include "data/data_chat_participant_status.h"
@@ -244,6 +245,9 @@ rpl::producer<> WebpageProcessor::repaintRequests() const {
 }
 
 Data::WebPageDraft WebpageProcessor::draft() const {
+	if (!_draft.manual && Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::NoPreview)) {
+		return { .removed = true };
+	}
 	return _draft;
 }
 
@@ -356,6 +360,17 @@ void WebpageProcessor::checkNow(bool force) {
 }
 
 void WebpageProcessor::checkPreview() {
+	if (!_draft.manual && Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::NoPreview)) {
+		if (!_link.isEmpty()) {
+			_resolver->cancel(_link);
+			_link.clear();
+			_links.clear();
+			_data = nullptr;
+			_draft = {};
+			updateFromData();
+		}
+		return;
+	}
 	const auto previewRestricted = _history->peer
 		&& _history->peer->amRestricted(ChatRestriction::EmbedLinks);
 	if (_parsedLinks.empty()) {

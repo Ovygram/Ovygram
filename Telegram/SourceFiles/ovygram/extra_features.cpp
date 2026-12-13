@@ -17,6 +17,19 @@ constexpr auto kForwardedDateAlwaysFullKey = "ovygram.forwardedDateAlwaysFull";
 
 [[nodiscard]] std::string_view Key(ExtraFeature feature) {
 	switch (feature) {
+	case ExtraFeature::PauseRound: return "ovygram.pauseRound";
+	case ExtraFeature::NoPreview: return "ovygram.noPreview";
+	case ExtraFeature::LocalDrafts: return "ovygram.localDrafts";
+	case ExtraFeature::ReviewRecording: return "ovygram.reviewRecording";
+	case ExtraFeature::FastPreview: return "ovygram.fastPreview";
+	case ExtraFeature::FastDownload: return "ovygram.fastDownload";
+	case ExtraFeature::FastUpload: return "ovygram.fastUpload";
+	case ExtraFeature::ConfirmVotes: return "ovygram.confirmVotes";
+	case ExtraFeature::ShowBandwidth: return "ovygram.showBandwidth";
+	case ExtraFeature::ShowPaid: return "ovygram.showPaid";
+	case ExtraFeature::Mutual: return "ovygram.mutual";
+	case ExtraFeature::ShowSettingsCategories: return "ovygram.showSettingsCategories";
+	case ExtraFeature::Count: break;
 	case ExtraFeature::ForwardFromAccount: return "ovygram.forwardFromAccount";
 	case ExtraFeature::HideFromCapture: return "ovygram.hideFromCapture";
 	case ExtraFeature::LinkDestinations: return "ovygram.linkDestinations";
@@ -52,6 +65,9 @@ constexpr auto kForwardedDateAlwaysFullKey = "ovygram.forwardedDateAlwaysFull";
 } // namespace
 
 bool ExtraFeatureEnabled(ExtraFeature feature) {
+#ifndef OVYGRAM_ENABLED
+	return feature == ExtraFeature::ShowPaid;
+#endif
 	if (!Core::IsAppLaunched()) {
 		return false;
 	}

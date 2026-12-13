@@ -1598,12 +1598,16 @@ void PluginClient::postLocalEvent(PluginEventBit bit, QJsonObject event) {
 	// Don't enter the plugin host reentrantly during selection/layout or while
 	// DownloadManager still owns iterators into a mutating queue.
 	crl::on_main(this, [=] {
+		if (bit == PluginEventBit::SearchText && Ovygram::ProtectedSurfaceExists()) {
+			return;
+		}
 		if (bit == PluginEventBit::Selection
 			&& (Core::App().passcodeLocked()
 				|| !Ovygram::Widgets::Resolve(event.value(u"details"_q).toObject().value(u"window"_q)))) {
 			return;
 		}
-		if ((bit == PluginEventBit::Interface || bit == PluginEventBit::LinkOpened)
+		if ((bit == PluginEventBit::Interface || bit == PluginEventBit::LinkOpened
+				|| bit == PluginEventBit::SearchText)
 			&& (Core::App().passcodeLocked() || Core::App().screenIsLocked())) {
 			return;
 		}

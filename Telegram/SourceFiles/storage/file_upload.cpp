@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/file_upload.h"
+#include "ovygram/extra_features.h"
 
 #include "api/api_editing.h"
 #include "api/api_send_progress.h"
@@ -927,7 +928,8 @@ void Uploader::maybeSend() {
 	if (usedDcIndices.empty()) {
 		_nextTimer.cancel();
 	} else {
-		_nextTimer.callOnce(kUploadRequestInterval);
+		_nextTimer.callOnce(Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::FastUpload)
+			? crl::time(50) : kUploadRequestInterval);
 	}
 }
 

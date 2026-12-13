@@ -31,7 +31,7 @@ POINT_BITS = {name: 1 << index for index, name in enumerate((
     "reaction_changed", "messages_read", "topic_changed", "selection_changed",
     "download_started", "download_finished", "theme_changed", "language_changed",
     "before_client_action", "link_opened", "app_state_changed", "interface_event",
-    "plugin_state_changed", "settings_opened"))}
+    "plugin_state_changed", "settings_opened", "search_text_changed"))}
 
 _UPDATE_EVENTS = {
     "updateMessageReactions": "reaction_changed",

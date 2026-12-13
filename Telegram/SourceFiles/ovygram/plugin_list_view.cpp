@@ -211,6 +211,16 @@ private:
 			: plugin.value(u"enabled"_q).toBool() ? Tr(u"Enabled, not running"_q, u"Включён, но не запущен"_q)
 			: Tr(u"Stopped"_q, u"Остановлен"_q);
 		auto result = status + u" · v"_q + plugin.value(u"version"_q).toString();
+		const auto memory = [&](QString key, QString label) {
+			const auto bytes = plugin.value(key);
+			if (bytes.isDouble()) {
+				result += u" · "_q + label + u" "_q
+					+ QString::number(bytes.toDouble() / 1048576., 'f', 2)
+					+ Ovygram::Tr(u" MiB", u" МиБ");
+			}
+		};
+		memory(u"python_bytes"_q, u"Python"_q);
+		memory(u"helper_bytes"_q, Ovygram::Tr(u"Helper", u"Компонент"));
 		if (plugin.value(u"instances"_q).toInt() > 1) {
 			result += u" · "_q + plugin.value(u"installation_id"_q).toString().left(8);
 		}

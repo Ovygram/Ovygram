@@ -307,6 +307,9 @@ private:
 	void fullSearchRefreshOn(rpl::producer<> events);
 	void updateCancelSearch();
 	[[nodiscard]] QString validateSearchQuery();
+#ifdef OVYGRAM_ENABLED
+	void notifySearchTextChanged(const QString &text);
+#endif
 	void applySearchUpdate();
 	void refreshLoadMoreButton(bool mayBlock, bool isBlocked);
 	void loadMoreBlockedByDate();

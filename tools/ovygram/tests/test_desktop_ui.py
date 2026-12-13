@@ -1020,6 +1020,22 @@ class DesktopUiTests(unittest.TestCase):
         self.assertIsNone(instance.suggestion)
         self.assertIn("ui.widgets.unrule", [item["method"] for item in self.commands_list()])
 
+    def test_lock_chat_handle_opens_its_own_rule_until_removed(self):
+        from desktop.models import chat_from_native
+        chat = chat_from_native(self.native_chat("42", 777))
+        gate = self.as_plugin(self.a, lambda: ui.lock_chat(chat))
+        command, = self.commands_list()
+        self.assertTrue(command["locked"])
+        self.assertEqual(command["chat_ids"], ["777"])
+        self.as_plugin(self.a, lambda: gate.open(window="w1"))
+        self.as_plugin(self.a, gate.remove)
+        self.as_plugin(self.a, gate.open)
+        opened, removed = self.commands_list()
+        self.assertEqual((opened["method"], opened["window"]), ("ui.chat_list.open", "w1"))
+        self.assertEqual(removed["method"], "ui.chat_list.unhide")
+        for action in (opened, removed):
+            self.assertEqual(action["rule_id"], command["rule_id"])
+
     def test_hide_chats_and_message_decorations(self):
         from desktop.models import chat_from_native
         first = chat_from_native(self.native_chat("42", 777))

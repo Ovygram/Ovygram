@@ -1,0 +1,84 @@
+from collections import OrderedDict
+from difflib import SequenceMatcher
+import re
+
+from base_plugin import BasePlugin
+from desktop import ui
+
+__id__ = "edit_diff"
+__name__ = "Edit comparison"
+__name_i18n__ = {"en": "Edit comparison", "ru": "Сравнение правок"}
+__description__ = "Compare the two latest observed versions. Keeps up to 500 messages in memory until unload."
+__description_i18n__ = {"en": "Compare the two latest observed versions. Keeps up to 500 messages in memory until unload.", "ru": "Сравнивает две последние увиденные версии. Хранит до 500 сообщений в памяти до выгрузки."}
+__author__ = "Ovygram"
+__version__ = "1.0.0"
+__platform__ = "desktop"
+__desktop_sdk__ = 7
+__release__ = False
+__requirements__ = []
+
+
+def changes(before, after):
+    left, right = (re.findall(r"\w+|[^\w\s]+|\s+", value) for value in (before, after))
+    for op, a, b, c, d in SequenceMatcher(None, left, right).get_opcodes():
+        if op in ("delete", "replace"):
+            yield "− ", "".join(left[a:b]), "attention"
+        if op in ("insert", "replace"):
+            yield "+ ", "".join(right[c:d]), "positive"
+
+
+class EditDiff(BasePlugin):
+    TRANSLATIONS = {
+        "en": {"title": "Compare edits", "empty": "Two versions are needed. Keep the plugin enabled before the edit.",
+               "before": "Before", "after": "After", "more": "More changes in the full texts below"},
+        "ru": {"title": "Сравнить правки", "empty": "Нужны две версии. Включите плагин до изменения сообщения.",
+               "before": "Было", "after": "Стало", "more": "Остальные изменения видны в полном тексте ниже"},
+    }
+
+    def on_plugin_load(self):
+        self.versions = OrderedDict()
+        self.subscribe("new_message", self.observe)
+        self.subscribe("edited_message", self.observe)
+        self.subscribe("deleted_message", self.deleted)
+        ui.add_menu_item("message", self.tr("title"), self.compare)
+
+    def on_plugin_unload(self):
+        self.versions.clear()
+
+    def observe(self, event):
+        msg = event.message
+        if not msg:
+            return
+        key = (event.account_id, msg.chat_id, msg.id)
+        if getattr(msg.raw, "noforwards", False) or getattr(msg.raw, "ttl_period", None):
+            self.versions.pop(key, None)
+            return
+        previous = self.versions.get(key, ())
+        if not previous or previous[-1] != msg.text:
+            self.versions[key] = (*previous[-1:], msg.text)
+            self.versions.move_to_end(key)
+            if len(self.versions) > 500:
+                self.versions.popitem(last=False)
+
+    def deleted(self, event):
+        ids = set(event.message_ids)
+        for key in tuple(self.versions):
+            account, chat, mid = key
+            if account == event.account_id and mid in ids and event.chat_id in (None, chat):
+                del self.versions[key]
+
+    def compare(self, context):
+        msg = context.message
+        pair = self.versions.get((context.account_id, msg.chat_id, msg.id), ()) if msg else ()
+        if len(pair) < 2:
+            ui.show_dialog(self.tr("empty"), title=self.tr("title"))
+            return
+        rows = []
+        for prefix, text, tone in changes(*pair):
+            if len(rows) == 40:
+                rows.append(ui.Text(self.tr("more"), tone="muted"))
+                break
+            rows.append(ui.Text(prefix + (text if text.strip() else repr(text)), tone=tone))
+        for title, text in zip(("before", "after"), pair):
+            rows += [ui.Text(self.tr(title), bold=True), ui.Text(text or "∅")]
+        ui.show_dialog(ui.Column(*rows), title=self.tr("title"))

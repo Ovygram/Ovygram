@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "ovygram/feature_dialogs.h"
+#include "ovygram/protected_ui.h"
+#include "ovygram/i18n_rpl.h"
 
 #include "settings/sections/settings_active_sessions.h"
 
@@ -50,7 +53,6 @@ namespace {
 using namespace Builder;
 
 constexpr auto kShortPollTimeout = 60 * crl::time(1000);
-constexpr auto kMaxDeviceModelLength = 32;
 
 using EntryData = Api::Authorizations::Entry;
 
@@ -123,40 +125,20 @@ private:
 };
 
 void RenameBox(not_null<Ui::GenericBox*> box) {
-	box->setTitle(tr::lng_settings_rename_device_title());
-
-	const auto skip = st::defaultSubsectionTitlePadding.top();
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_settings_device_name(),
-			st::defaultSubsectionTitle),
-		st::boxRowPadding + style::margins(0, skip, 0, 0));
-	const auto name = box->addRow(
-		object_ptr<Ui::InputField>(
-			box,
-			st::settingsDeviceName,
-			rpl::single(Platform::DeviceModelPretty()),
-			Core::App().settings().customDeviceModel()),
-		st::boxRowPadding - style::margins(
-			st::settingsDeviceName.textMargins.left(),
-			0,
-			st::settingsDeviceName.textMargins.right(),
-			0));
-	name->setMaxLength(kMaxDeviceModelLength);
-	box->setFocusCallback([=] {
-		name->setFocusFast();
-	});
-	const auto submit = [=] {
-		const auto result = base::CleanAndSimplify(
-			name->getLastText());
-		box->closeBox();
-		Core::App().settings().setCustomDeviceModel(result);
-		Core::App().saveSettingsDelayed();
-	};
-	name->submits() | rpl::on_next(submit, name->lifetime());
-	box->addButton(tr::lng_settings_save(), submit);
-	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+#ifdef OVYGRAM_ENABLED
+	Ovygram::ProtectSurface(box);
+#endif
+	Ovygram::DeviceBox(box,
+		Core::App().settings().customDeviceModel(),
+		QString::fromUtf8(Core::App().settings().readPref<QByteArray>("ovygram.os")),
+		Platform::DeviceModelPretty(),
+		Platform::SystemVersionPretty(),
+		[](QString name, QString system) {
+			auto &settings = Core::App().settings();
+			settings.writePref<QByteArray>("ovygram.os", base::CleanAndSimplify(system).toUtf8());
+			settings.setCustomDeviceModel(base::CleanAndSimplify(name));
+			Core::App().saveSettingsDelayed();
+		});
 }
 
 [[nodiscard]] QString LocationAndDate(const EntryData &entry) {
@@ -462,6 +444,12 @@ void SessionInfoBox(
 		tr::lng_sessions_system(),
 		data.system,
 		st::menuIconInfo);
+	AddSessionInfoRow(container, Ovygram::TrValue(u"Session created"_q, u"Начало сеанса"_q),
+		langDateTimeFull(base::unixtime::parse(data.created)), st::menuIconInfo);
+	AddSessionInfoRow(container, Ovygram::TrValue(u"API ID and client"_q, u"API ID и клиент"_q),
+		QString::number(data.apiId) + u" · "_q + (data.official
+			? Ovygram::Tr(u"Official", u"Официальный")
+			: Ovygram::Tr(u"Third-party", u"Сторонний")), st::menuIconInfo);
 	AddSessionInfoRow(
 		container,
 		tr::lng_sessions_ip(),

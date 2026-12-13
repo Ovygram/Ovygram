@@ -38,7 +38,8 @@ public:
 		Fn<void(bool fileReferenceExpired)> fail);
 	void sendVotes(
 		FullMsgId itemId,
-		const std::vector<QByteArray> &options);
+		const std::vector<QByteArray> &options,
+		bool confirmed = false);
 	void addAnswer(
 		FullMsgId itemId,
 		const TextWithEntities &text,

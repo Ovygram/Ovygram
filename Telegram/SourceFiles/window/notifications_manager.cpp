@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "ovygram/keywords.h"
+#include "ovygram/chat_list_filter.h"
 
 #include "window/notifications_manager.h"
 
@@ -448,6 +450,11 @@ System::SkipState System::computeSkipState(
 		notifySettings->request(notifyBy);
 	}
 
+#ifdef OVYGRAM_ENABLED
+	if (messageType && Ovygram::Keywords::Notify(item)) {
+		return withSilent(SkipState::DontSkip);
+	}
+#endif
 	if (messageType && notifySettings->muteUnknown(thread)) {
 		return { SkipState::Unknown };
 	} else if (messageType && !notifySettings->isMuted(thread)) {
@@ -518,6 +525,12 @@ void System::schedule(Data::ItemNotification notification) {
 	const auto item = notification.item;
 	const auto type = notification.type;
 	const auto thread = item->notificationThread();
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Locked(item->history()->peer)) {
+		thread->popNotification(notification);
+		return;
+	}
+#endif
 	const auto skip = skipNotification(notification);
 	if (skip.value == SkipState::Skip) {
 		thread->popNotification(notification);

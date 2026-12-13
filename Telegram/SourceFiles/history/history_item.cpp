@@ -6,9 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item.h"
-#ifdef OVYGRAM_ENABLED
 #include "ovygram/extra_features.h"
-#endif
 #include "ovygram/time_format.h"
 
 #include "api/api_premium.h"
@@ -3965,6 +3963,12 @@ std::vector<Data::MessageReaction> HistoryItem::reactionsWithLocal() const {
 		result,
 		Data::ReactionId::Paid(),
 		&Data::MessageReaction::id);
+	if (history()->peer->isBroadcast() && !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowPaid)) {
+		if (i != end(result)) {
+			result.erase(i);
+		}
+		return result;
+	}
 	if (const auto local = _reactions->localPaidCount()) {
 		if (i != end(result)) {
 			i->my = true;

@@ -1,0 +1,92 @@
+from base_plugin import BasePlugin
+from desktop import client, ui
+
+__id__ = "quick_save"
+__name__ = "Quick save"
+__name_i18n__ = {"en": "Quick save", "ru": "Быстрое сохранение"}
+__description__ = "Choose a destination from the main menu. Review the recipient before forwarding a message or selection."
+__description_i18n__ = {"en": "Choose a destination from the main menu. Review the recipient before forwarding a message or selection.", "ru": "Выберите чат в главном меню. Перед пересылкой сообщения или выделения проверьте получателя."}
+__author__ = "Ovygram"
+__version__ = "1.0.0"
+__platform__ = "desktop"
+__desktop_sdk__ = 7
+__release__ = False
+__requirements__ = []
+
+
+class QuickSave(BasePlugin):
+    TRANSLATIONS = {
+        "ru": {"pick": "Выбрать чат для сохранения", "save": "Сохранить в свой чат…",
+               "target": "Получатель", "send": "Переслать", "change": "Сменить чат",
+               "use": "Запомнить чат", "sent": "Переслано", "count": "Сообщений",
+               "error": "Проверьте доступ к чату и разрешение на пересылку."},
+        "en": {"pick": "Choose save destination", "save": "Save to custom chat…",
+               "target": "Recipient", "send": "Forward", "change": "Change chat",
+               "use": "Use this chat", "sent": "Forwarded", "count": "Messages",
+               "error": "Check chat access and forwarding restrictions."},
+    }
+
+    def on_plugin_load(self):
+        ui.add_menu_item("main", self.tr("pick"), self.choose)
+        ui.add_menu_item("message", self.tr("save"), self.save, after="forward")
+
+    async def choose(self, context, ids=()):
+        chats = await client.pick_chats(context.account_id, title=self.tr("pick"))
+        if chats:
+            self.confirm(context, chats[0], ids, True)
+
+    async def save(self, context):
+        source = context.chat
+        ids = tuple(ref.message_id for ref in context.selected_messages)
+        if not ids and context.message:
+            ids = (context.message.id,)
+        if (not source or source.account_id != context.account_id or not ids
+                or any(ref.chat_id != source.id for ref in context.selected_messages)
+                or any(i <= 0 for i in ids)):
+            ui.show_dialog(self.tr("error"), title=self.tr("save"))
+            return
+        target_id = self.get_account_setting(context.account_id, "target", None)
+        if target_id:
+            try:
+                target = await client.get_chat(context.account_id, int(target_id))
+            except Exception:
+                target = None
+            if target:
+                self.confirm(context, target, ids, False)
+                return
+        await self.choose(context, ids)
+
+    def confirm(self, context, target, ids, remember):
+        if target.account_id != context.account_id:
+            return
+        sent = False
+
+        def submit():
+            nonlocal sent
+            if sent:
+                return
+            sent = True
+            if remember:
+                self.set_account_setting(context.account_id, "target", str(target.id))
+            dialog.close()
+            if ids:
+                self.run_async(self.forward(context.chat, target, ids))
+
+        def change():
+            dialog.close()
+            self.run_async(self.choose(context, ids))
+
+        rows = [ui.Text(target.name, bold=True), ui.Text(str(target.id), tone="muted")]
+        if ids:
+            rows += [ui.Text(f"{self.tr('count')} · {len(ids)}"),
+                     ui.Button(self.tr("change"), change, variant="text")]
+        dialog = ui.show_dialog(ui.Column(*rows), title=self.tr("target"),
+                                footer_action=ui.Button(self.tr("send" if ids else "use"), submit))
+
+    async def forward(self, source, target, ids):
+        try:
+            await client.forward_messages(source, target, ids)
+        except Exception:
+            ui.show_dialog(self.tr("error"), title=target.name)
+        else:
+            ui.show_dialog(self.tr("sent"), title=target.name)

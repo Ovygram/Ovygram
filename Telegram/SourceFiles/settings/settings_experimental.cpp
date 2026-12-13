@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/settings_experimental.h"
+#include "ovygram/i18n.h"
+#include "ovygram/experimental_ru.h"
 
 #include "base/options.h"
 #include "boxes/moderate_messages_box.h"
@@ -132,30 +134,28 @@ void ImportOptionsBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::Controller*> window,
 		Fn<void()> imported) {
-	box->setTitle(rpl::single(u"Import experimental settings"_q));
+	box->setTitle(rpl::single(Ovygram::Tr(u"Import experimental settings", u"Импорт экспериментальных настроек")));
 
 	const auto field = box->addRow(object_ptr<Ui::InputField>(
 		box,
 		st::defaultInputField,
 		Ui::InputField::Mode::NoNewlines,
-		rpl::single(u"Experimental settings code"_q)));
+		rpl::single(Ovygram::Tr(u"Experimental settings code", u"Код экспериментальных настроек"))));
 
 	const auto save = [=] {
 		const auto result = ImportOptions(field->getLastText());
 		if (result == ImportResult::Invalid) {
 			field->showError();
-			box->showToast(u"This is not a valid "
-				"experimental settings code."_q);
+			box->showToast(Ovygram::Tr(u"This is not a valid experimental settings code.", u"Неверный код экспериментальных настроек."));
 			return;
 		} else if (result == ImportResult::Unsupported) {
 			field->showError();
-			box->showToast(u"Experimental settings code is valid"
-				", but data format is not supported."_q);
+			box->showToast(Ovygram::Tr(u"Experimental settings code is valid, but data format is not supported.", u"Формат данных в этом коде не поддерживается."));
 			return;
 		}
 		imported();
 		box->closeBox();
-		window->showToast(u"Experimental settings imported."_q);
+		window->showToast(Ovygram::Tr(u"Experimental settings imported.", u"Экспериментальные настройки импортированы."));
 	};
 	field->submits() | rpl::on_next(save, field->lifetime());
 
@@ -182,10 +182,10 @@ void SetupCopyDeepLink(
 		*menu = base::make_unique_q<Ui::PopupMenu>(
 			button,
 			st::popupMenuWithIcons);
-		(*menu)->addAction(u"Copy deep link"_q, [=] {
+		(*menu)->addAction(Ovygram::Tr(u"Copy deep link", u"Копировать ссылку"), [=] {
 			TextUtilities::SetClipboardText({ link });
 			window->showToast({
-				.text = { u"Deep link copied to clipboard."_q },
+				.text = { Ovygram::Tr(u"Deep link copied to clipboard.", u"Ссылка скопирована.") },
 				.iconLottie = u"toast/voip_invite"_q,
 				.iconLottieSize = st::toastLottieIconSize,
 			});
@@ -259,8 +259,8 @@ QString AddOption(
 		rpl::producer<> reloadOptionsRequests,
 		rpl::producer<QString> query,
 		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
-	const auto name = option.name().isEmpty() ? option.id() : option.name();
-	const auto &description = option.description();
+	const auto name = option.name().isEmpty() ? option.id() : Ovygram::ExperimentalText(option.name());
+	const auto description = Ovygram::ExperimentalText(option.description());
 
 	const auto wrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -321,7 +321,7 @@ QString AddOption(
 		}
 	}, inner->lifetime());
 
-	const auto searchable = name + ' ' + description;
+	const auto searchable = name + ' ' + description + ' ' + option.name();
 	const auto terms = SearchWords(searchable);
 	std::move(
 		query
@@ -343,8 +343,8 @@ QString AddFavoriteLinkButton(
 		Window::kOptionFolderFavoriteLink);
 	const auto name = option->name().isEmpty()
 		? option->id()
-		: option->name();
-	const auto &description = option->description();
+		: Ovygram::ExperimentalText(option->name());
+	const auto description = Ovygram::ExperimentalText(option->description());
 
 	const auto wrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -376,7 +376,7 @@ QString AddFavoriteLinkButton(
 
 	SetupCopyDeepLink(window, button, option->id());
 
-	const auto searchable = name + ' ' + description;
+	const auto searchable = name + ' ' + description + ' ' + option->name();
 	const auto terms = SearchWords(searchable);
 	std::move(
 		query
@@ -444,7 +444,7 @@ void SetupExperimental(
 	};
 	const auto categories = std::vector<Category>{
 		{
-			u"Chats"_q,
+			Ovygram::Tr(u"Chats", u"Чаты"),
 			{
 				Dialogs::kOptionForumHideChatsList,
 				Dialogs::kOptionDialogsUnreadOnTop,
@@ -456,7 +456,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Messages"_q,
+			Ovygram::Tr(u"Messages", u"Сообщения"),
 			{
 				Ui::kOptionUseSmallMsgBubbleRadius,
 				HistoryView::kOptionUnlimitedMessageWidth,
@@ -466,7 +466,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Profile"_q,
+			Ovygram::Tr(u"Profile", u"Профиль"),
 			{
 				Window::kOptionViewProfileInChatsListContextMenu,
 				Info::Profile::kOptionShowPeerIdBelowAbout,
@@ -476,14 +476,14 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Stickers and emoji"_q,
+			Ovygram::Tr(u"Stickers and emoji", u"Стикеры и эмодзи"),
 			{
 				ChatHelpers::kOptionTabbedPanelShowOnClick,
 				ChatHelpers::kOptionUnlimitedRecentStickers,
 			}
 		},
 		{
-			u"Media"_q,
+			Ovygram::Tr(u"Media", u"Медиа"),
 			{
 				Media::Player::kOptionDisableAutoplayNext,
 				Window::kOptionExternalMediaViewer,
@@ -491,7 +491,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Notifications"_q,
+			Ovygram::Tr(u"Notifications", u"Уведомления"),
 			{
 				Window::Notifications::kOptionHideReplyButton,
 				Window::Notifications::kOptionCustomNotification,
@@ -500,7 +500,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Interface"_q,
+			Ovygram::Tr(u"Interface", u"Интерфейс"),
 			{
 				Core::kOptionFractionalScalingEnabled,
 				Core::kOptionHighDpiDownscale,
@@ -516,7 +516,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"System"_q,
+			Ovygram::Tr(u"System", u"Система"),
 			{
 				MTP::details::kOptionPreferIPv6,
 				Core::kOptionSkipUrlSchemeRegister,
@@ -582,7 +582,7 @@ void SetupExperimental(
 		});
 	}
 
-	addCategory(u"Other"_q, [&](
+	addCategory(Ovygram::Tr(u"Other", u"Другое"), [&](
 			not_null<Ui::VerticalLayout*> inner,
 			std::vector<QString> &searchable) {
 		if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
@@ -614,12 +614,12 @@ rpl::producer<QString> Experimental::title() {
 void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 	const auto window = &controller()->window();
 	addAction(
-		u"Export"_q,
+		Ovygram::Tr(u"Export", u"Экспорт"),
 		[=] {
 			TextUtilities::SetClipboardText(
 				{ EncodeOptionsToText(base::options::serialize()) });
 			window->showToast({
-				.text = { u"Experimental settings code copied to clipboard."_q },
+				.text = { Ovygram::Tr(u"Experimental settings code copied to clipboard.", u"Код экспериментальных настроек скопирован.") },
 				.iconLottie = u"toast/copy"_q,
 				.iconLottieSize = st::toastLottieIconSize,
 			});
@@ -629,7 +629,7 @@ void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 		_reloadOptionsRequests.fire({});
 	};
 	addAction(
-		u"Import"_q,
+		Ovygram::Tr(u"Import", u"Импорт"),
 		[=] {
 			const auto result = ImportOptions(
 				QGuiApplication::clipboard()->text());
@@ -637,13 +637,11 @@ void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 				window->show(Box(ImportOptionsBox, window, reload));
 				return;
 			} else if (result == ImportResult::Unsupported) {
-				window->showToast(u"Experimental settings code is valid"
-					", but data format is not supported."_q);
+				window->showToast(Ovygram::Tr(u"Experimental settings code is valid, but data format is not supported.", u"Формат данных в этом коде не поддерживается."));
 				return;
 			}
 			reload();
-			window->showToast(u"Experimental settings imported "
-				"from code in clipboard."_q);
+			window->showToast(Ovygram::Tr(u"Experimental settings imported from code in clipboard.", u"Настройки импортированы из буфера обмена."));
 		},
 		&st::menuIconImportTheme);
 }

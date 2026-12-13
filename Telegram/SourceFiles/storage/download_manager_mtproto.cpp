@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/download_manager_mtproto.h"
+#include "ovygram/extra_features.h"
 
 #include "apiwrap.h"
 #include "base/openssl_help.h"
@@ -112,7 +113,8 @@ void DownloadManagerMtproto::Queue::removeSession(int index) {
 }
 
 DownloadManagerMtproto::DcSessionBalanceData::DcSessionBalanceData()
-: maxWaitedAmount(kStartWaitedInSession) {
+: maxWaitedAmount(Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::FastDownload)
+	? kMaxWaitedInSession : kStartWaitedInSession) {
 }
 
 DownloadManagerMtproto::DcBalanceData::DcBalanceData()

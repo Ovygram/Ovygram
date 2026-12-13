@@ -1461,6 +1461,16 @@ class Manager:
 
     def snapshot(self):
         dependencies = self.dependencies.status()
+        memory = {}
+        try:
+            if self.host.running:
+                measured = self.host.call("memory")
+                if isinstance(measured, dict):
+                    memory = {key: value for key, value in measured.items()
+                              if type(value) is int and 0 <= value < 2**53}
+        except RuntimeError:
+            pass
+        helpers = self.helpers.memory()
         with self._state_lock:
             errors = dict(self.errors)
             reported = dict(self.reported)
@@ -1476,6 +1486,8 @@ class Manager:
             "distribution": self.distribution.status(),
             "plugins": [
                 {**self.describe(installation_id),
+                 "python_bytes": memory.get(installation_id),
+                 "helper_bytes": helpers.get(installation_id),
                  "installing": dependencies["installing"] == installation_id,
                  "loaded": installation_id in loaded,
                  "previous": record["previous"] is not None,

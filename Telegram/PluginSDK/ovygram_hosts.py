@@ -31,7 +31,7 @@ TIMEOUTS = {"load": 120, "unload": 30, "settings": 30, "settings_action": 30, "s
 HOOK_TIMEOUT = 10
 MAX_ERROR = 4096
 MAX_LOG = 16384
-MASK_BITS = (1 << 24) - 1
+MASK_BITS = (1 << 25) - 1
 _WINDOWS_ENV_ALLOWLIST = (
     "SystemRoot", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
     "NUMBER_OF_PROCESSORS", "OS", "PROCESSOR_ARCHITECTURE",

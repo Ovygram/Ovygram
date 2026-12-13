@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_account.h"
+#include "core/core_settings.h"
 
 #include "api/api_updates.h"
 #include "base/platform/base_platform_info.h"
@@ -430,7 +431,10 @@ void Account::startMtp(std::unique_ptr<MTP::Config> config) {
 	auto fields = base::take(_mtpFields);
 	fields.config = std::move(config);
 	fields.deviceModel = Platform::DeviceModelPretty();
-	fields.systemVersion = Platform::SystemVersionPretty();
+	const auto customSystem = Core::App().settings().readPref<QByteArray>("ovygram.os");
+	fields.systemVersion = customSystem.isEmpty()
+		? Platform::SystemVersionPretty()
+		: QString::fromUtf8(customSystem);
 	_mtp = std::make_unique<MTP::Instance>(
 		MTP::Instance::Mode::Normal,
 		std::move(fields));

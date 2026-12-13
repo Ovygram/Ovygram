@@ -184,6 +184,7 @@ public:
 		Qt::KeyboardModifiers modifiers = {},
 		MsgId pressedTopicRootId = {},
 		PeerId pressedSublistPeerId = {});
+	bool clearBatchSelection();
 	bool processKeyDispatch(QKeyEvent *e);
 
 	void scrollToEntry(const RowDescriptor &entry);
@@ -801,6 +802,7 @@ private:
 	Ui::Text::String _searchFromUserText;
 	std::unique_ptr<SearchTags> _searchTags;
 	int _searchTagsLeft = 0;
+	base::flat_set<PeerId> _batchChats;
 	RowDescriptor _menuRow;
 
 	base::flat_map<

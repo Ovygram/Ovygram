@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ovygram/plugin_client_actions.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "ovygram/i18n.h"
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/extra_features.h"
 #endif
@@ -594,6 +596,13 @@ bool AddForwardSelectedAction(
 		return false;
 	}
 
+	if (!list->hasCopyRestrictionForSelected()) {
+		menu->addAction(Ovygram::Tr(u"Send to Saved Messages", u"Отправить в Избранное"),
+			[=, ids = ExtractIdsList(request.selectedItems)] {
+				Window::ForwardToSelf(list->controller()->uiShow(), { ids });
+				list->cancelSelection();
+			}, &st::menuIconForward);
+	}
 	menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
 		const auto weak = base::make_weak(list);
 		const auto callback = [=] {

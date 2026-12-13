@@ -29,6 +29,8 @@ public:
 		bool incomplete = false;
 		bool callsDisabled = false;
 		int apiId = 0;
+		bool official = false;
+		TimeId created = 0;
 		TimeId activeTime = 0;
 		QString name, active, info, ip, location, system, platform;
 	};

@@ -1,6 +1,7 @@
 #pragma once
 
 class HistoryItem;
+class History;
 
 namespace Ui {
 class PopupMenu;
@@ -11,6 +12,11 @@ class SessionController;
 } // namespace Window
 
 namespace Ovygram {
+
+[[nodiscard]] bool LocallyHidden(not_null<HistoryItem*> item);
+[[nodiscard]] int LocalPin(const History *history);
+void AddChatTools(not_null<Window::SessionController*> controller,
+	not_null<History*> history, Fn<void(QString, Fn<void()>)> add);
 
 void AddMessageInfoAction(
 	not_null<Ui::PopupMenu*> menu,

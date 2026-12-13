@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_chat_preview.h"
+#include "ovygram/chat_list_filter.h"
+#include "ovygram/extra_features.h"
 
 #include "data/data_channel.h"
 #include "data/data_forum_topic.h"
@@ -28,6 +30,11 @@ constexpr auto kChatPreviewDelay = crl::time(1000);
 
 [[nodiscard]] bool SkipChatPreviewFor(Dialogs::Key key) {
 	const auto peer = key.peer();
+#ifdef OVYGRAM_ENABLED
+	if (Ovygram::ChatListFilter::Locked(peer)) {
+		return true;
+	}
+#endif
 	const auto channel = peer ? peer->asChannel() : nullptr;
 	return channel && channel->isCommunity();
 }
@@ -140,7 +147,8 @@ bool ChatPreviewManager::schedule(
 	_scheduledCallback = std::move(callback);
 	_scheduledParentOverride = std::move(parentOverride);
 	_scheduledPositionOverride = positionOverride;
-	_timer.callOnce(kChatPreviewDelay);
+	_timer.callOnce(Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::FastPreview)
+		? crl::time(220) : kChatPreviewDelay);
 	return true;
 }
 

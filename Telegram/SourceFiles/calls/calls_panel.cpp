@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_panel.h"
+#include "ovygram/extra_features.h"
+#include "ovygram/i18n.h"
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
@@ -1903,7 +1905,11 @@ void Panel::updateStatusText(State state) {
 				auto durationMs = _call->getDurationMs();
 				auto durationSeconds = durationMs / 1000;
 				startDurationUpdateTimer(durationMs);
-				return Ui::FormatDurationText(durationSeconds);
+				auto text = Ui::FormatDurationText(durationSeconds);
+				if (_call->sendKbps() > 0 && Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowBandwidth)) {
+					text += Ovygram::Tr(u" · ↑ ~%1 kbps", u" · ↑ ~%1 кбит/с").arg(_call->sendKbps());
+				}
+				return text;
 			}
 			return tr::lng_call_status_ended(tr::now);
 		} break;

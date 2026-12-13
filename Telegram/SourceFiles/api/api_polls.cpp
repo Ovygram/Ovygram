@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_polls.h"
+#include "ovygram/extra_features.h"
+#include "ovygram/i18n_rpl.h"
+#include "ui/boxes/confirm_box.h"
 
 #include "api/api_common.h"
 #include "api/api_sending.h"
@@ -291,7 +294,8 @@ void Polls::create(
 
 void Polls::sendVotes(
 		FullMsgId itemId,
-		const std::vector<QByteArray> &options) {
+		const std::vector<QByteArray> &options,
+		bool confirmed) {
 	if (_pollVotesRequestIds.contains(itemId)) {
 		return;
 	}
@@ -304,6 +308,21 @@ void Polls::sendVotes(
 	const auto peer = item->history()->peer;
 
 	const auto showSending = poll && !options.empty();
+	if (showSending && !confirmed && (poll->revotingDisabled() || poll->quiz())
+			&& Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ConfirmVotes)) {
+		if (!_session->windows().empty()) {
+			const auto window = _session->windows().front();
+			window->show(Ui::MakeConfirmBox({
+				.text = Ovygram::TrValue(u"You cannot change this vote. Submit it?"_q,
+					u"Изменить ответ будет нельзя. Проголосовать?"_q),
+				.confirmed = [=](Fn<void()> close) {
+					close();
+					window->session().api().polls().sendVotes(itemId, options, true);
+				},
+			}));
+		}
+		return;
+	}
 	const auto hideSending = [=] {
 		if (showSending) {
 			if (const auto item = _session->data().message(itemId)) {

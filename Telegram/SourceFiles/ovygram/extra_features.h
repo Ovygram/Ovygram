@@ -20,6 +20,19 @@ enum class ExtraFeature {
 	SaveProtectedMedia,
 	TimestampSeconds,
 	ForwardedOriginalDate,
+	PauseRound,
+	NoPreview,
+	LocalDrafts,
+	ReviewRecording,
+	FastPreview,
+	FastDownload,
+	FastUpload,
+	ConfirmVotes,
+	ShowBandwidth,
+	ShowPaid,
+	Mutual,
+	ShowSettingsCategories,
+	Count,
 };
 
 enum class ForwardedDateStyle {
@@ -55,14 +68,31 @@ void BuildForwardedDateSettingsBox(
 	Fn<void(ForwardedDateOptions)> setOptions,
 	rpl::producer<bool> secondsValue);
 
-void BuildExtraFeatures(
+enum class FeaturePage {
+	Appearance,
+	Chats,
+	Privacy,
+	Keywords,
+};
+
+[[nodiscard]] rpl::producer<QString> FeaturePageTitle(FeaturePage page);
+void BuildFeatureMenu(
 	not_null<Ui::VerticalLayout*> layout,
+	bool categorized,
+	Fn<void(FeaturePage)> navigate,
+	Fn<void(FeaturePage)> fill);
+void BuildExtraFeatures(
+	FeaturePage page,
+	not_null<Ui::VerticalLayout*> layout,
+	bool categorized,
 	bool captureSupported,
 	Fn<rpl::producer<bool>(ExtraFeature)> value,
 	Fn<void(ExtraFeature, bool)> set,
 	Fn<void(Fn<void(not_null<Ui::GenericBox*>)>)> open,
-	Fn<rpl::producer<ForwardedDateOptions>()> forwardedDateOptions = nullptr,
-	Fn<void(ForwardedDateOptions)> setForwardedDateOptions = nullptr);
+	Fn<rpl::producer<ForwardedDateOptions>()> forwardedDateOptions,
+	Fn<void(ForwardedDateOptions)> setForwardedDateOptions,
+	Fn<void()> fillKeywords,
+	Fn<void()> secretChats);
 void AddHistoryStartAction(not_null<Ui::PopupMenu*> menu, Fn<void()> click);
 
 [[nodiscard]] QString FormatInlinePollVotes(int percent, const QString &votes);

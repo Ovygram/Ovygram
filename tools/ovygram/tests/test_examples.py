@@ -38,6 +38,29 @@ class ExampleTests(unittest.TestCase):
         self.addCleanup(ovygram_i18n.set_language, "en", "")
         ovygram_i18n.set_language("en", "")
 
+    def test_edit_history_is_scoped_and_forgets_deleted_or_protected_messages(self):
+        from collections import OrderedDict
+        from types import SimpleNamespace
+        ns = example_namespace("edit_diff.ovyplugin")
+        plugin = ns["EditDiff"].__new__(ns["EditDiff"])
+        plugin.versions = OrderedDict()
+        message = SimpleNamespace(chat_id=1, id=2, raw=None, text="кот")
+        event = SimpleNamespace(account_id="a", chat_id=1, message=message, message_ids=(2,))
+        plugin.observe(event)
+        event.account_id = "b"
+        for message.text in ("кот", "котик", "котик", "котёнок"):
+            plugin.observe(event)
+        pair = plugin.versions[("b", 1, 2)]
+        self.assertEqual(pair, ("котик", "котёнок"))
+        self.assertEqual(list(ns["changes"](*pair)),
+                         [("− ", "котик", "attention"), ("+ ", "котёнок", "positive")])
+        plugin.deleted(event)
+        self.assertEqual(list(plugin.versions), [("a", 1, 2)])
+        event.account_id = "a"
+        message.raw = SimpleNamespace(noforwards=True)
+        plugin.observe(event)
+        self.assertFalse(plugin.versions)
+
     def test_every_example_has_supported_localized_metadata_and_readme_entry(self):
         readme = (EXAMPLES / "README.md").read_text(encoding="utf-8")
         examples = sorted(EXAMPLES.glob("*.ovyplugin"))
@@ -57,6 +80,8 @@ class ExampleTests(unittest.TestCase):
 
     def test_examples_without_libraries_load_offline_in_en_and_ru(self):
         expected = {
+            "quick_save.ovyplugin": {"ui.menu.add"},
+            "edit_diff.ovyplugin": {"ui.menu.add"},
             "account_events.ovyplugin": set(),
             "away_reply.ovyplugin": {"ui.menu.add"},
             "chat_bar.ovyplugin": set(),

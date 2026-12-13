@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_call.h"
+#include "ovygram/call_bandwidth.h"
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
@@ -1237,11 +1238,12 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 				handleControllerStateChange(state);
 			});
 		},
-		.signalBarsUpdated = [=](int count) {
+		.signalBarsUpdated = Ovygram::CallSignal{ [=](int count, int kbps) {
 			crl::on_main(weak, [=] {
+				_sendKbps = kbps;
 				handleControllerBarCountChange(count);
 			});
-		},
+		} },
 		.remoteBatteryLevelIsLowUpdated = [=](bool isLow) {
 #ifdef _DEBUG
 //			isLow = true;

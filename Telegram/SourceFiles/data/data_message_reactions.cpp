@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_message_reactions.h"
+#include "ovygram/extra_features.h"
 
 #include "api/api_global_privacy.h"
 #include "apiwrap.h"
@@ -318,6 +319,11 @@ PossibleItemReactionsRef LookupPossibleReactions(
 		if (paidInFront) {
 			toFront(ReactionId::Paid());
 		}
+	}
+	if (peer->isBroadcast() && !Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::ShowPaid)) {
+		std::erase_if(result.recent, [](const auto reaction) {
+			return reaction->id.paid();
+		});
 	}
 	return result;
 }

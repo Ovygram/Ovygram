@@ -110,6 +110,9 @@ def main():
     from ovygram_executor import Executor
 
     channel = Channel(reader, writer)
+    # One frame per allocation, shared Python runtime overhead is not attributed.
+    import tracemalloc
+    tracemalloc.start(1)
     executor = Executor(Client(channel))
     if options.get("bridge"):
         executor.runtime.ready.set()

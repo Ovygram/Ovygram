@@ -1,4 +1,11 @@
 #include "base/integration.h"
+#include "QtCore/QUuid"
+#include "ovygram/keywords.h"
+#include "ovygram/feature_dialogs.h"
+#include "ovygram/call_bandwidth.h"
+#include "ovygram/secret_chats.h"
+#include "ovygram/keyword_view.h"
+#include "ovygram/experimental_ru.h"
 #include "base/event_filter.h"
 #include "base/parse_helper.h"
 #include "base/unique_qptr.h"
@@ -183,6 +190,8 @@ QJsonObject SamplePlugin() {
 
 QJsonArray SamplePluginList() {
 	auto subscriptions = SamplePlugin();
+	subscriptions.insert(u"python_bytes"_q, 1048576);
+	subscriptions.insert(u"helper_bytes"_q, 33554432);
 	subscriptions.insert(u"name"_q, u"VLESS · Subscriptions (Windows)"_q);
 	subscriptions.insert(u"name_i18n"_q, QJsonObject{
 		{ u"en"_q, u"VLESS · Subscriptions (Windows)"_q },
@@ -286,6 +295,10 @@ QJsonObject InstallInfo(const QString &scenario) {
 class SettingsLayer final : public Ui::LayerWidget {
 public:
 	SettingsLayer(QWidget *parent, QString name, int desiredWidth, bool hasBack = true)
+	: SettingsLayer(parent, rpl::single(std::move(name)), desiredWidth, hasBack) {
+	}
+
+	SettingsLayer(QWidget *parent, rpl::producer<QString> name, int desiredWidth, bool hasBack = true)
 	: Ui::LayerWidget(parent)
 	, _desiredWidth(desiredWidth)
 	, _title(Ui::CreateChild<Ui::FlatLabel>(this, std::move(name), st::boxTitle))
@@ -501,34 +514,59 @@ public:
 		} else if (_scenario.startsWith(u"message-info"_q)) {
 			showMessageInfoMenu();
 			finishSoon();
+		} else if (_scenario == u"device"_q || _scenario == u"author-search"_q) {
+			_layers.showBox(Box([this](not_null<Ui::GenericBox*> box) {
+				if (_scenario == u"device"_q) {
+					Ovygram::DeviceBox(box, u"Desktop"_q, u"Linux"_q, {}, {},
+						[](QString model, QString os) {
+							Check(model == u"Desktop"_q && os == u"Linux"_q, "Invalid device");
+						});
+				} else {
+					Ovygram::AuthorSearchBox(box, [](QString user) {
+						Check(user == u"alex"_q, "Author name not normalized");
+					});
+				}
+			}), Ui::LayerOption::KeepOther, anim::type::instant);
+			finishSoon();
+		} else if (_scenario == u"secret-chats"_q) {
+			_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
+				const auto client = box->lifetime().make_state<Ovygram::SecretChats::Client>(
+					box, Ovygram::SecretChats::Config{ .userId = 42 });
+				client->receive({ {"@type", "user"}, {"id", 42}, {"@extra", "self"} });
+				client->receive({ {"@type", "updateNewChat"}, {"chat", QJsonObject{
+					{"title", "Alex"}, {"id", -33}, {"type", QJsonObject{
+						{"@type", "chatTypeSecret"}, {"secret_chat_id", 4} }} }} });
+			}), Ui::LayerOption::KeepOther, anim::type::instant);
+			finishSoon();
+		} else if (_scenario == u"keyword-rules"_q) {
+			_keywordRules = QJsonObject{
+				{ "a", QJsonObject{ { "pattern", Ovygram::Tr(u"Meeting", u"Встреча") },
+					{ "mode", 0 }, { "enabled", true } } },
+				{ "b", QJsonObject{ { "pattern", Ovygram::Tr(u"Order", u"Заказ") },
+					{ "mode", 1 }, { "enabled", true } } },
+				{ "c", QJsonObject{ { "pattern", Ovygram::Tr(u"Project deadline", u"Срок сдачи проекта") },
+					{ "mode", 2 }, { "recipient", Ovygram::Tr(u"Work", u"Работа") }, { "enabled", false } } },
+			};
+			showFeaturePage(Ovygram::FeaturePage::Keywords);
+			finishSoon();
+		} else if (_scenario == u"keywords"_q) {
+			_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
+				Ovygram::Keywords::Editor(box,
+					{ { "pattern", u"Кот спал"_q }, { "similar", true } },
+					[](QJsonObject) {}, nullptr);
+			}), Ui::LayerOption::KeepOther, anim::type::instant);
+			finishSoon();
 		} else if (_scenario.startsWith(u"extra-features"_q)) {
 			if (_scenario == u"extra-features-forwarded-date"_q) {
 				_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)] = true;
 				_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)] = true;
 			}
-			auto layer = object_ptr<SettingsLayer>(&_layers,
-				Ovygram::Tr(u"Extra features", u"Дополнительные функции"), 520, false);
-			const auto list = layer->content();
-			Ovygram::BuildExtraFeatures(
-				list,
-				_scenario != u"extra-features-linux"_q,
-				[this](Ovygram::ExtraFeature feature) {
-					return _featureValues[int(feature)].value();
-				},
-				[this](Ovygram::ExtraFeature feature, bool enabled) {
-					_featureValues[int(feature)] = enabled;
-				},
-				[this](auto build) {
-					_layers.showBox(Box(std::move(build)),
-						Ui::LayerOption::KeepOther, anim::type::instant);
-				},
-				[this] {
-					return _forwardedDateOptions.value();
-				},
-				[this](Ovygram::ForwardedDateOptions options) {
-					_forwardedDateOptions = options;
-				});
-			_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+			if (_scenario == u"extra-features-forwarded-date"_q) {
+				_featureValues[int(Ovygram::ExtraFeature::ShowSettingsCategories)] = true;
+				showFeaturePage(Ovygram::FeaturePage::Chats);
+			} else {
+				showFeatureMenu();
+			}
 			if (_scenario == u"extra-features-forwarded-date"_q) {
 				_layers.showBox(Box([this](not_null<Ui::GenericBox*> box) {
 					Ovygram::BuildForwardedDateSettingsBox(
@@ -606,6 +644,9 @@ private:
 	void showProfileInfo();
 	void showMessageInfoMenu();
 	void showInlinePoll();
+	void showFeatureMenu();
+	void showFeaturePage(Ovygram::FeaturePage page);
+	void fillFeaturePage(not_null<Ui::VerticalLayout*> layout, Ovygram::FeaturePage page);
 	void showStackedDrafts();
 	Ui::PopupMenu *openDraftSendMenu();
 	void verifyStackedDrafts();
@@ -1195,7 +1236,9 @@ private:
 	int _settingsOptionSequence = 0;
 	QString _settingsFocusField;
 	QStringList _messageMenuActivations;
-	std::array<rpl::variable<bool>, 7> _featureValues;
+	rpl::variable<bool> _keywordAlerts = true;
+	rpl::variable<QJsonObject> _keywordRules;
+	std::array<rpl::variable<bool>, int(Ovygram::ExtraFeature::Count)> _featureValues;
 	rpl::variable<Ovygram::ForwardedDateOptions> _forwardedDateOptions;
 	std::optional<Ovygram::UpdateChannel> _updateChannelChoice;
 	uint64 _forwardSelectedAccount = 0;
@@ -1329,6 +1372,95 @@ void PaintDraftChat(QPainter &p, const QRect &screen, const QRect &chat, int com
 			Qt::AlignBottom | Qt::AlignRight, message.time);
 		y -= px(8);
 	}
+}
+
+void Preview::showFeatureMenu() {
+	auto layer = object_ptr<SettingsLayer>(&_layers,
+		Ovygram::Tr(u"Extra features", u"Дополнительные функции"), 520, false);
+	const auto layout = layer->content();
+	Ovygram::BuildFeatureMenu(
+		layout,
+		_featureValues[int(Ovygram::ExtraFeature::ShowSettingsCategories)].current(),
+		[this](Ovygram::FeaturePage page) {
+			QTimer::singleShot(0, this, [=, this] { showFeaturePage(page); });
+		},
+		[=, this](Ovygram::FeaturePage page) { fillFeaturePage(layout, page); });
+	_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+}
+
+void Preview::showFeaturePage(Ovygram::FeaturePage page) {
+	auto layer = object_ptr<SettingsLayer>(&_layers, Ovygram::FeaturePageTitle(page), 520);
+	layer->setBackCallback([this] {
+		QTimer::singleShot(0, this, [this] { showFeatureMenu(); });
+	});
+	fillFeaturePage(layer->content(), page);
+	_layers.showSpecialLayer(std::move(layer), anim::type::instant);
+}
+
+void Preview::fillFeaturePage(
+		not_null<Ui::VerticalLayout*> layout,
+		Ovygram::FeaturePage page) {
+	Ovygram::BuildExtraFeatures(
+		page, layout,
+		_featureValues[int(Ovygram::ExtraFeature::ShowSettingsCategories)].current(),
+		_scenario != u"extra-features-linux"_q,
+		[this](Ovygram::ExtraFeature feature) {
+			return _featureValues[int(feature)].value();
+		},
+		[this](Ovygram::ExtraFeature feature, bool enabled) {
+			_featureValues[int(feature)] = enabled;
+			if (feature == Ovygram::ExtraFeature::ShowSettingsCategories) {
+				QTimer::singleShot(0, this, [this] { showFeatureMenu(); });
+			}
+		},
+		[this](auto build) {
+			_layers.showBox(Box(std::move(build)),
+				Ui::LayerOption::KeepOther, anim::type::instant);
+		},
+		[this] {
+			return _forwardedDateOptions.value();
+		},
+		[this](Ovygram::ForwardedDateOptions options) {
+			_forwardedDateOptions = options;
+		},
+		[=, this] {
+			Ovygram::Keywords::BuildPage(
+				layout,
+				_keywordAlerts.value(),
+				[this](bool enabled) { _keywordAlerts = enabled; },
+				_keywordRules.value(),
+				[this](QString id, QJsonObject rule) {
+					_layers.showBox(Box([=, this](not_null<Ui::GenericBox*> box) {
+						const auto save = [=, this](QJsonObject updated) {
+							auto rules = _keywordRules.current();
+							if (updated.isEmpty()) {
+								rules.remove(id);
+							} else {
+								rules.insert(id.isEmpty() ? QUuid::createUuid().toString() : id, updated);
+							}
+							_keywordRules = rules;
+						};
+						auto remove = Fn<void()>();
+						if (!id.isEmpty()) {
+							remove = [=] { save({}); };
+						}
+						Ovygram::Keywords::Editor(box, rule, save, remove);
+					}), Ui::LayerOption::KeepOther, anim::type::instant);
+				},
+				[this](QString id, bool enabled) {
+					auto rules = _keywordRules.current();
+					auto rule = rules.value(id).toObject();
+					rule.insert("enabled", enabled);
+					rules.insert(id, rule);
+					_keywordRules = rules;
+				});
+		},
+		[this] {
+			_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
+				box->lifetime().make_state<Ovygram::SecretChats::Client>(
+					box, Ovygram::SecretChats::Config());
+			}), Ui::LayerOption::KeepOther, anim::type::instant);
+		});
 }
 
 void Preview::showStackedDrafts() {
@@ -2068,6 +2200,89 @@ void Preview::runPreviewAction(int index) {
 }
 
 void Preview::verify() {
+	if (_scenario == u"device"_q || _scenario == u"author-search"_q) {
+		if (_scenario == u"device"_q) {
+			Click(this, Ovygram::Tr(u"Save", u"Сохранить"));
+		} else {
+			for (const auto widget : findChildren<QWidget*>()) {
+				if (const auto field = dynamic_cast<Ui::InputField*>(widget)) {
+					field->setText(u"@alex"_q);
+					break;
+				}
+			}
+			Click(this, Ovygram::Tr(u"Search", u"Искать"));
+		}
+		return;
+	}
+	Check(Ovygram::ExperimentalText(u"Force embedded search in chats"_q)
+		== Ovygram::Tr(u"Force embedded search in chats", u"Встроенный поиск в чатах"),
+		"Experimental option language mismatch");
+	int rate = 0;
+	Ovygram::ReportSignal(Ovygram::CallSignal{ [&](int, int kbps) { rate = kbps; } }, 4, 121.9f);
+	Check(rate == 122, "Bandwidth reading lost");
+
+	if (_scenario == u"secret-chats"_q) {
+		Click(this, Ovygram::Tr(u"Continue", u"Продолжить"));
+		Click(this, Ovygram::Tr(u"Back", u"Назад"));
+		return;
+	}
+	if (_scenario == u"keyword-rules"_q) {
+		const auto master = Ovygram::Tr(u"Enable alerts for this account", u"Уведомления для этого аккаунта");
+		const auto pattern = Ovygram::Tr(u"Meeting", u"Встреча");
+		const auto toggle = Ovygram::Tr(u"Toggle rule %1", u"Переключить правило %1").arg(pattern);
+		const auto before = _keywordRules.current();
+		Click(this, master);
+		Check(!_keywordAlerts.current() && before == _keywordRules.current(), "Pausing changed rules.");
+		Click(this, master);
+		Click(this, toggle);
+		Check(!_keywordRules.current().value("a").toObject().value("enabled").toBool(),
+			"Individual rule was not paused.");
+		const auto savePattern = [&](QString text) {
+			for (const auto widget : findChildren<QWidget*>()) {
+				const auto field = dynamic_cast<Ui::InputField*>(widget);
+				if (field && field->isVisible()) {
+					field->setText(text);
+					break;
+				}
+			}
+			Click(this, Ovygram::Tr(u"Save", u"Сохранить"));
+			_layers.finishAnimating();
+			QApplication::processEvents();
+			Check(ByName(this, text), "Keyword page did not refresh after saving.");
+		};
+		Click(this, pattern);
+		const auto renamed = Ovygram::Tr(u"Team meeting", u"Встреча команды");
+		savePattern(renamed);
+		Check(!_keywordRules.current().value("a").toObject().value("enabled").toBool()
+			&& ByName(this, Ovygram::Tr(u"Toggle rule %1", u"Переключить правило %1").arg(renamed)),
+			"Renaming a rule lost its status or accessible label.");
+		Click(this, renamed);
+		Click(this, Ovygram::Tr(u"Delete", u"Удалить"));
+		_layers.finishAnimating();
+		QApplication::processEvents();
+		Check(_keywordRules.current().size() == 2 && !ByName(this, renamed), "Deleted rule still visible.");
+		Click(this, Ovygram::Tr(u"Add rule", u"Добавить правило"));
+		savePattern(pattern);
+		Check(_keywordRules.current().size() == 3, "New rule was not added.");
+		return;
+	}
+	if (_scenario == u"keywords"_q) {
+		using namespace Ovygram::Keywords;
+		auto rule = QJsonObject{ { "similar", true }, { "pattern", u"кот"_q } };
+		for (const auto text : { u"Кот"_q, u"котик"_q, u"котёнок"_q, u"котята"_q }) {
+			Check(Matches(rule, text), "Russian normalization failed");
+		}
+		Check(!Matches(rule, u"скот котлета"_q), "Unrelated words matched");
+		rule.insert("pattern", u"Кот спал"_q);
+		Check(Matches(rule, u"Котик спала."_q), "Phrase mismatch");
+		rule.insert("regex", true);
+		rule.insert("pattern", u"^Кот.*спал"_q);
+		Check(Matches(rule, u"Котик спала."_q), "Regex mismatch");
+		rule.insert("pattern", u"["_q);
+		Check(!Expression(rule).isValid(), "Invalid expression accepted");
+		Click(this, Ovygram::Tr(u"Saved Messages", u"В Избранное"));
+		return;
+	}
 	if (_scenario.startsWith(u"extra-features"_q)) {
 		Check(Ovygram::AddSecondsToTimeFormat(u"HH:mm"_q) == u"HH:mm:ss"_q,
 			"24-hour time format did not receive seconds.");
@@ -2114,18 +2329,133 @@ void Preview::verify() {
 			u"Переключить дату пересланного сообщения");
 		const auto save = Ovygram::Tr(u"Copy and forward content",
 			u"Копирование и пересылка контента");
-		Check(ByName(this, forwarding) && ByName(this, links) && ByName(this, polls)
-			&& ByName(this, seconds) && ByName(this, forwardedDate)
-			&& ByName(this, forwardedToggle) && ByName(this, save),
-			"Extra feature switches are missing.");
+		const auto keywords = Ovygram::Tr(u"Keyword alerts", u"Ключевые слова");
+		const auto addRule = Ovygram::Tr(u"Add rule", u"Добавить правило");
+		const auto master = Ovygram::Tr(u"Enable alerts for this account", u"Уведомления для этого аккаунта");
+		const auto pages = QStringList{
+			Ovygram::Tr(u"Appearance", u"Оформление"),
+			Ovygram::Tr(u"Chats", u"Чаты"),
+			Ovygram::Tr(u"Privacy", u"Конфиденциальность"),
+			keywords,
+		};
+		const auto groups = QStringList{
+			Ovygram::Tr(u"General", u"Общие"),
+			Ovygram::Tr(u"Sending", u"Отправка"),
+			Ovygram::Tr(u"Messages and polls", u"Сообщения и опросы"),
+			Ovygram::Tr(u"Voice and video notes", u"Голосовые и кружки"),
+			Ovygram::Tr(u"File transfers", u"Передача файлов"),
+		};
+		const auto back = Ovygram::Tr(u"Back", u"Назад");
+		const auto done = Ovygram::Tr(u"Done", u"Готово");
+		const auto select = [&](int index) {
+			if (ByName(this, back)) {
+				Click(this, back);
+			}
+			for (const auto &name : pages) {
+				Check(ByName(this, name), "Feature menu is missing a category.");
+			}
+			for (const auto &group : groups) {
+				Check(!ByName(this, group), "Chat subsection leaked into the menu.");
+			}
+			Click(this, pages[index]);
+			Check(ByName(this, back) && !ByName(this, done)
+				&& !ByName(this, pages[(index + 1) % pages.size()]),
+				"Category did not replace the settings page.");
+		};
+		const auto categories = Ovygram::Tr(u"Show settings categories", u"Отображать категории настроек");
+		const auto switchMode = Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(categories);
+		const auto flat = [&] {
+			for (const auto &group : groups) {
+				Check(!ByName(this, group), "Flat list contains a subsection title.");
+			}
+			Check(ByName(this, forwardedDate) && ByName(this, categories) && ByName(this, forwarding)
+				&& ByName(this, save) && ByName(this, polls) && ByName(this, seconds)
+				&& !ByName(this, pages.front()) && !ByName(this, back),
+				"Expected one list of extra features.");
+		};
+		flat();
+		Click(this, keywords);
+		Check(ByName(this, back) && ByName(this, addRule) && !ByName(this, categories),
+			"Keyword page not reachable from flat settings.");
+		Click(this, master);
+		Click(this, back);
+		flat();
+		Check(!_featureValues[int(Ovygram::ExtraFeature::ShowSettingsCategories)].current(),
+			"Categories must default to off.");
+		Click(this, switchMode);
+		select(0);
+		Check(ByName(this, Ovygram::Tr(u"Show mutual contacts", u"Отмечать взаимные контакты"))
+			&& ByName(this, Ovygram::Tr(u"Paid reactions in channels", u"Платные реакции в каналах"))
+			&& ByName(this, Ovygram::Tr(u"Show call bandwidth", u"Скорость соединения в звонке"))
+			&& ByName(this, polls) && ByName(this, categories) && !ByName(this, forwarding)
+			&& !ByName(this, forwardedDate),
+			"Appearance settings missing.");
+		Click(this, switchMode);
+		flat();
+		Click(this, switchMode);
+		select(3);
+		Check(!_keywordAlerts.current() && ByName(this, addRule), "Keyword settings lost on reopen.");
+		Click(this, master);
+		Check(_keywordAlerts.current(), "Failed to resume alerts.");
+		Click(this, addRule);
+		Click(this, Ovygram::Tr(u"Cancel", u"Отмена"));
+		_layers.finishAnimating();
+		QApplication::processEvents();
+		Check(ByName(this, addRule), "Closing the editor lost the keyword page.");
+		select(1);
+		Check(ByName(this, Ovygram::Tr(u"Keep local drafts", u"Сохранять местные черновики")),
+			"Chat settings missing.");
+		for (const auto &group : groups) {
+			Check(ByName(this, group), "Missing chat subsection.");
+		}
+		Check(ByName(this, forwarding) && ByName(this, forwardedToggle)
+			&& ByName(this, forwardedDate) && !ByName(this, seconds) && !ByName(this, polls),
+			"Incorrect chat settings.");
+		Check(!ByName(this, keywords) && !ByName(this, addRule), "Keyword page leaked into chats.");
+		const auto pause = Ovygram::Tr(u"Pause video notes after seeking", u"Пауза после перемотки кружка");
+		const auto toggle = Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(pause);
+		Click(this, toggle);
+		Check(_featureValues[int(Ovygram::ExtraFeature::PauseRound)].current()
+			&& !ByName(this, done), "Seek pause toggle failed");
+		Click(this, pause);
+		Check(ByName(this, done) && _featureValues[int(Ovygram::ExtraFeature::PauseRound)].current(),
+			"Clicking the feature label must open details without changing the switch.");
+		Click(this, done);
+		_layers.finishAnimating();
+		QApplication::processEvents();
+		const auto upload = Ovygram::Tr(u"Accelerate uploads", u"Ускорять отправку");
+		const auto lastRow = ByName(this, upload);
+		Check(lastRow && ByName(this, Ovygram::Tr(u"Accelerate downloads", u"Ускорять скачивание")),
+			"File transfer settings missing.");
+		for (auto parent = lastRow->parentWidget(); parent; parent = parent->parentWidget()) {
+			if (const auto scroll = dynamic_cast<Ui::ScrollArea*>(parent)) {
+				scroll->scrollToY(scroll->scrollTopMax());
+				QApplication::processEvents();
+				break;
+			}
+		}
+		Check(lastRow->visibleRegion().contains(lastRow->rect().center()),
+			"Cannot scroll to the last file transfer setting.");
+		Click(this, Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(upload));
+		Check(_featureValues[int(Ovygram::ExtraFeature::FastUpload)].current(),
+			"File transfer switch failed.");
+		select(1);
+		Check(ByName(this, toggle), "Chat page did not reopen.");
+		Click(this, toggle);
+		Check(!_featureValues[int(Ovygram::ExtraFeature::PauseRound)].current(),
+			"Navigating back lost the toggle value.");
+		select(0);
+		Check(ByName(this, seconds) && !ByName(this, forwardedToggle),
+			"Unexpected date controls in Appearance.");
 		Check(!_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].current(),
 			"Timestamp seconds must start off.");
-		Click(this, seconds);
+		Click(this, Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(seconds));
 		Check(_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].current(),
 			"Timestamp seconds switch did not enable.");
-		Click(this, seconds);
+		Click(this, Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(seconds));
 		Check(!_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].current(),
 			"Timestamp seconds switch did not disable.");
+		select(1);
 		Check(!_featureValues[int(Ovygram::ExtraFeature::ForwardedOriginalDate)].current(),
 			"Forwarded original date must start off.");
 		Click(this, forwardedToggle);
@@ -2140,7 +2470,6 @@ void Preview::verify() {
 		const auto twoLines = Ovygram::Tr(
 			u"Two lines (header and date)",
 			u"Две строки (шапка и дата)");
-		const auto done = Ovygram::Tr(u"Done", u"Готово");
 		Check(ByName(this, twoLines) && ByName(this, done),
 			"Clicking the forwarded date row did not open its settings box.");
 		Click(this, twoLines);
@@ -2149,12 +2478,14 @@ void Preview::verify() {
 		Click(this, done);
 		_layers.finishAnimating();
 		QApplication::processEvents();
+		select(2);
+		const auto toggleLinks = Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(links);
 		Check(!_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
 			"The link setting should start off.");
-		Click(this, links);
+		Click(this, toggleLinks);
 		Check(_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
 			"The link switch did not write the new setting.");
-		Click(this, links);
+		Click(this, toggleLinks);
 		Check(!_featureValues[int(Ovygram::ExtraFeature::LinkDestinations)].current(),
 			"The link switch did not turn off.");
 		Check(bool(ByName(this, capture)) == (_scenario != u"extra-features-linux"_q),
@@ -2182,7 +2513,8 @@ void Preview::verify() {
 			Check(_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
 				"Protected media save was not enabled.");
 			QTest::qWait(450);
-			Click(this, save);
+			Click(this, Ovygram::Tr(u"Toggle copying and forwarding",
+				u"Переключить копирование и пересылку"));
 			Check(!_featureValues[int(Ovygram::ExtraFeature::SaveProtectedMedia)].current(),
 				"Protected media save was not disabled.");
 		}
@@ -2614,7 +2946,7 @@ int main(int argc, char **argv) {
 			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q,
 			u"message-info"_q, u"message-info-protected"_q, u"message-info-video"_q,
 			u"message-info-voice"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
-			u"extra-features"_q, u"extra-features-linux"_q,
+			u"device"_q, u"author-search"_q, u"secret-chats"_q, u"keywords"_q, u"keyword-rules"_q, u"extra-features"_q, u"extra-features-linux"_q,
 			u"extra-features-warning"_q, u"extra-features-forwarded-date"_q,
 			u"history-start"_q,
 			u"inline-poll-results"_q, u"inline-poll-results-hidden"_q,
