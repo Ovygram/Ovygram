@@ -1740,7 +1740,7 @@ BlockPart DetailsFiller::makeInfo() {
 			: tr::lng_info_bio_label();
 		const auto memberDate = std::make_shared<rpl::variable<int>>(0);
 #ifdef OVYGRAM_ENABLED
-		if (const auto group = controller->memberGroup()) {
+		if (const auto group = _controller->memberGroup()) {
 			Ovygram::RequestJoinDate(group, user, [weak = std::weak_ptr(memberDate)](int date) {
 				if (const auto value = weak.lock()) {
 					*value = date;
