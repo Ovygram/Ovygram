@@ -21,6 +21,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/telemetry.h"
+#if defined Q_OS_WIN && defined TDESKTOP_DISABLE_AUTOUPDATE
+#include "ovygram/auto_update.h"
+#endif
 #endif // OVYGRAM_ENABLED
 
 #include <QtCore/QLoggingCategory>
@@ -429,7 +432,9 @@ int Launcher::exec() {
 
 	DEBUG_LOG(("Telegram finished, result: %1").arg(result));
 
-	if (!UpdaterDisabled() && cRestartingUpdate()) {
+	if (_restartScheduled) {
+		DEBUG_LOG(("Ovygram: restart already handed off to the Windows helper."));
+	} else if (!UpdaterDisabled() && cRestartingUpdate()) {
 		DEBUG_LOG(("Sandbox Info: executing updater to install update."));
 		if (!launchUpdater(UpdaterLaunch::PerformUpdate)) {
 			base::Platform::DeleteDirectory(cWorkingDir() + u"tupdates/temp"_q);
@@ -687,6 +692,24 @@ int Launcher::executeApplication() {
 	Sandbox sandbox(arguments.count(), arguments.values());
 	Ui::MainQueueProcessor processor;
 	base::ConcurrentTimerEnvironment environment;
+#if defined Q_OS_WIN && defined OVYGRAM_ENABLED && defined TDESKTOP_DISABLE_AUTOUPDATE
+	// Register before Sandbox::start installs its application teardown handler.
+	// The helper waits on our process, so it cannot race the profile lock.
+	QObject::connect(&sandbox, &QCoreApplication::aboutToQuit, &sandbox, [this] {
+		if (!cRestarting() || _restartScheduled) {
+			return;
+		}
+		using Update = Ovygram::AutoUpdate;
+		_restartScheduled = Update::LaunchUpdater(
+			customWorkingDir(),
+			cWorkingDir(),
+			cDataFile(),
+			(!UpdaterDisabled() && cRestartingUpdate())
+				? Update::Action::Install
+				: Update::Action::RestartOnly);
+		// Leave the normal post-shutdown launch path available on failure.
+	});
+#endif
 	const auto result = sandbox.start();
 #ifdef OVYGRAM_ENABLED
 	Ovygram::Telemetry::Finish();

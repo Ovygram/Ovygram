@@ -760,29 +760,36 @@ bool AutoUpdate::CheckReadyUpdate() {
 bool AutoUpdate::LaunchUpdater(
 		bool customWorkingDir,
 		const QString &workingDir,
-		const QString &dataFile) {
+		const QString &dataFile,
+		Action action) {
 #ifdef Q_OS_WIN
-	const auto staged = VerifyStagedUpdate();
-	if (!staged) {
-		LOG(("Ovygram Update Error: staged update failed verification before launch."));
-		return false;
-	}
 	const auto sourceUpdater = cExeDir() + u"OvygramUpdater.exe"_q;
-	if (!QFileInfo::exists(sourceUpdater)) {
-		LOG(("Ovygram Update Error: OvygramUpdater.exe not found at '%1'.").arg(sourceUpdater));
-		return false;
-	}
-	const auto runningUpdater = UpdatesDirPath() + u"/OvygramUpdater.exe"_q;
-	QFile::remove(runningUpdater);
-	if (!QFile::copy(sourceUpdater, runningUpdater)) {
-		LOG(("Ovygram Update Error: could not stage OvygramUpdater.exe to '%1'.").arg(runningUpdater));
+	if (cExeName().isEmpty() || !QFileInfo::exists(sourceUpdater)) {
+		LOG(("Ovygram Update Error: missing client or updater executable."));
 		return false;
 	}
 
+	auto runningUpdater = sourceUpdater;
 	auto args = QStringList();
-	args << u"--package"_q << QDir::toNativeSeparators(ReadyZipPath());
-	args << u"--meta"_q << QDir::toNativeSeparators(ReadyMetaPath());
-	args << u"--sha256"_q << staged->sha256;
+	if (action == Action::RestartOnly) {
+		// A language switch needs neither a package nor a writable install folder.
+		args << u"--restart-only"_q;
+	} else {
+		const auto staged = VerifyStagedUpdate();
+		if (!staged) {
+			LOG(("Ovygram Update Error: staged update failed verification before launch."));
+			return false;
+		}
+		runningUpdater = UpdatesDirPath() + u"/OvygramUpdater.exe"_q;
+		QFile::remove(runningUpdater);
+		if (!QFile::copy(sourceUpdater, runningUpdater)) {
+			LOG(("Ovygram Update Error: could not stage OvygramUpdater.exe to '%1'.").arg(runningUpdater));
+			return false;
+		}
+		args << u"--package"_q << QDir::toNativeSeparators(ReadyZipPath());
+		args << u"--meta"_q << QDir::toNativeSeparators(ReadyMetaPath());
+		args << u"--sha256"_q << staged->sha256;
+	}
 	args << u"--target"_q << QDir::toNativeSeparators(QDir(cExeDir()).absolutePath());
 	args << u"--exe"_q << cExeName();
 
@@ -795,9 +802,15 @@ bool AutoUpdate::LaunchUpdater(
 			| created.dwLowDateTime;
 		args << u"--pid"_q << QString::number(GetCurrentProcessId());
 		args << u"--created"_q << QString::number(creationTime);
+	} else {
+		LOG(("Ovygram Update Error: could not identify the current process."));
+		return false;
 	}
 
 	auto relaunchArgs = QStringList();
+	if (cRestartingToSettings()) {
+		relaunchArgs << u"-tosettings"_q;
+	}
 	if (!cRestarting() && cLaunchMode() == LaunchModeAutoStart) {
 		relaunchArgs << u"-autostart"_q;
 	}
@@ -830,7 +843,7 @@ bool AutoUpdate::LaunchUpdater(
 	STARTUPINFOW si = {};
 	si.cb = sizeof(si);
 	PROCESS_INFORMATION pi = {};
-	const auto workDirW = QDir::toNativeSeparators(UpdatesDirPath()).toStdWString();
+	const auto workDirW = QDir::toNativeSeparators(QFileInfo(runningUpdater).absolutePath()).toStdWString();
 	if (!CreateProcessW(
 			nativeExe.toStdWString().c_str(),
 			cmdBuf.data(),
@@ -850,6 +863,7 @@ bool AutoUpdate::LaunchUpdater(
 	CloseHandle(pi.hProcess);
 	return true;
 #else
+	Q_UNUSED(action);
 	Q_UNUSED(customWorkingDir);
 	Q_UNUSED(workingDir);
 	Q_UNUSED(dataFile);

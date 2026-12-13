@@ -21,7 +21,6 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr DWORD kParentExitTimeoutMs = 15000;
 constexpr DWORD kHostExitTimeoutMs = 5000;
 constexpr DWORD kObserveRelaunchMs = 2000;
 constexpr size_t kMaxArchiveEntries = 4096;
@@ -158,37 +157,26 @@ bool ComputeFileSha256Hex(const fs::path &path, std::wstring &hexOut) {
 	return true;
 }
 
-void WaitForParentProcess(DWORD pid, ULONGLONG expectedCreated) {
-	if (!pid || pid == GetCurrentProcessId()) {
-		return;
+bool WaitForParentProcess(DWORD pid, ULONGLONG expectedCreated) {
+	if (!pid || pid == GetCurrentProcessId() || !expectedCreated) {
+		return false;
 	}
-	HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	const auto proc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
 	if (!proc) {
-		return;
+		return GetLastError() == ERROR_INVALID_PARAMETER; // Already exited.
 	}
 	FILETIME created = {}, exited = {}, kernel = {}, user = {};
-	if (expectedCreated != 0 && GetProcessTimes(proc, &created, &exited, &kernel, &user)) {
-		const auto actual = (ULONGLONG(created.dwHighDateTime) << 32) | created.dwLowDateTime;
-		if (actual != expectedCreated) {
-			CloseHandle(proc);
-			return;
-		}
+	if (!GetProcessTimes(proc, &created, &exited, &kernel, &user)) {
+		CloseHandle(proc);
+		return false;
 	}
-	Log(L"Waiting for parent process " + std::to_wstring(pid));
-	if (WaitForSingleObject(proc, kParentExitTimeoutMs) == WAIT_TIMEOUT) {
-		Log(L"Parent process timed out; terminating.");
-		HANDLE term = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-		if (term) {
-			if (expectedCreated == 0
-				|| (GetProcessTimes(term, &created, &exited, &kernel, &user)
-					&& (((ULONGLONG(created.dwHighDateTime) << 32) | created.dwLowDateTime) == expectedCreated))) {
-				TerminateProcess(term, 1);
-				WaitForSingleObject(proc, 5000);
-			}
-			CloseHandle(term);
-		}
-	}
+	const auto actual = (ULONGLONG(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+	// We can start before settings have been flushed. Never kill a slow client
+	// or wait on an unrelated process that reused its PID.
+	const auto finished = (actual != expectedCreated)
+		|| (WaitForSingleObject(proc, INFINITE) == WAIT_OBJECT_0);
 	CloseHandle(proc);
+	return finished;
 }
 
 void TerminateLingeringPythonHosts(const fs::path &targetDir) {
@@ -561,6 +549,9 @@ bool RelaunchApp(const fs::path &exePath, const fs::path &workDir, const std::ve
 		cmd.push_back(L' ');
 		cmd.append(QuoteArg(arg));
 	}
+	// On an install failure the same package may still be staged. Never
+	// re-enter the automatic install path on this particular launch.
+	cmd.append(L" -noupdate");
 	auto cmdBuf = std::vector<wchar_t>(cmd.begin(), cmd.end());
 	cmdBuf.push_back(L'\0');
 	STARTUPINFOW si = {};
@@ -592,71 +583,20 @@ bool RelaunchApp(const fs::path &exePath, const fs::path &workDir, const std::ve
 	return !exited || (exitCode == 0);
 }
 
-} // namespace
-
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-	int argc = 0;
-	LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	if (!argv || argc < 2) {
-		return 1;
-	}
-
-	fs::path packagePath;
-	fs::path metaPath;
-	fs::path targetDir;
-	std::wstring expectedSha256;
-	std::wstring exeName = L"Ovygram.exe";
-	DWORD parentPid = 0;
-	ULONGLONG parentCreated = 0;
-	bool elevated = false;
-	std::vector<std::wstring> relaunchArgs;
-
-	for (int i = 1; i < argc; ++i) {
-		const std::wstring arg = argv[i];
-		if (arg == L"--package" && i + 1 < argc) {
-			packagePath = argv[++i];
-		} else if (arg == L"--meta" && i + 1 < argc) {
-			metaPath = argv[++i];
-		} else if (arg == L"--sha256" && i + 1 < argc) {
-			expectedSha256 = ToLower(argv[++i]);
-		} else if (arg == L"--target" && i + 1 < argc) {
-			targetDir = argv[++i];
-		} else if (arg == L"--exe" && i + 1 < argc) {
-			exeName = argv[++i];
-		} else if (arg == L"--pid" && i + 1 < argc) {
-			parentPid = std::stoul(argv[++i]);
-		} else if (arg == L"--created" && i + 1 < argc) {
-			parentCreated = std::stoull(argv[++i]);
-		} else if (arg == L"--elevated") {
-			elevated = true;
-		} else if (arg == L"--relaunch-args") {
-			while (i + 1 < argc) {
-				relaunchArgs.emplace_back(argv[++i]);
-			}
-		}
-	}
-
-	const auto selfPath = fs::path(argv[0]);
-	LocalFree(argv);
-
+int InstallUpdate(
+		const fs::path &selfPath,
+		const fs::path &packagePath,
+		const fs::path &metaPath,
+		const fs::path &targetDir,
+		const std::wstring &exeName,
+		const std::wstring &expectedSha256,
+		bool elevated) {
 	const auto updatesDir = packagePath.parent_path();
-	if (!updatesDir.empty()) {
-		gLog.open(updatesDir / L"ovygram_updater.log", std::ios::out | std::ios::trunc);
-	}
-	Log(L"OvygramUpdater started.");
-
-	if (packagePath.empty() || targetDir.empty() || !fs::exists(packagePath)) {
-		Log(L"Missing required package or target arguments.");
-		return 2;
-	}
-
-	WaitForParentProcess(parentPid, parentCreated);
 	TerminateLingeringPythonHosts(targetDir);
 
 	if (!IsDirectoryWritable(targetDir)) {
 		if (elevated) {
 			Log(L"Target directory still not writable after elevation.");
-			RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
 			return 3;
 		}
 		Log(L"Target directory requires elevation; re-launching with UAC.");
@@ -671,10 +611,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		if (!expectedSha256.empty()) { addParam(L"--sha256"); addParam(expectedSha256); }
 		addParam(L"--target"); addParam(targetDir.wstring());
 		addParam(L"--exe"); addParam(exeName);
-		if (!relaunchArgs.empty()) {
-			addParam(L"--relaunch-args");
-			for (const auto &a : relaunchArgs) addParam(a);
-		}
 		SHELLEXECUTEINFOW sei = {};
 		sei.cbSize = sizeof(sei);
 		sei.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -684,12 +620,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		sei.lpDirectory = updatesDir.c_str();
 		sei.nShow = SW_HIDE;
 		if (ShellExecuteExW(&sei) && sei.hProcess) {
-			WaitForSingleObject(sei.hProcess, INFINITE);
+			DWORD result = 4;
+			if (WaitForSingleObject(sei.hProcess, INFINITE) == WAIT_OBJECT_0) {
+				GetExitCodeProcess(sei.hProcess, &result);
+			}
 			CloseHandle(sei.hProcess);
-			return 0;
+			return static_cast<int>(result);
 		}
 		Log(L"UAC elevation cancelled or failed; relaunching previous version.");
-		RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
 		return 4;
 	}
 
@@ -697,7 +635,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		std::wstring actualSha;
 		if (!ComputeFileSha256Hex(packagePath, actualSha) || actualSha != expectedSha256) {
 			Log(L"Package SHA-256 verification failed before extraction.");
-			RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
 			return 5;
 		}
 	}
@@ -710,7 +647,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	if (!ExtractZipSafe(packagePath, stagingDir)) {
 		Log(L"ZIP extraction failed.");
 		fs::remove_all(stagingDir, ec);
-		RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
 		return 6;
 	}
 
@@ -720,7 +656,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		if (!SwapPythonDirectory(stagedPython, targetDir / L"python")) {
 			Log(L"Failed to update python directory.");
 			fs::remove_all(stagingDir, ec);
-			RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
 			return 7;
 		}
 	}
@@ -742,7 +677,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 		if (!ReplaceFileAtomic(entry.path(), targetDir / dstRel)) {
 			Log(L"Failed replacing " + dstRel.wstring());
 			fs::remove_all(stagingDir, ec);
-			RelaunchApp(targetDir / exeName, targetDir, relaunchArgs);
 			return 8;
 		}
 	}
@@ -756,7 +690,97 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 	if (!metaPath.empty()) {
 		fs::remove(metaPath, ec);
 	}
+	return 0;
+}
 
-	Log(L"Update installed successfully; relaunching Ovygram.");
-	return RelaunchApp(targetDir / exeName, targetDir, relaunchArgs) ? 0 : 9;
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+	int argc = 0;
+	LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	if (!argv || argc < 2) {
+		return 1;
+	}
+
+	fs::path packagePath;
+	fs::path metaPath;
+	fs::path targetDir;
+	std::wstring expectedSha256;
+	std::wstring exeName = L"Ovygram.exe";
+	DWORD parentPid = 0;
+	ULONGLONG parentCreated = 0;
+	bool elevated = false;
+	bool restartOnly = false;
+	std::vector<std::wstring> relaunchArgs;
+
+	for (int i = 1; i < argc; ++i) {
+		const std::wstring arg = argv[i];
+		if (arg == L"--package" && i + 1 < argc) {
+			packagePath = argv[++i];
+		} else if (arg == L"--meta" && i + 1 < argc) {
+			metaPath = argv[++i];
+		} else if (arg == L"--sha256" && i + 1 < argc) {
+			expectedSha256 = ToLower(argv[++i]);
+		} else if (arg == L"--target" && i + 1 < argc) {
+			targetDir = argv[++i];
+		} else if (arg == L"--exe" && i + 1 < argc) {
+			exeName = argv[++i];
+		} else if (arg == L"--pid" && i + 1 < argc) {
+			parentPid = std::stoul(argv[++i]);
+		} else if (arg == L"--created" && i + 1 < argc) {
+			parentCreated = std::stoull(argv[++i]);
+		} else if (arg == L"--restart-only") {
+			restartOnly = true;
+		} else if (arg == L"--elevated") {
+			elevated = true;
+		} else if (arg == L"--relaunch-args") {
+			while (i + 1 < argc) {
+				relaunchArgs.emplace_back(argv[++i]);
+			}
+		}
+	}
+
+	const auto selfPath = fs::path(argv[0]);
+	LocalFree(argv);
+
+	const auto updatesDir = packagePath.parent_path();
+	if (!updatesDir.empty()) {
+		gLog.open(updatesDir / L"ovygram_updater.log", std::ios::out | std::ios::trunc);
+	}
+	Log(L"OvygramUpdater started.");
+
+	if (!targetDir.is_absolute() || exeName.empty()
+		|| fs::path(exeName).has_parent_path() || fs::path(exeName).has_root_name()) {
+		return 2;
+	}
+	if (!elevated && !WaitForParentProcess(parentPid, parentCreated)) {
+		Log(L"Could not wait for the exiting client.");
+		return 2;
+	}
+	if (restartOnly) {
+		if (elevated || !packagePath.empty() || !metaPath.empty()) {
+			return 2;
+		}
+		return RelaunchApp(targetDir / exeName, targetDir, relaunchArgs) ? 0 : 9;
+	}
+
+	// Keep the original, unelevated helper responsible for the only relaunch,
+	// including cancellation, extraction errors and filesystem exceptions.
+	auto result = 2;
+	try {
+		if (!packagePath.empty() && fs::exists(packagePath)) {
+			result = InstallUpdate(selfPath, packagePath, metaPath, targetDir,
+				exeName, expectedSha256, elevated);
+		} else {
+			Log(L"Missing update package.");
+		}
+	} catch (const fs::filesystem_error &) {
+		Log(L"Filesystem error during update.");
+		result = 8;
+	}
+	if (elevated) {
+		return result;
+	}
+	Log(result == 0 ? L"Update installed." : L"Update failed; restarting client.");
+	return RelaunchApp(targetDir / exeName, targetDir, relaunchArgs) ? result : 9;
 }

@@ -99,6 +99,7 @@ private:
 #ifdef OVYGRAM_ENABLED
 	bool _pluginsDisabled = false;
 #endif
+	bool _restartScheduled = false;
 
 };
 

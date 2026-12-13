@@ -44,10 +44,12 @@ public:
 	[[nodiscard]] InstalledVersion installedVersion() const;
 
 	[[nodiscard]] static bool CheckReadyUpdate();
+	enum class Action { Install, RestartOnly };
 	[[nodiscard]] static bool LaunchUpdater(
 		bool customWorkingDir,
 		const QString &workingDir,
-		const QString &dataFile);
+		const QString &dataFile,
+		Action action = Action::Install);
 
 private:
 	AutoUpdate();
