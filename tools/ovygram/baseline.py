@@ -150,7 +150,31 @@ def write_sha256(path):
         f'{digest}  {path.name}\n', encoding='utf-8')
 
 
-def package(source, target, plugins=False, configuration='Debug'):
+TDLIB_LICENSES = ('TDLib-LICENSE.txt', 'openssl-LICENSE.txt', 'zlib-LICENSE.txt')
+
+
+def verify_tdlib(directory, expected):
+    library = directory / 'tdjson.dll'
+    if not library.is_file() or not library.stat().st_size:
+        raise RuntimeError('Missing TDLib library: tdjson.dll')
+    with library.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+            raise RuntimeError('TDLib SHA-256 mismatch')
+    for name in TDLIB_LICENSES:
+        if not (directory / name).is_file() or not (directory / name).stat().st_size:
+            raise RuntimeError(f'Missing TDLib notice: {name}')
+    return library
+
+
+def tdlib_options(root, expected):
+    library = verify_tdlib(root / 'tdlib', expected)
+    # CMake copies the runtime directory and then the pinned DLL.
+    for name in TDLIB_LICENSES:
+        shutil.copyfile(library.parent / name, root / 'plugin-python/python' / name)
+    return ['-D', f'OVYGRAM_TDJSON_LIBRARY:FILEPATH={library.as_posix()}']
+
+
+def package(source, target, plugins=False, configuration='Debug', *, tdlib_sha256=None):
     binary_name = 'Ovygram.exe' if plugins else 'Telegram.exe'
     binary_dir = source / 'out' / configuration
     executable = binary_dir / binary_name
@@ -165,6 +189,8 @@ def package(source, target, plugins=False, configuration='Debug'):
     runtime = binary_dir / 'python'
     if plugins and not (runtime / 'ovygram_host.dll').is_file():
         raise RuntimeError('Python host DLL is missing from the package directory.')
+    if plugins:
+        verify_tdlib(runtime, tdlib_sha256)
     target.mkdir(parents=True, exist_ok=True)
     name = 'ovygram' if plugins else 'upstream-baseline'
     if plugins:
@@ -381,6 +407,9 @@ def main():
                    f"Elapsed: {state['elapsed_seconds']} seconds\n\n"
                    f"Free disk: {state['final_free_bytes'] / GIB:.2f} GiB\n\n"
                    'A successful inspect run is not a compiled client.\n')
+        if 'tdlib_bytes' in state:
+            summary += (f"\nTDLib: {state['tdlib_bytes'] / 2**20:.2f} MiB on disk, "
+                        f"{state['tdlib_zip_bytes'] / 2**20:.2f} MiB in the ZIP.\n")
         reports.joinpath('SUMMARY.md').write_text(summary, encoding='utf-8')
         if os.environ.get('GITHUB_STEP_SUMMARY'):
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
@@ -403,9 +432,17 @@ def main():
             if free < 20 * GIB:
                 raise RuntimeError(f'Need 20 GiB initial reserve; available {free / GIB:.2f} GiB.')
         elif args.action == 'package':
-            archive = package(source, root / 'artifacts', plugin_mode, configuration)
+            archive = package(source, root / 'artifacts', plugin_mode, configuration,
+                              tdlib_sha256=state.get('tdlib_sha256'))
             state['archive'] = str(archive)
             if state['mode'] == 'plugins':
+                with zipfile.ZipFile(archive) as bundle:
+                    entry = bundle.getinfo('python/tdjson.dll')
+                    with bundle.open(entry) as stream:
+                        if hashlib.file_digest(stream, 'sha256').hexdigest() != state['tdlib_sha256']:
+                            raise RuntimeError('TDLib changed during packaging')
+                    state['tdlib_bytes'] = entry.file_size
+                    state['tdlib_zip_bytes'] = entry.compress_size
                 iscc = os.environ.get('OVYGRAM_ISCC')
                 if not iscc:
                     raise RuntimeError('OVYGRAM_ISCC must point to the Inno Setup compiler.')
@@ -432,6 +469,7 @@ def main():
                             'platform/win/launcher_win',
                             'ovygram/auto_update', 'ovygram/auto_update_verify', 'ovygram/auto_update_view',
                             'ovygram/chat_decorations', 'ovygram/chat_list_filter', 'ovygram/i18n',
+                            'ovygram/keywords',
                             'ovygram/message_decorations', 'ovygram/plugin_elements',
                             'ovygram/plugin_paint', 'ovygram/plugin_ui', 'ovygram/plugin_ui_tree',
                             'ovygram/plugin_widgets', 'ovygram/plugin_actions',
@@ -488,6 +526,9 @@ def main():
                     commands['configure'].extend(['-D', 'TDESKTOP_API_TEST=ON'])
             if args.action == 'configure' and plugin_mode:
                 commands['configure'].extend(['-D', f'OVYGRAM_PYTHON_ROOT={root / "plugin-python"}'])
+                if state['mode'] == 'plugins':
+                    state['tdlib_sha256'] = os.environ['OVYGRAM_TDJSON_SHA256']
+                    commands['configure'].extend(tdlib_options(root, state['tdlib_sha256']))
                 commit = state.get('source_commit') or os.environ.get('GITHUB_SHA', '')
                 if commit:
                     commands['configure'].extend(['-D', f'OVYGRAM_BUILD_COMMIT={commit}'])

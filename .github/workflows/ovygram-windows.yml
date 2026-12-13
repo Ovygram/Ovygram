@@ -31,8 +31,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tdlib:
+    if: inputs.free_allowance_verified && inputs.mode == 'plugins'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    outputs:
+      sha256: ${{ steps.compile.outputs.sha256 }}
+      artifact: tdlib-x64-${{ github.run_attempt }}
+    steps:
+      - name: Checkout build controls
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: control
+          persist-credentials: false
+      - name: Checkout TDLib 1.8.72
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: tdlib/td
+          ref: ba53e6aefe05047ca11c476bfad519c5d580e7d5
+          path: td
+          persist-credentials: false
+      - name: Checkout pinned vcpkg ports
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: microsoft/vcpkg
+          ref: d07e37a8b507a250a09696253b41e1a82df0240e
+          path: ports
+          persist-credentials: false
+      - name: Select x64 toolchain
+        run: |
+          New-Item -ItemType Directory -Path reports -Force | Out-Null
+          ./control/tools/ovygram/toolchain.ps1
+      - name: Compile and check standalone tdjson.dll
+        id: compile
+        run: python control/tools/ovygram/build_tdlib.py
+      - name: Pass TDLib to the client job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tdlib-x64-${{ github.run_attempt }}
+          path: tdlib/
+          if-no-files-found: error
+          retention-days: 1
+
   baseline:
-    if: inputs.free_allowance_verified
+    needs: tdlib
+    if: >-
+      !cancelled() && inputs.free_allowance_verified &&
+      (inputs.mode != 'plugins' || needs.tdlib.result == 'success')
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
     defaults:
@@ -221,11 +266,19 @@ jobs:
           $cargoBin >> $env:GITHUB_PATH
           Write-Host "Using prepared Rust toolchain: $sysroot"
 
+      - name: Retrieve verified TDLib
+        if: inputs.mode == 'plugins'
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: ${{ needs.tdlib.outputs.artifact }}
+          path: tdlib
+
       - name: Configure Windows build
         if: (inputs.mode == 'build' || inputs.mode == 'plugins')
         env:
           TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
           TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          OVYGRAM_TDJSON_SHA256: ${{ needs.tdlib.outputs.sha256 }}
         run: python control/tools/ovygram/baseline.py configure --root "$env:GITHUB_WORKSPACE"
 
       - name: Compile plugin integration units first
