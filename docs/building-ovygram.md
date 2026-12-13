@@ -223,5 +223,5 @@ caches may not fit after a toolchain or recipe change.
 
 The `plugins` mode builds Ovygram, and `build` builds the unchanged pinned
 Telegram baseline. Their archive names for this version are
-`ovygram-0.2.2-7.5.3-win64-release.zip` and
+`ovygram-0.2.3-7.5.3-win64-release.zip` and
 `upstream-baseline-7.5.3-win64-debug.zip` respectively.

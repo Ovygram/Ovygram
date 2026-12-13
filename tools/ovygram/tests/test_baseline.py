@@ -175,7 +175,9 @@ class BaselineTests(unittest.TestCase):
     def test_plugin_package_reads_version_from_source_header(self):
         header = self.root / 'Telegram/SourceFiles/core/version.h'
         header.parent.mkdir(parents=True)
-        header.write_text('constexpr auto OvygramVersionStr = "0.2.3";\n', encoding='utf-8')
+        source_version = '99.0.0'
+        header.write_text(f'constexpr auto OvygramVersionStr = "{source_version}";\n',
+                          encoding='utf-8')
         release = self.root / 'out/Release'
         runtime = release / 'python'
         runtime.mkdir(parents=True)
@@ -185,7 +187,8 @@ class BaselineTests(unittest.TestCase):
         (release / 'modules/x64/TelegramWidgetHelper.exe').write_bytes(b'release helper')
         (runtime / 'ovygram_host.dll').write_bytes(b'release host')
         archive = baseline.package(self.root, self.root / 'artifacts', True, 'Release')
-        self.assertEqual(archive.name, f'ovygram-0.2.3-{baseline.CLIENT_VERSION}-win64-release.zip')
+        self.assertEqual(archive.name,
+                         f'ovygram-{source_version}-{baseline.CLIENT_VERSION}-win64-release.zip')
 
     def test_installer_packages_same_files_without_portable_marker(self):
         header = self.root / 'Telegram/SourceFiles/core/version.h'
