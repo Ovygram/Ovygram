@@ -2317,6 +2317,8 @@ void Preview::verify() {
 			u"Скрывать окно от захвата");
 		const auto links = Ovygram::Tr(u"Show destinations of suspicious links",
 			u"Показывать адрес подозрительных ссылок");
+		const auto confirmVotes = Ovygram::Tr(u"Confirm votes in polls",
+			u"Подтверждать голос в опросах");
 		const auto polls = Ovygram::Tr(u"Poll results before voting",
 			u"Результаты опросов до голосования");
 		const auto seconds = Ovygram::Tr(u"Show seconds in timestamps",
@@ -2370,10 +2372,24 @@ void Preview::verify() {
 			}
 			Check(ByName(this, forwardedDate) && ByName(this, categories) && ByName(this, forwarding)
 				&& ByName(this, save) && ByName(this, polls) && ByName(this, seconds)
+				&& ByName(this, confirmVotes)
 				&& !ByName(this, pages.front()) && !ByName(this, back),
 				"Expected one list of extra features.");
 		};
 		flat();
+		const auto voteToggle = Ovygram::Tr(u"Toggle %1", u"Переключить %1").arg(confirmVotes);
+		const auto &voteSetting = _featureValues[int(Ovygram::ExtraFeature::ConfirmVotes)];
+		const auto initial = voteSetting.current();
+		Click(this, voteToggle);
+		Check(voteSetting.current() != initial && !ByName(this, done),
+			"Poll confirmation switch should change the setting directly.");
+		Click(this, voteToggle);
+		Click(this, confirmVotes);
+		Check(voteSetting.current() == initial && ByName(this, done),
+			"Poll confirmation label should open details without changing the setting.");
+		Click(this, done);
+		_layers.finishAnimating();
+		QApplication::processEvents();
 		Click(this, keywords);
 		Check(ByName(this, back) && ByName(this, addRule) && !ByName(this, categories),
 			"Keyword page not reachable from flat settings.");
@@ -2409,7 +2425,8 @@ void Preview::verify() {
 			Check(ByName(this, group), "Missing chat subsection.");
 		}
 		Check(ByName(this, forwarding) && ByName(this, forwardedToggle)
-			&& ByName(this, forwardedDate) && !ByName(this, seconds) && !ByName(this, polls),
+			&& ByName(this, forwardedDate) && ByName(this, confirmVotes)
+			&& !ByName(this, seconds) && !ByName(this, polls),
 			"Incorrect chat settings.");
 		Check(!ByName(this, keywords) && !ByName(this, addRule), "Keyword page leaked into chats.");
 		const auto pause = Ovygram::Tr(u"Pause video notes after seeking", u"Пауза после перемотки кружка");

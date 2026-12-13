@@ -83,8 +83,8 @@ QString FeatureHelp(ExtraFeature feature) {
 		return Tr(u"Show available poll results before choosing an answer.",
 			u"Показать доступные результаты опроса до выбора ответа.");
 	case ExtraFeature::ConfirmVotes:
-		return Tr(u"Ask for confirmation before submitting a vote that cannot be changed.",
-			u"Перед отправкой ответа, который нельзя изменить, появится запрос подтверждения.");
+		return Tr(u"Ask for confirmation before voting in quizzes and polls that don’t allow you to change your vote.",
+			u"В викторинах и опросах, где нельзя изменить ответ, перед отправкой появится запрос подтверждения.");
 	case ExtraFeature::ShowPaid:
 		return Tr(u"Show the paid reaction button and counts in channels.",
 			u"Показывать в каналах кнопку платной реакции и количество таких реакций.");
@@ -1009,7 +1009,8 @@ void BuildExtraFeatures(
 			},
 			Tr(u"Toggle original date on forwarded messages",
 				u"Переключить дату пересланного сообщения")));
-		add(layout, ExtraFeature::ConfirmVotes, u"Confirm irreversible votes"_q, u"Предупреждать, если ответ не изменить"_q);
+		add(layout, ExtraFeature::ConfirmVotes,
+			u"Confirm votes in polls"_q, u"Подтверждать голос в опросах"_q);
 
 		subsection(u"Voice and video notes"_q, u"Голосовые и кружки"_q);
 		add(layout, ExtraFeature::ReviewRecording, u"Review voice and video notes"_q, u"Проверять голосовые и кружки"_q);
