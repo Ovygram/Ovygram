@@ -12,12 +12,19 @@ import zipfile
 
 PARENT = """\
 import ctypes
+from ctypes import wintypes
 import sys
-times = (ctypes.c_uint64 * 4)()
+
 kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-if not kernel.GetProcessTimes(ctypes.c_void_p(-1), *map(ctypes.byref, times)):
+kernel.GetCurrentProcess.argtypes = ()
+kernel.GetCurrentProcess.restype = wintypes.HANDLE
+kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+kernel.GetProcessTimes.restype = wintypes.BOOL
+times = [wintypes.FILETIME() for _ in range(4)]
+if not kernel.GetProcessTimes(kernel.GetCurrentProcess(), *map(ctypes.byref, times)):
     raise ctypes.WinError(ctypes.get_last_error())
-print(times[0], flush=True)
+created = times[0]
+print((created.dwHighDateTime << 32) | created.dwLowDateTime, flush=True)
 sys.stdin.read()
 """
 
