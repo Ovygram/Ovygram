@@ -115,6 +115,7 @@ class Executor:
             "bridge_lost": lambda: self.runtime.ready.clear(),
             "native_hook": self.runtime.native_hook, "native_event": self.runtime.native_event,
             "client_action": self.runtime.client_action,
+            "menu_open": self.runtime.menu_open,
             "execute_ui": self.runtime.execute_ui, "ui_event": self.runtime.ui_event,
             "command": self.runtime.run_command, "command_suggest": self.runtime.suggest_command,
             "memory": self.memory,

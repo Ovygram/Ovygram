@@ -1544,6 +1544,7 @@ class Manager:
             "commands_pick": self.commands_pick, "commands_submit": self.commands_submit,
             "commands_view": lambda: self.commands_view(self.commands.view()),
             "native_hook": self.native_hook, "client_action": self.client_action,
+            "menu_open": self.menu_open,
             "client_event": self.client_event,
             "ui_execute": lambda call_id: self.forward("execute_ui", None, call_id=call_id),
             "ui_event": lambda event: self.forward("ui_event", None, event=event),
@@ -1579,6 +1580,14 @@ class Manager:
             except HostError as error:
                 self.logger.warning("%s: %s", request.get("action"), error)
         return {}
+
+    def menu_open(self, request):
+        if self.host.running:
+            try:
+                return self.host.call("menu_open", request=request)
+            except HostError as error:
+                self.logger.warning("menu_open: %s", error)
+        return {"entries": {}}
 
     def sdk_event(self, point, details, *, installation_id=None):
         bits = {"app_state_changed": 20, "plugin_state_changed": 22, "settings_opened": 23}

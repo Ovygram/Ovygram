@@ -95,6 +95,11 @@ class Message:
     outgoing: bool
     attachment: Attachment | None = None
     raw: tl.TLObject | None = None
+    edit_date: int | None = None
+
+    @property
+    def edited(self) -> bool:
+        return bool(self.edit_date)
 
 
 @dataclass(frozen=True)
@@ -155,9 +160,10 @@ def message_from_tl(account_id, value):
     media = attachment(account_id, getattr(value, "media", None))
     if media is not None:
         media = replace(media, message_chat_id=chat_id, message_id=value.id)
+    edit_date = getattr(value, "edit_date", None)
     return Message(account_id, value.id, chat_id, getattr(value, "message", ""),
                    value.date, getattr(value, "out", False),
-                   media, value)
+                   media, value, int(edit_date) if edit_date else None)
 
 
 def chat_from_native(value):
@@ -176,5 +182,7 @@ def message_from_native(value):
             media["dc_id"], int(media["size"]),
             safe_file_name(media["name"], media.get("id") or value["id"]), media["mime_type"],
             message_chat_id=int(value["chat_id"]), message_id=int(value["id"]))
+    edit_date = value.get("edit_date")
     return Message(value["account_id"], int(value["id"]), int(value["chat_id"]),
-                   value["text"], value["date"], value["outgoing"], file)
+                   value["text"], value["date"], value["outgoing"], file,
+                   edit_date=int(edit_date) if edit_date else None)

@@ -1242,16 +1242,117 @@ def modify_menu_item(menu, action, *, hide=False, text=None, before=None, after=
                            **placement)
 
 
-def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None, when=None):
-    """Add a native submenu containing (label, callback) pairs."""
+def _menu_text(text):
+    if not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
+        raise ValueError(tr("Menu text must have 1 to 64 UTF-16 units.",
+                            "Текст меню должен содержать от 1 до 64 единиц UTF-16."))
+    return text.strip()
+
+
+def _menu_submenu_actions(actions):
     actions = tuple(actions)
-    if (menu not in ("message", "chat", "profile", "send") or not 1 <= len(actions) <= 16
+    if (not 1 <= len(actions) <= 16
             or any(not isinstance(item, (tuple, list)) or len(item) != 2
                    or not isinstance(item[0], str) or not item[0].strip()
                    or len(item[0].strip().encode("utf-16-le")) > 128
                    or not callable(item[1]) for item in actions)):
         raise ValueError(tr("A submenu needs 1 to 16 valid actions.",
                             "Подменю должно содержать от 1 до 16 допустимых действий."))
+    return actions
+
+
+class MenuBuilder:
+    """Collects dynamic items and built-in edits for one opening of a popup menu."""
+
+    def __init__(self, menu):
+        self.menu = menu
+        self._entries = []
+        self._callbacks = {}
+        self._closed = False
+
+    def _check_open(self):
+        if self._closed:
+            raise RuntimeError(tr("Menu builder can only be used inside on_menu_open.",
+                                  "Конструктор меню доступен только внутри on_menu_open."))
+        if len(self._entries) >= 64:
+            raise ValueError(tr("Too many plugin menu items.", "Слишком много пунктов меню плагина."))
+
+    def add_item(self, text, callback, *, before=None, after=None):
+        self._check_open()
+        if not callable(callback):
+            raise TypeError("callback должен быть функцией.")
+        label = _menu_text(text)
+        placement = _menu_anchor(self.menu, before, after)
+        action_id = _identity()
+        self._callbacks[action_id] = callback
+        self._entries.append({"text": label, "action_id": action_id, **placement})
+
+    def add_info(self, text, *, before=None, after=None):
+        self._check_open()
+        label = _menu_text(text)
+        placement = _menu_anchor(self.menu, before, after)
+        self._entries.append({"text": label, "informational": True, **placement})
+
+    def add_submenu(self, text, actions, *, before=None, after=None):
+        self._check_open()
+        label = _menu_text(text)
+        actions = _menu_submenu_actions(actions)
+        placement = _menu_anchor(self.menu, before, after)
+        action_id = _identity()
+        self._callbacks[action_id] = tuple(item[1] for item in actions)
+        self._entries.append({
+            "text": label, "action_id": action_id,
+            "submenu": [item[0].strip() for item in actions], **placement,
+        })
+
+    def modify_item(self, action, *, hide=False, text=None, before=None, after=None, on_click=None):
+        self._check_open()
+        if action not in POPUP_MENU_ACTIONS.get(self.menu, ()):
+            raise ValueError(tr("Unknown native popup menu action.",
+                                "Неизвестный штатный пункт всплывающего меню."))
+        placement = _menu_anchor(self.menu, before, after)
+        has_changes = text is not None or on_click is not None or bool(placement)
+        if (type(hide) is not bool or placement.get("anchor") == action
+                or (on_click is not None and not callable(on_click))
+                or hide == has_changes):
+            raise ValueError(tr("Choose hiding or specify changes to the menu action.",
+                                "Выбери скрытие или укажи изменения пункта меню."))
+        entry = {"target": action, "hide": hide, "text": "" if text is None else _menu_text(text), **placement}
+        if on_click is not None:
+            action_id = _identity()
+            self._callbacks[action_id] = on_click
+            entry["action_id"] = action_id
+            entry["replace"] = True
+        self._entries.append(entry)
+
+    def hide_item(self, action):
+        self.modify_item(action, hide=True)
+
+
+def on_menu_open(menu, callback, kinds=None, *, when=None):
+    """Calls callback(context, builder) synchronously when a popup menu opens.
+
+    Use builder.add_item, builder.add_info, builder.add_submenu,
+    builder.modify_item and builder.hide_item to populate or change the menu
+    for that opening based on context (e.g. context.message.edited).
+    """
+    if menu not in ("message", "chat", "profile", "send"):
+        raise ValueError(tr("Dynamic menu providers require a popup menu.",
+                            "Динамические обработчики меню доступны во всплывающих меню."))
+    if not callable(callback):
+        raise TypeError("callback должен быть функцией.")
+    if inspect.iscoroutinefunction(callback):
+        raise TypeError(tr("on_menu_open callback must be synchronous.",
+                           "Обработчик on_menu_open должен быть синхронным."))
+    return _add_menu_entry(menu, None, callback, kinds, when=when, provider=True)
+
+
+def add_menu_submenu(menu, text, actions, *, kinds=None, before=None, after=None, when=None):
+    """Add a native submenu containing (label, callback) pairs."""
+    if menu not in ("message", "chat", "profile", "send"):
+        raise ValueError(tr("A submenu needs 1 to 16 valid actions.",
+                            "Подменю должно содержать от 1 до 16 допустимых действий."))
+    actions = _menu_submenu_actions(actions)
 
     def clicked(value):
         index = value.get("submenu_index")
@@ -1295,11 +1396,10 @@ def _add_menu_entry(menu, text, callback, kinds, *, when=None, **rule):
                 "Selection conditions require a message menu and text_selected or messages_selected.",
                 "Условие выделения доступно в меню сообщения: text_selected или messages_selected."))
         rule["when"] = when
-    if text is None and "target" in rule:
+    if text is None and ("target" in rule or rule.get("provider")):
         text = ""
-    elif not isinstance(text, str) or not text.strip() or len(text.strip().encode("utf-16-le")) > 128:
-        raise ValueError(tr("Menu text must have 1 to 64 UTF-16 units.",
-                            "Текст меню должен содержать от 1 до 64 единиц UTF-16."))
+    else:
+        text = _menu_text(text)
     if kinds is not None:
         if menu == "main":
             raise ValueError(tr("kinds requires a chat, profile, message or send menu.",
@@ -1310,17 +1410,20 @@ def _add_menu_entry(menu, text, callback, kinds, *, when=None, **rule):
                                 "kinds должен содержать хотя бы один тип из user, chat и channel."))
 
     if callback is None:
-        return MenuRule(context(), menu, text=text.strip(),
-                          kinds=kinds or [], **rule)
+        return MenuRule(context(), menu, text=text,
+                        kinds=kinds or [], **rule)
 
     def clicked(value):
         return callback(_menu_context(menu, value))
 
     if "target" in rule:
         rule["replace"] = True
+    if rule.get("provider"):
+        return WidgetRule(context(), "ui.menu.add", callback,
+                          menu=menu, text=text, kinds=kinds or [], **rule)
     raw = rule.get("dynamic") or rule.get("submenu")
     return MenuRule(context(), menu, callback if raw else clicked,
-                    text=text.strip(), kinds=kinds or [], **rule)
+                    text=text, kinds=kinds or [], **rule)
 
 
 def _menu_context(menu, value):

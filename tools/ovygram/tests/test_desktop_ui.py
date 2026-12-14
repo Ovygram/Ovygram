@@ -1125,6 +1125,106 @@ class DesktopUiTests(unittest.TestCase):
         self.assertEqual([item["message_id"] for item in sent], [3])
         self.assertNotIn(plugin_id, self.manager.errors)
 
+    def test_dynamic_menu_provider_adds_edits_and_dispatches_clicks(self):
+        clicks = []
+        captured_builders = []
+
+        def build(ctx, menu):
+            captured_builders.append(menu)
+            if ctx.message and ctx.message.edited:
+                menu.add_item("Compare edits", lambda click_ctx: clicks.append(("item", click_ctx.message.id)),
+                              after="copy_text")
+                menu.add_info(f"Edited at {ctx.message.edit_date}")
+                menu.add_submenu("Tools", [
+                    ("First", lambda click_ctx: clicks.append(("sub0", click_ctx.message.text))),
+                    ("Second", lambda click_ctx: clicks.append(("sub1", click_ctx.menu))),
+                ])
+                menu.modify_item("reply", text="Reply edited",
+                                 on_click=lambda click_ctx: clicks.append(("reply", click_ctx.message.edited)))
+                menu.hide_item("forward")
+
+        rule = self.as_plugin(self.a, lambda: ui.on_menu_open("message", build, kinds=["user"]))
+        command = self.commands_list()[-1]
+        self.assertEqual((command["method"], command["menu"], command["provider"], command["kinds"]),
+                         ("ui.menu.add", "message", True, ["user"]))
+
+        unedited_value = {
+            "account_id": "42", "chat": self.native_chat(),
+            "message": {"account_id": "42", "id": "10", "chat_id": "777", "text": "plain",
+                        "date": 100, "outgoing": False},
+        }
+        empty = self.manager.menu_open({
+            "menu": "message", "menu_id": "1", "rules": [rule.id], "value": unedited_value,
+        })
+        self.assertEqual(empty, {"entries": {}})
+
+        # Builder is frozen after on_menu_open returns.
+        with self.assertRaises(RuntimeError):
+            captured_builders[-1].add_info("late")
+
+        edited_value = {
+            "account_id": "42", "chat": self.native_chat(),
+            "message": {"account_id": "42", "id": "11", "chat_id": "777", "text": "changed",
+                        "date": 100, "edit_date": 200, "outgoing": False},
+        }
+        opened = self.manager.menu_open({
+            "menu": "message", "menu_id": "2", "rules": [rule.id], "value": edited_value,
+        })
+        entries = opened["entries"][rule.id]
+        self.assertEqual(len(entries), 5)
+        self.assertEqual((entries[0]["text"], entries[0]["anchor"], entries[0]["after"]),
+                         ("Compare edits", "copy_text", True))
+        self.assertEqual((entries[1]["text"], entries[1]["informational"]), ("Edited at 200", True))
+        self.assertEqual((entries[2]["text"], entries[2]["submenu"]), ("Tools", ["First", "Second"]))
+        self.assertEqual((entries[3]["target"], entries[3]["text"], entries[3]["replace"]),
+                         ("reply", "Reply edited", True))
+        self.assertEqual((entries[4]["target"], entries[4]["hide"]), ("forward", True))
+
+        self.event(installation_id=self.a, type="menu_dynamic_click", rule_id=rule.id,
+                   value={**edited_value, "menu_id": "2", "action_id": entries[0]["action_id"]})
+        self.event(installation_id=self.a, type="menu_dynamic_click", rule_id=rule.id,
+                   value={**edited_value, "menu_id": "2", "action_id": entries[2]["action_id"], "submenu_index": 1})
+        self.event(installation_id=self.a, type="menu_dynamic_click", rule_id=rule.id,
+                   value={**edited_value, "menu_id": "2", "action_id": entries[3]["action_id"]})
+        # Wrong installation ID cannot trigger plugin A's dynamic action.
+        self.event(installation_id=self.b, type="menu_dynamic_click", rule_id=rule.id,
+                   value={**edited_value, "menu_id": "2", "action_id": entries[0]["action_id"]})
+        self.assertEqual(clicks, [("item", 11), ("sub1", "message"), ("reply", True)])
+
+        # Unloading clears stored dynamic menu callbacks.
+        self.manager.disable(self.a)
+        self.event(installation_id=self.a, type="menu_dynamic_click", rule_id=rule.id,
+                   value={**edited_value, "menu_id": "2", "action_id": entries[0]["action_id"]})
+        self.assertEqual(len(clicks), 3)
+
+    def test_dynamic_menu_provider_validation_and_error_isolation(self):
+        async def async_handler(_ctx, _menu):
+            return None
+
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.on_menu_open("main", lambda _c, _m: None))
+        with self.assertRaises(TypeError):
+            self.as_plugin(self.a, lambda: ui.on_menu_open("message", async_handler))
+        with self.assertRaises(ValueError):
+            self.as_plugin(self.a, lambda: ui.on_menu_open("chat", lambda _c, _m: None, when="text_selected"))
+
+        def broken(_ctx, _menu):
+            raise RuntimeError("boom")
+
+        def healthy(_ctx, menu):
+            menu.add_item("OK", lambda _c: None)
+
+        bad_rule = self.as_plugin(self.a, lambda: ui.on_menu_open("message", broken))
+        good_rule = self.as_plugin(self.b, lambda: ui.on_menu_open("message", healthy))
+        result = self.manager.menu_open({
+            "menu": "message", "menu_id": "9", "rules": [bad_rule.id, good_rule.id],
+            "value": {"account_id": "42", "chat": self.native_chat()},
+        })
+        self.assertNotIn(bad_rule.id, result["entries"])
+        self.assertEqual(result["entries"][good_rule.id][0]["text"], "OK")
+        self.assertIn(self.a, self.manager.errors)
+        self.assertNotIn(self.b, self.manager.errors)
+
 
 if __name__ == "__main__":
     unittest.main()

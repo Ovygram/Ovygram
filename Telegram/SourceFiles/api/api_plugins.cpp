@@ -33,6 +33,7 @@
 #include "dialogs/dialogs_key.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -211,6 +212,9 @@ QJsonObject Message(Main::Session &session, not_null<HistoryItem*> item) {
 		{ u"date"_q, double(item->date()) },
 		{ u"outgoing"_q, item->out() },
 	};
+	if (const auto edited = item->Get<HistoryMessageEdited>(); edited && edited->date) {
+		result.insert(u"edit_date"_q, double(edited->date));
+	}
 	const auto media = item->media();
 	if (!media) {
 		return result;
@@ -321,6 +325,25 @@ PluginClient::PluginClient(not_null<Core::PluginRuntime*> runtime)
 		}
 		return result;
 	});
+	Ovygram::Menus::SetOpener([this](QJsonObject request) -> QJsonObject {
+		if (Core::App().passcodeLocked()
+			|| Core::App().screenIsLocked()
+			|| Ovygram::InstallationUiActive()
+			|| Ovygram::ProtectedSurfaceExists()
+			|| !QCoreApplication::instance()
+			|| QThread::currentThread() != QCoreApplication::instance()->thread()) {
+			return {};
+		}
+		try {
+			return dispatch({
+				{ u"action"_q, u"menu_open"_q },
+				{ u"request"_q, std::move(request) },
+			}).toObject();
+		} catch (const std::exception &error) {
+			LOG(("Ovygram menu open: %1").arg(QString::fromUtf8(error.what())));
+			return {};
+		}
+	});
 	_ui = std::make_unique<Ovygram::PluginUi>([=](QJsonObject event) {
 		try {
 			dispatch({
@@ -392,6 +415,7 @@ PluginClient::PluginClient(not_null<Core::PluginRuntime*> runtime)
 
 PluginClient::~PluginClient() {
 	PluginProxyIndicator = QString();
+	Ovygram::Menus::SetOpener({});
 	Ovygram::SetPluginUpdateDismissCallback({});
 	Ovygram::SetPluginUpdateNotification({});
 	try {
@@ -463,7 +487,7 @@ Main::Session *PluginClient::session(MTP::Instance *instance) const {
 QJsonValue PluginClient::dispatch(QJsonObject request) {
 	if (Ovygram::InstallationUiActive()) {
 		const auto action = request.value(u"action"_q).toString();
-		if (action == u"client_action"_q) {
+		if (action == u"client_action"_q || action == u"menu_open"_q) {
 			return QJsonObject();
 		} else if (action == u"native_hook"_q) {
 			const auto original = request.value(u"request"_q).toObject();

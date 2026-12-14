@@ -72,8 +72,12 @@ using Describer = std::function<QJsonObject(
 	PeerData *peer,
 	HistoryItem *item)>;
 
+// Asks dynamic menu providers to contribute items and edits for one popup.
+using Opener = std::function<QJsonObject(QJsonObject request)>;
+
 void SetEventSender(std::function<void(QJsonObject)> send);
 void SetDescriber(Describer describer);
+void SetOpener(Opener opener);
 
 // Shared by native menu and panel actions; describes the actual clicked
 // account/peer, independently of the account currently focused elsewhere.

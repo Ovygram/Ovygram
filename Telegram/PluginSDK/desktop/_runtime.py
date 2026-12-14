@@ -132,6 +132,7 @@ class Runtime:
         self.surfaces = {}
         self.element_handlers = {}
         self.widget_rules = {}
+        self.dynamic_menus = OrderedDict()
         self.commands = {}  # installation_id -> {name: desktop.commands.Command}
         self.sequence = 0
         self.loop = None
@@ -396,6 +397,9 @@ class Runtime:
         if event.get("type") == "element_click":
             self.element_click(event)
             return
+        if event.get("type") == "menu_dynamic_click":
+            self.dynamic_menu_click(event)
+            return
         if event.get("type") in ("widget_click", "widget_available", "key", "compose_changed", "menu_click", "menu_info_open", "panel_button_click",
                                   "native_window", "native_signal", "action", "search_page", "search_closed"):
             self.widget_rule_event(event)
@@ -466,6 +470,75 @@ class Runtime:
         try:
             value = event.get("value")
             result = self.call(owner, callback) if value is None else self.call(owner, callback, value)
+            if inspect.iscoroutine(result):
+                self.schedule(owner, result)
+        except BaseException as error:
+            self.manager.report_error(owner.installation_id, str(error) or type(error).__name__)
+
+    def menu_open(self, request):
+        from .ui import MenuBuilder, _menu_context
+        from ovygram_i18n import tr
+        menu_name = str(request.get("menu", ""))
+        menu_id = str(request.get("menu_id", ""))
+        rules = request.get("rules") or ()
+        value = request.get("value") if isinstance(request.get("value"), dict) else {}
+        if menu_name not in ("message", "chat", "profile", "send") or not rules:
+            return {"entries": {}}
+        menu_ctx = _menu_context(menu_name, value)
+        entries = {}
+        menu_actions = {}
+        for rule_id in rules:
+            with self.lock:
+                registered = self.widget_rules.get(rule_id)
+            if registered is None:
+                continue
+            owner, callback = registered
+            if not owner.active:
+                continue
+            builder = MenuBuilder(menu_name)
+            try:
+                result = self.call(owner, callback, menu_ctx, builder)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    raise TypeError(tr("on_menu_open callback must be synchronous.",
+                                       "Обработчик on_menu_open должен быть синхронным."))
+            except BaseException as error:
+                self.manager.report_error(owner.installation_id, str(error) or type(error).__name__)
+                continue
+            finally:
+                builder._closed = True
+            if builder._entries:
+                entries[rule_id] = builder._entries
+                for action_id, action_cb in builder._callbacks.items():
+                    menu_actions[action_id] = (owner, menu_name, action_cb)
+        if menu_actions and menu_id:
+            with self.lock:
+                self.dynamic_menus[menu_id] = menu_actions
+                self.dynamic_menus.move_to_end(menu_id)
+                while len(self.dynamic_menus) > 16:
+                    self.dynamic_menus.popitem(last=False)
+        return {"entries": entries}
+
+    def dynamic_menu_click(self, event):
+        from .ui import _menu_context
+        value = event.get("value") if isinstance(event.get("value"), dict) else {}
+        menu_id = str(value.get("menu_id", ""))
+        action_id = str(value.get("action_id", ""))
+        with self.lock:
+            entry = self.dynamic_menus.get(menu_id, {}).get(action_id)
+        if entry is None:
+            return
+        owner, menu_name, callback = entry
+        if not owner.active or owner.installation_id != event.get("installation_id"):
+            return
+        if isinstance(callback, tuple):
+            index = value.get("submenu_index")
+            if type(index) is not int or not 0 <= index < len(callback):
+                return
+            callback = callback[index]
+        try:
+            result = self.call(owner, callback, _menu_context(menu_name, value))
             if inspect.iscoroutine(result):
                 self.schedule(owner, result)
         except BaseException as error:
@@ -672,6 +745,13 @@ class Runtime:
             for key in [key for key, (owner, _) in self.widget_rules.items()
                         if owner.installation_id == installation_id]:
                 self.widget_rules.pop(key)
+            for menu_id in tuple(self.dynamic_menus):
+                actions = self.dynamic_menus[menu_id]
+                for action_id in [aid for aid, (owner, _, _) in actions.items()
+                                  if owner.installation_id == installation_id]:
+                    actions.pop(action_id, None)
+                if not actions:
+                    self.dynamic_menus.pop(menu_id, None)
             surfaces = [key for key, item in self.surfaces.items() if item.owner.installation_id == installation_id]
             for key in surfaces:
                 self.surfaces.pop(key).closed = True

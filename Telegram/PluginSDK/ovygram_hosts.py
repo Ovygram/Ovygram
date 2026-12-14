@@ -27,7 +27,7 @@ from ovygram_sandbox import SandboxError, confine, python_read_only_mounts, rele
 START_TIMEOUT = 30
 # Seconds the client waits for plugin code before it stops the host.
 TIMEOUTS = {"load": 120, "unload": 30, "settings": 30, "settings_action": 30, "shutdown": 10,
-            "client_action": 0.1}
+            "client_action": 0.1, "menu_open": 0.5}
 HOOK_TIMEOUT = 10
 MAX_ERROR = 4096
 MAX_LOG = 16384

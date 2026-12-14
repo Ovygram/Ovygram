@@ -13,6 +13,7 @@
 #include "ovygram/plugin_main_menu.h"
 #include "ovygram/plugin_popup_menu.h"
 #include "ovygram/plugin_widgets.h"
+#include "ovygram/protected_ui.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/window_controller.h"
@@ -55,6 +56,7 @@ struct Item {
 	bool hide = false;
 	bool replace = false;
 	bool dynamic = false;
+	bool provider = false;
 	QStringList submenu;
 };
 
@@ -69,8 +71,10 @@ struct State {
 	std::vector<QString> order; // Rule IDs in the order of adding.
 	std::function<void(QJsonObject)> send;
 	Menus::Describer describe;
+	Menus::Opener open;
 	std::map<QString, PendingInfo> pending;
 	quint64 nextInfo = 0;
+	quint64 nextMenu = 0;
 };
 
 State &Get() {
@@ -149,6 +153,17 @@ void Clicked(
 	throw std::runtime_error("Unknown menu.");
 }
 
+[[nodiscard]] QString LocationName(Location location) {
+	switch (location) {
+	case Location::Main: return u"main"_q;
+	case Location::Chat: return u"chat"_q;
+	case Location::Profile: return u"profile"_q;
+	case Location::Message: return u"message"_q;
+	case Location::Send: return u"send"_q;
+	}
+	return QString();
+}
+
 [[nodiscard]] bool IsMenuAction(Location location, const QString &value) {
 	if (location == Location::Send) {
 		return value == u"silent"_q || value == u"schedule"_q
@@ -198,7 +213,7 @@ void FillPeerMenu(Location location, PeerData *peer, const Ui::Menu::MenuCallbac
 	const auto session = base::make_weak(&peer->session());
 	const auto peerId = peer->id;
 	for (const auto &[id, item] : ItemsFor(location, peer)) {
-		if (item.informational || !item.target.isEmpty() || !item.submenu.isEmpty()) continue;
+		if (item.informational || !item.target.isEmpty() || !item.submenu.isEmpty() || item.provider) continue;
 		const auto ruleId = id;
 		addAction(item.text, [=] {
 			if (const auto strong = session.get()) {
@@ -261,21 +276,128 @@ static void FillPopup(
 		{ u"selected_text"_q, context.selectedText.text },
 		{ u"selected_rich_text"_q, rich },
 	};
+	auto providerRules = QJsonArray();
+	for (const auto &[id, entry] : items) {
+		if (entry.provider && MatchesPluginMessageMenuSelection(entry.when,
+				!context.selectedText.text.isEmpty(), !context.selected.empty())) {
+			providerRules.push_back(id);
+		}
+	}
+	auto menuId = QString();
+	auto dynamicEntries = QJsonObject();
+	if (!providerRules.isEmpty() && Get().open && !InstallationUiActive()
+		&& !Core::App().passcodeLocked() && !Core::App().screenIsLocked()
+		&& !ProtectedSurfaceExists()) {
+		menuId = QString::number(++Get().nextMenu);
+		auto openValue = target;
+		const auto described = Menus::DescribeContext(peer->session(), peer, item);
+		for (auto i = described.constBegin(); i != described.constEnd(); ++i) {
+			openValue.insert(i.key(), i.value());
+		}
+		const auto reply = Get().open(QJsonObject{
+			{ u"menu"_q, LocationName(location) },
+			{ u"menu_id"_q, menuId },
+			{ u"rules"_q, std::move(providerRules) },
+			{ u"value"_q, std::move(openValue) },
+		});
+		dynamicEntries = reply.value(u"entries"_q).toObject();
+	}
 	auto rows = std::vector<PluginPopupMenuRow>();
 	auto edits = std::vector<PluginPopupMenuEdit>();
+	auto totalDynamic = 0;
 	rows.reserve(items.size());
 	for (const auto &[id, entry] : items) {
 		if (!MatchesPluginMessageMenuSelection(entry.when,
 				!context.selectedText.text.isEmpty(), !context.selected.empty())) {
 			continue;
 		}
-		const auto run = [=, ruleId = id](QJsonObject value) {
+		const auto run = [session, peerId, itemId, ruleId = id](
+				QJsonObject value,
+				QString type = u"menu_click"_q) {
 			if (const auto strong = session.get()) {
 				const auto found = itemId ? strong->data().message(itemId) : nullptr;
 				const auto loaded = strong->data().peerLoaded(peerId);
-				if (loaded && (!itemId || found)) Clicked(ruleId, strong, loaded, found, std::move(value));
+				if (loaded && (!itemId || found)) Clicked(ruleId, strong, loaded, found, std::move(value), type);
 			}
 		};
+		if (entry.provider) {
+			const auto list = dynamicEntries.value(id).toArray();
+			for (const auto &rawValue : list) {
+				if (totalDynamic >= kMaximumItems) {
+					break;
+				}
+				const auto spec = rawValue.toObject();
+				const auto text = spec.value(u"text"_q).toString().trimmed();
+				const auto informational = spec.value(u"informational"_q).toBool();
+				const auto editTarget = spec.value(u"target"_q).toString();
+				const auto anchor = PluginPopupMenuAnchor{
+					spec.value(u"anchor"_q).toString(),
+					spec.value(u"after"_q).toBool(),
+				};
+				const auto hide = spec.value(u"hide"_q).toBool();
+				const auto replace = spec.value(u"replace"_q).toBool();
+				const auto actionId = spec.value(u"action_id"_q).toString();
+				const auto anchored = !anchor.action.isEmpty();
+				const auto editing = !editTarget.isEmpty();
+				const auto changes = anchored || !text.isEmpty() || replace;
+				if ((anchored && !IsMenuAction(location, anchor.action))
+					|| (editing && (!IsMenuAction(location, editTarget) || informational
+						|| (editTarget == anchor.action) || (hide == changes)))
+					|| (!editing && (hide || replace))
+					|| ((!editing && text.isEmpty()) || text.size() > kMaximumText)) {
+					continue;
+				}
+				auto submenuLabels = QStringList();
+				const auto rawSubmenu = spec.value(u"submenu"_q).toArray();
+				if (!rawSubmenu.isEmpty()) {
+					if (rawSubmenu.size() > 16 || editing || informational || actionId.isEmpty()) {
+						continue;
+					}
+					auto validSubmenu = true;
+					for (const auto &labelValue : rawSubmenu) {
+						const auto label = labelValue.toString().trimmed();
+						if (label.isEmpty() || label.size() > kMaximumText) {
+							validSubmenu = false;
+							break;
+						}
+						submenuLabels.push_back(label);
+					}
+					if (!validSubmenu) {
+						continue;
+					}
+				}
+				if ((!editing && !informational && submenuLabels.isEmpty() && actionId.isEmpty())
+					|| (replace && actionId.isEmpty())) {
+					continue;
+				}
+				++totalDynamic;
+				auto activate = Fn<void()>();
+				if (!informational && submenuLabels.isEmpty() && (!editing || replace)) {
+					activate = [target, menuId, actionId, run] {
+						auto value = target;
+						value.insert(u"menu_id"_q, menuId);
+						value.insert(u"action_id"_q, actionId);
+						run(std::move(value), u"menu_dynamic_click"_q);
+					};
+				}
+				if (!editing) {
+					auto row = PluginPopupMenuRow{ text, std::move(activate), anchor };
+					for (auto i = 0; i < submenuLabels.size(); ++i) {
+						row.submenu.emplace_back(submenuLabels[i], [target, menuId, actionId, i, run] {
+							auto value = target;
+							value.insert(u"menu_id"_q, menuId);
+							value.insert(u"action_id"_q, actionId);
+							value.insert(u"submenu_index"_q, i);
+							run(std::move(value), u"menu_dynamic_click"_q);
+						});
+					}
+					rows.push_back(std::move(row));
+				} else {
+					edits.push_back({ editTarget, text, std::move(activate), anchor, hide });
+				}
+			}
+			continue;
+		}
 		auto activate = Fn<void()>();
 		if (!entry.informational && entry.submenu.isEmpty() && (entry.target.isEmpty() || entry.replace)) {
 			activate = [=] { run(target); };
@@ -354,6 +476,10 @@ void SetDescriber(Describer describer) {
 	Get().describe = std::move(describer);
 }
 
+void SetOpener(Opener opener) {
+	Get().open = std::move(opener);
+}
+
 QJsonObject DescribeContext(Main::Session &session, PeerData *peer, HistoryItem *item) {
 	auto result = Get().describe ? Get().describe(session, peer, item) : QJsonObject();
 	result.insert(u"account_id"_q, QString::number(session.uniqueId()));
@@ -375,7 +501,7 @@ void Handle(const QJsonObject &command) {
 	if (method == u"ui.menu.move"_q) {
 		const auto i = state.items.find(ruleId);
 		if (i == end(state.items) || i->second.location == Location::Main
-			|| !i->second.target.isEmpty()) {
+			|| !i->second.target.isEmpty() || i->second.provider) {
 			return;
 		}
 		const auto anchor = command.value(u"anchor"_q).toString();
@@ -407,6 +533,7 @@ void Handle(const QJsonObject &command) {
 			.hide = command.value(u"hide"_q).toBool(),
 			.replace = command.value(u"replace"_q).toBool(),
 			.dynamic = command.value(u"dynamic"_q).toBool(),
+			.provider = command.value(u"provider"_q).toBool(),
 		};
 		if (item.informational && item.location == Location::Main) {
 			throw std::runtime_error(Tr(
@@ -421,17 +548,27 @@ void Handle(const QJsonObject &command) {
 		const auto anchored = !item.anchor.action.isEmpty();
 		const auto editing = !item.target.isEmpty();
 		const auto changes = anchored || !item.text.isEmpty() || item.replace;
-		if ((anchored && !IsMenuAction(item.location, item.anchor.action))
-			|| (editing && (!IsMenuAction(item.location, item.target) || item.informational
-				|| (item.target == item.anchor.action) || (item.hide == changes)))
-			|| (!editing && (item.hide || item.replace))
-			|| (item.dynamic && !item.informational)) {
-			throw std::runtime_error(Tr(
-				u"Invalid native menu rule."_q,
-				u"Некорректное правило штатного меню."_q).toStdString());
-		}
-		if ((!editing && item.text.isEmpty()) || item.text.size() > kMaximumText) {
-			throw std::runtime_error("Menu item text must have 1 to 64 characters.");
+		if (item.provider) {
+			if (item.location == Location::Main || item.informational || editing || anchored
+				|| item.hide || item.replace || item.dynamic || !item.text.isEmpty()
+				|| !command.value(u"submenu"_q).toArray().isEmpty()) {
+				throw std::runtime_error(Tr(
+					u"Dynamic menu providers require a popup menu."_q,
+					u"Динамические обработчики меню доступны во всплывающих меню."_q).toStdString());
+			}
+		} else {
+			if ((anchored && !IsMenuAction(item.location, item.anchor.action))
+				|| (editing && (!IsMenuAction(item.location, item.target) || item.informational
+					|| (item.target == item.anchor.action) || (item.hide == changes)))
+				|| (!editing && (item.hide || item.replace))
+				|| (item.dynamic && !item.informational)) {
+				throw std::runtime_error(Tr(
+					u"Invalid native menu rule."_q,
+					u"Некорректное правило штатного меню."_q).toStdString());
+			}
+			if ((!editing && item.text.isEmpty()) || item.text.size() > kMaximumText) {
+				throw std::runtime_error("Menu item text must have 1 to 64 characters.");
+			}
 		}
 		for (const auto &kind : command.value(u"kinds"_q).toArray()) {
 			const auto value = kind.toString();
