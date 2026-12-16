@@ -101,7 +101,7 @@ struct TargetRef {
 		}
 		const auto sublistPeer = session->data().peerLoaded(
 			ref.monoforumPeerId);
-		return sublistPeer ? monoforum->sublist(sublistPeer) : nullptr;
+		return sublistPeer ? monoforum->sublist(sublistPeer).get() : nullptr;
 	}
 	return history;
 }
