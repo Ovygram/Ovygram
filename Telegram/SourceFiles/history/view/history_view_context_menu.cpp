@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_file_click_handler.h"
+#include "data/data_file_origin.h"
 #include "data/data_forum_topic.h"
 #include "data/data_groups.h"
 #include "data/data_media_types.h"
@@ -343,31 +344,110 @@ bool HasEditMessageAction(
 	return true;
 }
 
-void SavePhotoToFile(not_null<PhotoData*> photo) {
-	const auto media = photo->activeMediaView();
-	if (photo->isNull() || !media || !media->loaded()) {
+void SavePhotoToFile(not_null<PhotoData*> photo, [[maybe_unused]] FullMsgId contextId) {
+	if (photo->isNull()) {
 		return;
 	}
-
-	const auto image = media->image(Data::PhotoSize::Large)->original(); // clazy:exclude=unused-non-trivial-variable
+	const auto media = photo->activeMediaView();
+	if (media && media->loaded()) {
+		const auto image = media->image(Data::PhotoSize::Large)->original(); // clazy:exclude=unused-non-trivial-variable
+		FileDialog::GetWritePath(
+			Core::App().getFileDialogParent(),
+			tr::lng_save_photo(tr::now),
+			u"JPEG Image (*.jpg);;"_q + FileDialog::AllFilesFilter(),
+			filedialogDefaultName(u"photo"_q, u".jpg"_q),
+			crl::guard(&photo->session(), [=](const QString &result) {
+				if (!result.isEmpty()) {
+					media->saveToFile(result);
+				}
+			}));
+		return;
+	}
+#ifdef OVYGRAM_ENABLED
+	if (!Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::SaveProtectedMedia)) {
+		return;
+	}
 	FileDialog::GetWritePath(
 		Core::App().getFileDialogParent(),
 		tr::lng_save_photo(tr::now),
 		u"JPEG Image (*.jpg);;"_q + FileDialog::AllFilesFilter(),
 		filedialogDefaultName(u"photo"_q, u".jpg"_q),
 		crl::guard(&photo->session(), [=](const QString &result) {
-			if (!result.isEmpty()) {
-				media->saveToFile(result);
+			if (result.isEmpty()) {
+				return;
 			}
+			const auto view = photo->createMediaView();
+			if (view->loaded()) {
+				view->saveToFile(result);
+				return;
+			}
+			auto owned = std::make_shared<rpl::lifetime>();
+			const auto weak = std::weak_ptr<rpl::lifetime>(owned);
+			photo->session().lifetime().add([weak] {
+				if (const auto strong = weak.lock()) {
+					strong->destroy();
+				}
+			});
+			auto *lifetimePtr = owned.get();
+			photo->session().downloaderTaskFinished(
+			) | rpl::on_next([=, owned = std::move(owned)]() mutable {
+				if (view->loaded()) {
+					view->saveToFile(result);
+					if (const auto strong = base::take(owned)) {
+						strong->destroy();
+					}
+				} else if (photo->failed(Data::PhotoSize::Large)) {
+					if (const auto strong = base::take(owned)) {
+						strong->destroy();
+					}
+				}
+			}, *lifetimePtr);
+			photo->load(Data::FileOrigin(contextId));
 		}));
+#endif
 }
 
-void CopyImage(not_null<PhotoData*> photo) {
-	const auto media = photo->activeMediaView();
-	if (photo->isNull() || !media || !media->loaded()) {
+void CopyImage(not_null<PhotoData*> photo, [[maybe_unused]] FullMsgId contextId) {
+	if (photo->isNull()) {
 		return;
 	}
-	media->setToClipboard();
+	const auto media = photo->activeMediaView();
+	if (media && media->loaded()) {
+		media->setToClipboard();
+		return;
+	}
+#ifdef OVYGRAM_ENABLED
+	if (!Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::SaveProtectedMedia)) {
+		return;
+	}
+	const auto view = photo->createMediaView();
+	if (view->loaded()) {
+		view->setToClipboard();
+		return;
+	}
+	auto owned = std::make_shared<rpl::lifetime>();
+	const auto weak = std::weak_ptr<rpl::lifetime>(owned);
+	photo->session().lifetime().add([weak] {
+		if (const auto strong = weak.lock()) {
+			strong->destroy();
+		}
+	});
+	auto *lifetimePtr = owned.get();
+	photo->session().downloaderTaskFinished(
+	) | rpl::on_next([=, owned = std::move(owned)]() mutable {
+		if (view->loaded()) {
+			view->setToClipboard();
+			if (const auto strong = base::take(owned)) {
+				strong->destroy();
+			}
+		} else if (photo->failed(Data::PhotoSize::Large)) {
+			if (const auto strong = base::take(owned)) {
+				strong->destroy();
+			}
+		}
+	}, *lifetimePtr);
+	photo->load(Data::FileOrigin(contextId));
+#endif
 }
 
 void ShowStickerPackInfo(
@@ -400,14 +480,14 @@ void AddPhotoActions(
 			base::fn_delayed(
 				st::defaultDropdownMenu.menu.ripple.hideDuration,
 				&photo->session(),
-				[=] { SavePhotoToFile(photo); }),
+				[=] { SavePhotoToFile(photo, contextId); }),
 			&st::menuIconSaveImage);
 	}
 	if (!restricted) {
 		menu->addAction(tr::lng_context_copy_image(tr::now), [=] {
 			const auto item = photo->owner().message(contextId);
 			if (item && !list->showCopyMediaRestriction(item)) {
-				CopyImage(photo);
+				CopyImage(photo, contextId);
 			}
 		}, &st::menuIconCopy);
 	}

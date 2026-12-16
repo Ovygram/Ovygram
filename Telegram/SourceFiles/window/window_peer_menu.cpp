@@ -3168,7 +3168,8 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBoxForAccount(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<Main::Session*> targetSession,
 		Data::ForwardDraft &&draft,
-		std::shared_ptr<Fn<void()>> sharedSuccess) {
+		std::shared_ptr<Fn<void()>> sharedSuccess,
+		TextWithTags initialComment = {}) {
 	const auto sourceSession = &show->session();
 	const auto isCrossAccount = (targetSession != sourceSession);
 	const auto session = targetSession;
@@ -3572,6 +3573,9 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		box->peerListContent()->restoreState(std::move(state));
 	};
 
+#ifdef OVYGRAM_ENABLED
+	const auto commentField = std::make_shared<base::weak_qptr<Ui::InputField>>();
+#endif // OVYGRAM_ENABLED
 	const auto state = [&] {
 		auto controller = std::make_unique<Controller>(
 			session,
@@ -3593,12 +3597,16 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 					[=](not_null<Main::Session*> nextTarget) {
 						auto nextDraft = draft;
 						nextDraft.options = box->forwardOptionsData();
+						auto savedComment = (*commentField)
+							? (*commentField)->getTextWithTags()
+							: TextWithTags();
 						box->closeBox();
 						ShowForwardMessagesBoxForAccount(
 							show,
 							nextTarget,
 							std::move(nextDraft),
-							sharedSuccess);
+							sharedSuccess,
+							std::move(savedComment));
 					});
 				if (!created) {
 					return nullptr;
@@ -3775,6 +3783,12 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 	const auto weak = base::make_weak(state->box);
 	const auto field = comment->entity();
+#ifdef OVYGRAM_ENABLED
+	*commentField = field;
+	if (!initialComment.text.isEmpty()) {
+		field->setTextWithTags(initialComment);
+	}
+#endif // OVYGRAM_ENABLED
 	state->submit = [=](Api::SendOptions options) {
 		const auto peers = state->box->collectSelectedRows();
 		auto comment = field->getTextWithAppliedMarkdown();

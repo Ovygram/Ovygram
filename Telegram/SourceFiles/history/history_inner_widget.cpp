@@ -3235,12 +3235,12 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			}, &st::menuIconShowInFolder);
 		}
 		const auto unrestricted = item && !hasCopyMediaRestriction(item);
-		const auto canSave = unrestricted
+		const auto canSaveProtected = false
 #ifdef OVYGRAM_ENABLED
 			|| Ovygram::CanSaveProtectedMedia(item)
 #endif
 			;
-		if (item && canSave && !HistoryView::ItemHasTtl(item)) {
+		if (item && (canSaveProtected || (unrestricted && !HistoryView::ItemHasTtl(item)))) {
 			HistoryView::AddSaveDocumentAction(
 				Ui::Menu::CreateAddActionCallback(_menu),
 				item,

@@ -625,6 +625,10 @@ class Manager:
             self._loaded.clear()
             if not self.closing:
                 self.recovery = True
+                try:
+                    self.marker.write_text(",".join(sorted(affected)) or "recovery", encoding="utf-8")
+                except OSError as error:
+                    self.logger.warning("Failed to write plugin recovery marker: %s", error)
         for installation_id in sorted(affected):
             self.notify({"id": uuid.uuid4().hex, "method": "ui.close_plugin",
                          "installation_id": installation_id})
@@ -957,6 +961,15 @@ class Manager:
         finally:
             with self._state_lock:
                 self._loaded.pop(installation_id, None)
+                if (not self._loaded and self.loading is None
+                        and not (self.recovery or self.disabled or self.closing)):
+                    timer, self._marker_timer = self._marker_timer, None
+                    if timer is not None:
+                        timer.cancel()
+                    try:
+                        self.marker.unlink(missing_ok=True)
+                    except OSError as error:
+                        self.logger.warning("Failed to clear plugin start marker: %s", error)
             self.helpers.stop(installation_id)
             self.commands.remove(installation_id)
             self.sdk_event("plugin_state_changed", {"state": "unloaded",
@@ -1095,6 +1108,38 @@ class Manager:
             self.errors.pop(installation_id, None)
         return installation_id
 
+    def _rollback_pending_update(self, installation_id, old):
+        failed = self.records.get(installation_id)
+        if installation_id in self._loaded:
+            try:
+                self.unload(installation_id)
+            except Exception as unload_error:
+                self.logger.warning("Failed to unload failed update %s: %s",
+                                    installation_id, unload_error)
+        self.change_record(installation_id, old)
+        if failed is not None and failed["current"]["directory"] != old["current"]["directory"]:
+            self.discard(failed["current"])
+        if old["enabled"] and not (self.disabled or self.recovery or self.restart_required):
+            self.load(installation_id)
+        if installation_id in self.pending_updates:
+            self.finish_update(installation_id)
+
+    def _complete_pending_update(self, installation_id, old, *, restart_required=False):
+        self.finish_update(installation_id)
+        try:
+            self.discard(old["previous"])
+        except OSError as error:
+            self.logger.warning("Failed to remove old backup: %s", error)
+        self.distribution.offers.pop(installation_id, None)
+        self.distribution_state["offers"] = copy.deepcopy(self.distribution.offers)
+        self.save()
+        plugin_id = self.records.get(installation_id, old)["plugin_id"]
+        if restart_required:
+            self.distribution.notices.append(
+                tr("Plugin updated (restart required): ", "Плагин обновлён (нужен перезапуск): ") + plugin_id)
+        else:
+            self.distribution.notices.append(tr("Plugin updated: ", "Плагин обновлён: ") + plugin_id)
+
     def activate_update(self, installation_id, package):
         """Keep the last working code and restore its complete state if activation fails."""
         old = copy.deepcopy(self.records[installation_id])
@@ -1107,42 +1152,33 @@ class Manager:
         # install_bytes normally discards the older backup. Retain it until the
         # new version has successfully loaded and its state has been saved.
         self.records[installation_id]["previous"] = None
+        outcome = "updated"
         try:
             self.install_bytes(package["payload"], package["metadata"], package["package_type"],
                                installation_id, trust=package["trust"])
             if old["enabled"]:
                 self.enable(installation_id)
                 requirements = package["metadata"].get("requirements", [])
-                pending_deps = (
-                    self.dependencies.status()["installing"] == installation_id
-                    or self.dependencies.waiting_for_restart(requirements)
-                )
-                if installation_id not in self._loaded and not pending_deps:
+                installing_deps = self.dependencies.status()["installing"] == installation_id
+                waiting_restart = self.dependencies.waiting_for_restart(requirements)
+                if installing_deps:
+                    return "installing_dependencies"
+                if waiting_restart:
+                    outcome = "restart_required"
+                elif installation_id not in self._loaded:
                     raise RuntimeError(tr(
                         "Update failed to start. The previous version was kept.",
                         "Обновление не запущено. Сохранена предыдущая версия.",
                     ))
             self.finish_update(installation_id)
         except BaseException:
-            failed = self.records[installation_id]
-            if installation_id in self._loaded:
-                try:
-                    self.unload(installation_id)
-                except Exception as unload_error:
-                    self.logger.warning("Failed to unload failed update %s: %s",
-                                        installation_id, unload_error)
-            self.change_record(installation_id, old)
-            if failed["current"]["directory"] != old["current"]["directory"]:
-                self.discard(failed["current"])
-            if old["enabled"] and not self.restart_required:
-                self.load(installation_id)
-            if installation_id in self.pending_updates:
-                self.finish_update(installation_id)
+            self._rollback_pending_update(installation_id, old)
             raise
         try:
             self.discard(old["previous"])
         except OSError as error:
             self.logger.warning("Failed to remove old backup: %s", error)
+        return outcome
 
     def enable(self, installation_id):
         if self.disabled or self.recovery or self.restart_required:
@@ -1184,24 +1220,50 @@ class Manager:
 
         def done(error):
             current = self.records.get(installation_id)
+            pending_old = copy.deepcopy(self.pending_updates.get(installation_id))
             if current is None or current["current"] is not record["current"]:
                 return  # Removed or updated meanwhile.
             if error is not None:
+                if pending_old is not None:
+                    self._rollback_pending_update(installation_id, pending_old)
+                    self.report_error(installation_id, error)
+                    self.distribution.notices.append(tr(
+                        "Update failed; the previous version was restored: ",
+                        "Обновление не удалось; восстановлена предыдущая версия: ",
+                    ) + str(error))
+                    return
                 self.change_record(installation_id, {**current, "enabled": False})
                 self.report_error(installation_id, error)
             elif not current["enabled"]:
+                if pending_old is not None:
+                    self.finish_update(installation_id)
                 return  # Disabled meanwhile: the libraries stay for later.
             elif self.dependencies.satisfied(record["current"]["metadata"]["requirements"]):
                 with self._state_lock:
                     self.errors.pop(installation_id, None)
                 if not (self.disabled or self.recovery or self.restart_required):
-                    self.load(installation_id)
+                    loaded = self.load(installation_id)
+                    if pending_old is not None:
+                        if not loaded:
+                            load_error = self.errors.get(installation_id) or tr(
+                                "Update failed to start. The previous version was kept.",
+                                "Обновление не запущено. Сохранена предыдущая версия.",
+                            )
+                            self._rollback_pending_update(installation_id, pending_old)
+                            self.report_error(installation_id, load_error)
+                            self.distribution.notices.append(load_error)
+                        else:
+                            self._complete_pending_update(installation_id, pending_old)
+                elif pending_old is not None:
+                    self._complete_pending_update(installation_id, pending_old, restart_required=True)
             else:
                 with self._state_lock:
                     self.errors[installation_id] = tr(
                         "Dependencies installed. Restart the client.",
                         "Зависимости установлены. Перезапустите клиент.",
                     )
+                if pending_old is not None:
+                    self._complete_pending_update(installation_id, pending_old, restart_required=True)
 
         self.dependencies.install(installation_id, sorted(requirements), done)
         with self._state_lock:
@@ -1284,6 +1346,13 @@ class Manager:
             return
         self.recovery = False
         self.load_enabled()
+        with self._state_lock:
+            if (not self._loaded and self.loading is None
+                    and not (self.recovery or self.disabled or self.closing)):
+                try:
+                    self.marker.unlink(missing_ok=True)
+                except OSError as error:
+                    self.logger.warning("Failed to clear plugin start marker: %s", error)
 
     @staticmethod
     def account_key(account_id):

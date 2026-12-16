@@ -19,6 +19,7 @@
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "ovygram/extra_features.h"
 #include "ovygram/i18n.h"
 #include "storage/storage_account.h"
 #include "ui/controls/send_button.h"
@@ -32,7 +33,33 @@
 namespace Ovygram {
 namespace {
 
-constexpr auto kStorageVersion = quint32(1);
+constexpr auto kStorageVersion = quint32(2);
+
+void WriteWebPage(QDataStream &stream, const Data::WebPageDraft &page) {
+	const auto flags = quint8(
+		(page.forceLargeMedia ? 1 : 0)
+		| (page.forceSmallMedia ? 2 : 0)
+		| (page.invert ? 4 : 0)
+		| (page.manual ? 8 : 0)
+		| (page.removed ? 16 : 0));
+	stream << quint64(page.id) << page.url << flags;
+}
+
+Data::WebPageDraft ReadWebPage(QDataStream &stream) {
+	auto id = quint64();
+	auto url = QString();
+	auto flags = quint8();
+	stream >> id >> url >> flags;
+	return {
+		.id = WebPageId(id),
+		.url = std::move(url),
+		.forceLargeMedia = (flags & 1) != 0,
+		.forceSmallMedia = (flags & 2) != 0,
+		.invert = (flags & 4) != 0,
+		.manual = (flags & 8) != 0,
+		.removed = (flags & 16) != 0,
+	};
+}
 
 void WriteReply(QDataStream &stream, const FullReplyTo &reply) {
 	stream << quint64(reply.messageId.peer.value) << qint64(reply.messageId.msg.bare)
@@ -124,7 +151,8 @@ auto StackedDrafts::read() const -> std::vector<Entry> {
 	stream.setVersion(QDataStream::Qt_5_15);
 	auto version = quint32(), count = quint32();
 	stream >> version >> count;
-	if (version != kStorageVersion || count > quint32(data.size()) / sizeof(quint64)) return {};
+	if ((version != 1 && version != kStorageVersion)
+		|| count > quint32(data.size()) / sizeof(quint64)) return {};
 	auto result = std::vector<Entry>();
 	result.reserve(count);
 	for (auto i = quint32(); i != count; ++i) {
@@ -136,6 +164,9 @@ auto StackedDrafts::read() const -> std::vector<Entry> {
 		entry.draft.reply = ReadReply(stream);
 		entry.draft.reply.topicRootId = _thread->topicRootId();
 		entry.draft.reply.monoforumPeerId = _thread->monoforumPeerId();
+		if (version >= 2) {
+			entry.draft.webpage = ReadWebPage(stream);
+		}
 		if (stream.status() != QDataStream::Ok || !entry.id) return {};
 		result.push_back(std::move(entry));
 	}
@@ -158,6 +189,7 @@ void StackedDrafts::write(const std::vector<Entry> &entries) {
 		stream << entry.id << draft.textWithTags.text
 			<< TextUtilities::SerializeTags(draft.textWithTags.tags);
 		WriteReply(stream, draft.reply);
+		WriteWebPage(stream, draft.webpage);
 	}
 	storage.writePref<QByteArray>(key, std::move(data));
 }
@@ -218,6 +250,7 @@ void StackedDrafts::setupSendMenu(quint64 id, not_null<Ui::AbstractButton*> butt
 		if (SendMenu::FillSendMenu(menu->get(), show, {
 			.type = type,
 			.barePeerId = peer->id.value,
+			.bareTopicRootId = _thread->topicRootId().bare,
 		}, callback) != SendMenu::FillMenuResult::Prepared) {
 			return base::EventFilterResult::Continue;
 		}
@@ -246,6 +279,12 @@ void StackedDrafts::changeText(quint64 id, const TextWithTags &text) {
 	const auto it = ranges::find(entries, id, &Entry::id);
 	if (it == end(entries)) return;
 	it->draft.textWithTags = text;
+	if (!it->draft.webpage.manual
+		&& !it->draft.webpage.url.isEmpty()
+		&& !text.text.contains(it->draft.webpage.url)) {
+		it->draft.webpage.url.clear();
+		it->draft.webpage.id = 0;
+	}
 	write(entries);
 }
 
@@ -295,6 +334,10 @@ void StackedDrafts::send(quint64 id, Api::SendOptions options) {
 	action.stackedDraft = true;
 	auto message = Api::MessageToSend(action);
 	message.textWithTags = std::move(text);
+	message.webPage = it->draft.webpage;
+	if (ExtraFeatureEnabled(ExtraFeature::NoPreview)) {
+		message.webPage.removed = true;
+	}
 	const auto ephemeral = _controller->session().ephemeralMessages().wouldSend(message);
 	if (options.scheduled && ephemeral) {
 		_controller->showToast(tr::lng_ephemeral_cant_schedule(tr::now));

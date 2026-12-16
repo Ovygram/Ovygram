@@ -71,8 +71,8 @@ public:
 			lines.push_back(Tr(u"Current account", u"Текущий аккаунт"));
 		} else {
 			lines.push_back(Tr(
-				u"Forward to this account",
-				u"Переслать на этот аккаунт"));
+				u"Forward from this account",
+				u"Переслать с этого аккаунта"));
 		}
 		return lines.join(u'\n');
 	}
@@ -198,7 +198,7 @@ ForwardAccountStrip::ForwardAccountStrip(
 		button->show();
 		_buttons.push_back(button);
 	}
-	setAccessibleName(Tr(u"Target account", u"Аккаунт получателя"));
+	setAccessibleName(Tr(u"Sending account", u"Аккаунт отправителя"));
 }
 
 ForwardAccountStrip::~ForwardAccountStrip() {
@@ -210,10 +210,14 @@ void ForwardAccountStrip::setSelectedId(uint64 id) {
 		return;
 	}
 	_selectedId = id;
+	_needsEnsureSelected = true;
 	for (const auto button : _buttons) {
 		button->setSelected(button->accountId() == _selectedId, true);
 	}
-	ensureSelectedVisible();
+	if (avatarsViewportWidth() > 0) {
+		_needsEnsureSelected = false;
+		ensureSelectedVisible();
+	}
 	update();
 }
 
@@ -229,6 +233,12 @@ int ForwardAccountStrip::resizeGetHeight(int newWidth) {
 
 void ForwardAccountStrip::resizeEvent(QResizeEvent *e) {
 	RpWidget::resizeEvent(e);
+	if ((_needsEnsureSelected || e->oldSize().width() != e->size().width())
+		&& avatarsViewportWidth() > 0) {
+		_needsEnsureSelected = false;
+		ensureSelectedVisible();
+		return;
+	}
 	_scrollLeft = std::clamp(_scrollLeft, 0, maxScrollLeft());
 	layoutItems();
 }
@@ -242,9 +252,34 @@ int ForwardAccountStrip::avatarsTotalWidth() const {
 		+ (count - 1) * st::forwardAccountItemSkip;
 }
 
+int ForwardAccountStrip::reservedLabelWidth() const {
+	const auto padding = st::forwardAccountStripPadding;
+	const auto available = std::max(0, width() - padding.left() - padding.right());
+	const auto minNeeded = st::forwardAccountItemSize
+		+ st::forwardAccountLabelSkip
+		+ st::forwardAccountLabelMinWidth;
+	if (available < minNeeded || !selectedOption()) {
+		return 0;
+	}
+	const auto totalAvatars = avatarsTotalWidth();
+	if (totalAvatars + st::forwardAccountLabelSkip + st::forwardAccountLabelMinWidth
+		<= available) {
+		return available - totalAvatars - st::forwardAccountLabelSkip;
+	}
+	const auto maxReserve = std::min(
+		available - st::forwardAccountItemSize - st::forwardAccountLabelSkip,
+		std::max(st::forwardAccountLabelMinWidth, available / 3));
+	return std::max(0, maxReserve);
+}
+
 int ForwardAccountStrip::avatarsViewportWidth() const {
 	const auto padding = st::forwardAccountStripPadding;
-	return std::max(0, width() - padding.left() - padding.right());
+	const auto available = std::max(0, width() - padding.left() - padding.right());
+	const auto labelWidth = reservedLabelWidth();
+	if (labelWidth > 0) {
+		return std::max(0, available - labelWidth - st::forwardAccountLabelSkip);
+	}
+	return available;
 }
 
 int ForwardAccountStrip::maxScrollLeft() const {
@@ -295,14 +330,16 @@ void ForwardAccountStrip::layoutItems() {
 	const auto step = itemSize + st::forwardAccountItemSkip;
 	const auto top = (height() - itemSize) / 2;
 	const auto viewportLeft = padding.left();
-	const auto viewportRight = width() - padding.right();
+	const auto viewportRight = viewportLeft + avatarsViewportWidth();
+	const auto clipsToViewport = (maxScrollLeft() > 0);
 
 	for (auto i = 0; i != int(_buttons.size()); ++i) {
 		const auto left = viewportLeft + i * step - _scrollLeft;
 		const auto button = _buttons[i];
 		button->moveToLeft(left, top);
-		const auto visible = (left + itemSize > viewportLeft)
-			&& (left < viewportRight);
+		const auto visible = clipsToViewport
+			? ((left >= viewportLeft) && (left + itemSize <= viewportRight))
+			: ((left + itemSize > viewportLeft) && (left < viewportRight));
 		button->setVisible(visible);
 	}
 }
@@ -312,19 +349,15 @@ void ForwardAccountStrip::paintEvent(QPaintEvent *e) {
 	p.fillRect(e->rect(), backgroundColor());
 
 	const auto padding = st::forwardAccountStripPadding;
-	const auto totalWidth = avatarsTotalWidth();
-	const auto labelLeft = padding.left() + totalWidth + st::forwardAccountLabelSkip;
-	const auto labelWidth = width() - padding.right() - labelLeft;
-	if (maxScrollLeft() == 0
-		&& labelWidth >= st::forwardAccountLabelMinWidth) {
+	const auto labelWidth = reservedLabelWidth();
+	if (labelWidth >= st::forwardAccountLabelMinWidth) {
 		if (const auto selected = selectedOption()) {
+			const auto labelLeft = width() - padding.right() - labelWidth;
 			p.setFont(st::forwardAccountLabelFont);
 			p.setPen(selected->isSource
 				? st::windowSubTextFg
 				: st::windowActiveTextFg);
-			const auto text = selected->isSource
-				? selected->name
-				: (u"\u2192 "_q + selected->name);
+			const auto text = Tr(u"From: %1", u"От: %1").arg(selected->name);
 			const auto metrics = QFontMetrics(st::forwardAccountLabelFont);
 			const auto elided = metrics.elidedText(
 				text,

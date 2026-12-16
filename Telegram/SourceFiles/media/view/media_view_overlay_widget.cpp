@@ -1430,6 +1430,9 @@ void OverlayWidget::markTimedMediaRead() {
 }
 
 void OverlayWidget::checkSingleViewMediaBurn() {
+	if (base::take(_skipNextSingleViewBurn)) {
+		return;
+	}
 	const auto item = _message;
 	if (!item || item->out()) {
 		return;
@@ -1721,7 +1724,7 @@ void OverlayWidget::refreshNavVisibility() {
 }
 
 bool OverlayWidget::computeSaveButtonVisible() const {
-	if (hasCopyMediaRestriction(true)) {
+	if (hasSaveMediaRestriction(true)) {
 		return false;
 	} else if (_photo) {
 		return _photo->hasVideo() || _photoMedia->loaded();
@@ -3846,6 +3849,11 @@ void OverlayWidget::forwardMedia() {
 		? _message->fullId()
 		: FullMsgId();
 	if (id) {
+#ifdef OVYGRAM_ENABLED
+		if (Ovygram::CanSaveProtectedMedia(_message)) {
+			_skipNextSingleViewBurn = true;
+		}
+#endif
 		if (!_windowed) {
 			close();
 		}

@@ -400,11 +400,23 @@ class Distribution:
                             "Update verification expired. Check for updates again.",
                             "Подтверждение обновления устарело. Повторите проверку.",
                         ))
-                    self.manager.activate_update(identity, result)
-                    self.offers.pop(identity, None)
-                    self.manager.distribution_state["offers"] = copy.deepcopy(self.offers)
-                    self.manager.save()
-                    self.notices.append(tr("Plugin updated: ", "Плагин обновлён: ") + record["plugin_id"])
+                    outcome = self.manager.activate_update(identity, result)
+                    if outcome == "installing_dependencies":
+                        self.notices.append(tr(
+                            "Installing dependencies for update: ",
+                            "Установка зависимостей для обновления: ",
+                        ) + record["plugin_id"])
+                    else:
+                        self.offers.pop(identity, None)
+                        self.manager.distribution_state["offers"] = copy.deepcopy(self.offers)
+                        self.manager.save()
+                        if outcome == "restart_required":
+                            self.notices.append(tr(
+                                "Plugin updated (restart required): ",
+                                "Плагин обновлён (нужен перезапуск): ",
+                            ) + record["plugin_id"])
+                        else:
+                            self.notices.append(tr("Plugin updated: ", "Плагин обновлён: ") + record["plugin_id"])
             except Exception as exception:
                 self.notices.append(str(exception))
                 if operation == "check":

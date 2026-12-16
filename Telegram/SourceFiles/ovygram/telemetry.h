@@ -11,7 +11,7 @@ void PluginHostStarted();
 void PluginHostFailed();
 
 [[nodiscard]] bool Enabled();
-void SetEnabled(bool enabled);
+[[nodiscard]] bool SetEnabled(bool enabled);
 [[nodiscard]] QString InstallationId();
 [[nodiscard]] QString SupportDetails();
 

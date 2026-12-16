@@ -673,6 +673,7 @@ private:
 	bool _opengl = false;
 	bool _screenshotProtected = false;
 	bool _retireProtectedWindow = false;
+	bool _skipNextSingleViewBurn = false;
 	const std::unique_ptr<Ui::GL::Window> _wrap;
 	const not_null<Ui::RpWindow*> _window;
 	const std::unique_ptr<Platform::OverlayWidgetHelper> _helper;

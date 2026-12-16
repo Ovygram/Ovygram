@@ -31,6 +31,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
 #include "dialogs/ui/dialogs_message_view.h"
 #include "history/view/media/history_view_birthday_suggestion.h"
 #include "history/view/media/history_view_call.h"
@@ -1021,7 +1024,15 @@ crl::time MediaPhoto::ttlSeconds() const {
 }
 
 bool MediaPhoto::allowsForward() const {
-	return !ttlSeconds();
+	if (!ttlSeconds()) {
+		return true;
+	}
+#ifdef OVYGRAM_ENABLED
+	return Ovygram::ExtraFeatureEnabled(
+		Ovygram::ExtraFeature::SaveProtectedMedia);
+#else
+	return false;
+#endif
 }
 
 bool MediaPhoto::updateInlineResultMedia(const MTPMessageMedia &media) {
@@ -1437,7 +1448,15 @@ crl::time MediaFile::ttlSeconds() const {
 }
 
 bool MediaFile::allowsForward() const {
-	return !ttlSeconds();
+	if (!ttlSeconds()) {
+		return true;
+	}
+#ifdef OVYGRAM_ENABLED
+	return Ovygram::ExtraFeatureEnabled(
+		Ovygram::ExtraFeature::SaveProtectedMedia);
+#else
+	return false;
+#endif
 }
 
 bool MediaFile::updateInlineResultMedia(const MTPMessageMedia &media) {

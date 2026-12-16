@@ -202,6 +202,38 @@ if (WIN32)
         shell32
     )
     add_dependencies(Telegram OvygramUpdater)
+
+    add_executable(OvygramUpdateVerifyTest EXCLUDE_FROM_ALL
+        SourceFiles/ovygram/i18n.cpp
+        SourceFiles/ovygram/auto_update_verify.cpp
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/ovygram/tests/auto_update_verify_driver.cpp"
+    )
+    target_compile_features(OvygramUpdateVerifyTest PRIVATE cxx_std_20)
+    target_include_directories(OvygramUpdateVerifyTest PRIVATE SourceFiles)
+    set_target_properties(OvygramUpdateVerifyTest PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+    )
+    target_link_libraries(OvygramUpdateVerifyTest PRIVATE
+        Qt6::Core
+        desktop-app::external_zlib
+        desktop-app::external_openssl_crypto
+        ws2_32
+        crypt32
+        bcrypt
+        advapi32
+        user32
+        shell32
+        ole32
+        uuid
+        netapi32
+        userenv
+        version
+        winmm
+        mpr
+        authz
+        synchronization
+    )
 endif()
 add_custom_command(TARGET Telegram POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

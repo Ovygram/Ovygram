@@ -465,7 +465,7 @@ def main():
                             ('td_ui', 'ui/chat/attach/attach_bot_webview'),
                             ('td_iv', 'iv/iv_controller'),
                         )
-                    ), 'OvygramUpdater', '--', '-k', '0',
+                    ), 'OvygramUpdater', 'OvygramUpdateVerifyTest', '--', '-k', '0',
                 ],
             }
             if args.action.startswith('prepare-'):

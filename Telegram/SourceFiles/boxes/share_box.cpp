@@ -280,7 +280,21 @@ ShareBox::ShareBox(QWidget*, Descriptor &&descriptor)
 		_bottomWidget->resizeToWidth(st::boxWideWidth);
 		_bottomWidget->show();
 	}
+	_forwardOptions.sendersCount = _descriptor.forwardOptions.sendersCount;
+	_forwardOptions.captionsCount = _descriptor.forwardOptions.captionsCount;
+	_forwardOptions.dropNames = _descriptor.forwardOptions.dropNames;
+	_forwardOptions.dropCaptions = _descriptor.forwardOptions.dropCaptions;
 }
+
+#ifdef OVYGRAM_ENABLED
+TextWithTags ShareBox::commentTextWithTags() const {
+	return _comment ? _comment->entity()->getTextWithTags() : TextWithTags();
+}
+
+Ui::ForwardOptions ShareBox::forwardOptions() const {
+	return _forwardOptions;
+}
+#endif // OVYGRAM_ENABLED
 
 void ShareBox::prepareCommentField() {
 	_comment->hide(anim::type::instant);
@@ -318,10 +332,16 @@ void ShareBox::prepareCommentField() {
 	field->changes() | rpl::on_next([=] {
 		if (!field->getLastText().isEmpty()) {
 			setCloseByOutsideClick(false);
-		} else if (_inner->selected().empty()) {
+		} else if (!_inner || _inner->selected().empty()) {
 			setCloseByOutsideClick(true);
 		}
 	}, field->lifetime());
+
+#ifdef OVYGRAM_ENABLED
+	if (!_descriptor.initialComment.text.isEmpty()) {
+		field->setTextWithTags(_descriptor.initialComment);
+	}
+#endif // OVYGRAM_ENABLED
 
 	Ui::SendPendingMoveResizeEvents(_comment);
 	if (_bottomWidget) {
@@ -2392,7 +2412,10 @@ void FastShareMessageForAccount(
 		not_null<HistoryItem*> item,
 		not_null<Main::Session*> targetSession,
 		ShareBoxStyleOverrides st,
-		Window::SessionController *controller) {
+		Window::SessionController *controller,
+		TextWithTags initialComment = {},
+		bool dropNames = false,
+		bool dropCaptions = false) {
 	const auto history = item->history();
 	const auto owner = &history->owner();
 	const auto sourceSession = &history->session();
@@ -2531,9 +2554,12 @@ void FastShareMessage(
 			.captionsCount = ItemsForwardCaptionsCount(items),
 			.show = !hasOnlyForcedForwardedInfo
 				&& canShowRichForwardOptions,
+			.dropNames = dropNames,
+			.dropCaptions = dropCaptions,
 		},
 		.moneyRestrictionError = ShareMessageMoneyRestrictionError(),
 #ifdef OVYGRAM_ENABLED
+		.initialComment = std::move(initialComment),
 		.createAccountStrip = [
 			show,
 			sourceSession,
@@ -2541,20 +2567,33 @@ void FastShareMessage(
 			itemId = item->fullId(),
 			st,
 			weakController = base::make_weak(controller)
-		](not_null<Ui::RpWidget*> parent) -> object_ptr<Ui::RpWidget> {
+		](not_null<ShareBox*> box) -> object_ptr<Ui::RpWidget> {
 			const auto bgOverride = st.peerList ? &st.peerList->bg : nullptr;
+			const auto weakBox = base::make_weak(box);
 			auto strip = Ovygram::CreateForwardAccountStrip(
-				parent,
+				box,
 				sourceSession,
 				targetSession,
 				[=](not_null<Main::Session*> nextTarget) {
 					if (const auto currentItem = sourceSession->data().message(itemId)) {
+						auto savedComment = TextWithTags();
+						auto savedDropNames = false;
+						auto savedDropCaptions = false;
+						if (const auto strongBox = weakBox.get()) {
+							savedComment = strongBox->commentTextWithTags();
+							const auto opts = strongBox->forwardOptions();
+							savedDropNames = opts.dropNames;
+							savedDropCaptions = opts.dropCaptions;
+						}
 						FastShareMessageForAccount(
 							show,
 							currentItem,
 							nextTarget,
 							st,
-							weakController.get());
+							weakController.get(),
+							std::move(savedComment),
+							savedDropNames,
+							savedDropCaptions);
 					}
 				},
 				bgOverride);

@@ -557,3 +557,122 @@ class BadUnloadPlugin(BasePlugin):
         self.manager.remove(installation_id)
         self.assertNotIn(installation_id, self.manager.records)
         self.assertNotIn(installation_id, self.manager.loaded)
+
+    def test_menu_open_soft_timeout_keeps_host_alive(self):
+        import queue
+        import ovygram_hosts
+
+        class FakeSession:
+            def __init__(self):
+                self.inbox = queue.Queue()
+                self.ignored_replies = set()
+                self.dead = False
+                self.sent = []
+                self.channel = self
+
+            def send(self, payload):
+                self.sent.append(payload)
+
+        host = ovygram_hosts.ProcessHost.__new__(ovygram_hosts.ProcessHost)
+        host.manager = self.manager
+        host.calls = iter(range(1, 100))
+        host.session = FakeSession()
+        host.failed = []
+        host.fail = lambda reason: host.failed.append(reason)
+        host.exit_reason = lambda session: "exited"
+
+        original_timeout = ovygram_hosts.TIMEOUTS["menu_open"]
+        ovygram_hosts.TIMEOUTS["menu_open"] = 0.01
+        try:
+            with self.assertRaises(ovygram_hosts.HostError):
+                host.call("menu_open", menu="message", menu_id="1", rules=[], value={})
+            self.assertEqual(host.failed, [])
+            self.assertEqual(host.session.ignored_replies, {1})
+
+            # Late reply for call 1 arrives before normal call 2.
+            host.session.inbox.put({"reply": 1, "result": {"entries": {}}})
+            host.session.inbox.put({"reply": 2, "result": {"ok": True}})
+            self.assertEqual(host.call("settings", installation_id="x"), {"ok": True})
+            self.assertEqual(host.session.ignored_replies, set())
+            self.assertEqual(host.failed, [])
+        finally:
+            ovygram_hosts.TIMEOUTS["menu_open"] = original_timeout
+
+    def test_failed_dependency_update_rolls_back_to_previous_version(self):
+        import ovygram_runtime
+
+        v1 = self.root / "dep_upd_v1.ovyplugin"
+        v1.write_text('''from base_plugin import BasePlugin
+__id__ = "dep_upd"
+__name__ = "Dep Upd"
+__description__ = "V1"
+__author__ = "Test"
+__version__ = "1.0"
+__release__ = False
+__platform__ = "desktop"
+__desktop_sdk__ = 7
+class DepUpdPlugin(BasePlugin):
+    pass
+''', encoding="utf-8")
+        v2_payload = '''from base_plugin import BasePlugin
+__id__ = "dep_upd"
+__name__ = "Dep Upd"
+__description__ = "V2"
+__author__ = "Test"
+__version__ = "2.0"
+__release__ = False
+__platform__ = "desktop"
+__desktop_sdk__ = 7
+__requirements__ = ["nonexistent-dep>=1.0"]
+class DepUpdPlugin(BasePlugin):
+    pass
+'''.encode("utf-8")
+        v2_meta, v2_kind = ovygram_runtime.read_package(v2_payload, "dep_upd.ovyplugin")
+
+        installation_id = self.manager.install(str(v1))
+        self.manager.enable(installation_id)
+        self.assertIn(installation_id, self.manager.loaded)
+
+        callbacks = []
+
+        class StubDeps:
+            def satisfied(self, reqs):
+                return not reqs
+
+            def waiting_for_restart(self, reqs):
+                return False
+
+            def status(self):
+                return {"installing": installation_id if callbacks else None}
+
+            def install(self, inst_id, reqs, done):
+                callbacks.append(done)
+
+        self.manager.dependencies = StubDeps()
+        outcome = self.manager.activate_update(installation_id, {
+            "payload": v2_payload,
+            "metadata": v2_meta,
+            "package_type": v2_kind,
+            "trust": {"status": "unverified"},
+        })
+        self.assertEqual(outcome, "installing_dependencies")
+        self.assertIn(installation_id, self.manager.pending_updates)
+        self.assertEqual(len(callbacks), 1)
+
+        callbacks[0]("wheel resolution failed")
+        self.assertNotIn(installation_id, self.manager.pending_updates)
+        self.assertEqual(self.manager.records[installation_id]["current"]["metadata"]["version"], "1.0")
+        self.assertTrue(self.manager.records[installation_id]["enabled"])
+        self.assertIn(installation_id, self.manager.loaded)
+
+    def test_recovery_marker_persists_on_late_crash_and_clears_when_all_disabled(self):
+        installation_id = self.manager.install(str(self.copy()))
+        self.manager.enable(installation_id)
+        self.manager.disable(installation_id)
+        self.assertFalse(self.manager.marker.exists())
+
+        self.manager.enable(installation_id)
+        self.manager.marker.unlink(missing_ok=True)
+        self.manager.host_exited("late crash")
+        self.assertTrue(self.manager.recovery)
+        self.assertTrue(self.manager.marker.exists())

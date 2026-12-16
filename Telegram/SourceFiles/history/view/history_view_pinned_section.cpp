@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_view_swipe_back_session.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_session.h"
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/details_view.h"
@@ -275,7 +276,13 @@ PinnedWidget::PinnedWidget(
 	}
 }
 
-PinnedWidget::~PinnedWidget() = default;
+PinnedWidget::~PinnedWidget() {
+#ifdef OVYGRAM_ENABLED
+	if (_hiddenRequestId) {
+		_history->session().api().request(_hiddenRequestId).cancel();
+	}
+#endif
+}
 
 void PinnedWidget::setupThreadLifetime(rpl::producer<> destroyed) {
 	adoptThreadLifetime(std::make_shared<PinnedThreadLifetime>(
@@ -329,6 +336,18 @@ void PinnedWidget::setupLocallyHidden() {
 		Ovygram::RestoreLocallyHidden(_history);
 		controller()->showBackFromStack();
 	});
+	_hiddenRetryButton = std::make_unique<Ui::FlatButton>(
+		this,
+		Ovygram::Tr(u"Retry loading", u"Повторить загрузку"),
+		st::historyComposeButton);
+	_hiddenRetryButton->hide();
+	_hiddenRetryButton->setClickedCallback([=] {
+		_hiddenFailed = false;
+		_hiddenRetryButton->hide();
+		updateControlsGeometry();
+		requestHiddenMessages();
+		_inner->update();
+	});
 	const auto refresh = [=] {
 		_clearButton->setDisabled(Ovygram::LocallyHiddenMessages(_history).empty());
 		requestHiddenMessages();
@@ -342,35 +361,92 @@ void PinnedWidget::setupLocallyHidden() {
 			crl::on_main(this, refresh);
 		}
 	}, lifetime());
+	_history->session().account().mtpNewSessionCreated() | rpl::on_next([=] {
+		if (_hiddenFailed && !_hiddenPending) {
+			_hiddenFailed = false;
+			if (_hiddenRetryButton) {
+				_hiddenRetryButton->hide();
+				updateControlsGeometry();
+			}
+			requestHiddenMessages();
+			_inner->update();
+		}
+	}, lifetime());
 	refresh();
 }
 
 void PinnedWidget::requestHiddenMessages() {
-	if (_hiddenPending) {
+	if (_hiddenPending || _hiddenRequestId) {
 		return;
 	}
 	auto batch = MessageIdsList();
+	auto batchPeer = PeerId(0);
 	const auto ids = Ovygram::LocallyHiddenMessages(_history);
 	const auto owner = &_history->owner();
 	for (auto i = ids.rbegin(); i != ids.rend() && batch.size() < 64; ++i) {
 		if (IsServerMsgId(i->msg) && !owner->message(*i)
-			&& _hiddenRequested.emplace(*i).second) {
+			&& !_hiddenRequested.contains(*i)) {
+			if (!batchPeer) {
+				batchPeer = i->peer;
+			}
+			if (i->peer != batchPeer) {
+				continue;
+			}
+			_hiddenRequested.emplace(*i);
 			batch.push_back(*i);
 		}
 	}
-	_hiddenPending = int(batch.size());
-	for (const auto &id : batch) {
-		_history->session().api().requestMessageData(
-			owner->peer(id.peer).get(),
-			id.msg,
-			crl::guard(this, [=] {
-				if (--_hiddenPending == 0) {
-					requestHiddenMessages();
-					_hiddenRowsChanged.fire({});
-					_inner->update();
-				}
-			}));
+	if (batch.empty()) {
+		if (_hiddenRetryButton) {
+			_hiddenRetryButton->setVisible(_hiddenFailed);
+			updateControlsGeometry();
+		}
+		return;
 	}
+	auto mtpIds = QVector<MTPInputMessage>();
+	mtpIds.reserve(batch.size());
+	for (const auto &id : batch) {
+		mtpIds.push_back(MTP_inputMessageID(MTP_int(id.msg)));
+	}
+	_hiddenPending = int(batch.size());
+	_hiddenFailed = false;
+	if (_hiddenRetryButton && !_hiddenRetryButton->isHidden()) {
+		_hiddenRetryButton->hide();
+		updateControlsGeometry();
+	}
+	const auto peer = owner->peer(batchPeer);
+	const auto channel = peer->asChannel();
+	const auto onDone = crl::guard(this, [=](const MTPmessages_Messages &result) {
+		_hiddenRequestId = 0;
+		_hiddenPending = 0;
+		_hiddenFailed = false;
+		owner->processExistingMessages(channel, result);
+		requestHiddenMessages();
+		_hiddenRowsChanged.fire({});
+		_inner->update();
+	});
+	const auto onFail = crl::guard(this, [=](const MTP::Error &) {
+		_hiddenRequestId = 0;
+		_hiddenPending = 0;
+		for (const auto &id : batch) {
+			_hiddenRequested.remove(id);
+		}
+		_hiddenFailed = true;
+		if (_hiddenRetryButton) {
+			_hiddenRetryButton->show();
+			updateControlsGeometry();
+		}
+		_hiddenRowsChanged.fire({});
+		_inner->update();
+	});
+	_hiddenRequestId = channel
+		? _history->session().api().request(MTPchannels_GetMessages(
+			channel->inputChannel(),
+			MTP_vector<MTPInputMessage>(mtpIds)
+		)).done(onDone).fail(onFail).send()
+		: _history->session().api().request(MTPmessages_GetMessages(
+			MTP_vector<MTPInputMessage>(mtpIds)
+		)).done(onDone).fail(onFail).send();
 }
 
 rpl::producer<Data::MessagesSlice> PinnedWidget::hiddenListSource(
@@ -750,7 +826,14 @@ void PinnedWidget::updateControlsGeometry() {
 	const auto bottom = height() - _clearButton->height();
 	_clearButton->resizeToWidth(width());
 	_clearButton->move(0, bottom);
-	const auto controlsHeight = 0;
+	auto controlsHeight = 0;
+#ifdef OVYGRAM_ENABLED
+	if (_hiddenRetryButton && !_hiddenRetryButton->isHidden()) {
+		controlsHeight = _hiddenRetryButton->height();
+		_hiddenRetryButton->resizeToWidth(width());
+		_hiddenRetryButton->move(0, bottom - controlsHeight);
+	}
+#endif
 	auto top = _topBar->height();
 	_translateBar->move(0, top);
 	_translateBar->resizeToWidth(contentWidth);
@@ -1053,6 +1136,8 @@ void PinnedWidget::listPaintEmpty(
 	}
 	const auto text = _hiddenPending
 		? Ovygram::Tr(u"Loading…", u"Загрузка…")
+		: _hiddenFailed
+		? Ovygram::Tr(u"Failed to load messages", u"Не удалось загрузить сообщения")
 		: Ovygram::LocallyHiddenMessages(_history).empty()
 		? Ovygram::Tr(u"No hidden messages", u"Нет скрытых сообщений")
 		: Ovygram::Tr(u"No messages available", u"Сообщения недоступны");

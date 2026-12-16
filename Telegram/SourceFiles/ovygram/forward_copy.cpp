@@ -29,6 +29,16 @@
 namespace Ovygram {
 namespace {
 
+bool IsAllowedMedia(const Data::Media *media) {
+	if (!media) {
+		return true;
+	}
+	if (media->invoice()) {
+		return false;
+	}
+	return media->photo() || media->document() || media->webpage();
+}
+
 // Keep the job and its media views alive until every selected attachment is
 // complete. Never silently replace a failed attachment with its caption.
 class CopyJob final : public QObject {
@@ -45,12 +55,21 @@ public:
 			Entry entry;
 			entry.id = item->fullId();
 			if (const auto media = item->media()) {
-				if (media->ttlSeconds() || media->invoice()
-					|| (!media->photo() && !media->document() && !media->webpage())) { fail(); return; }
+				if (!IsAllowedMedia(media)) { fail(); return; }
 				if (const auto document = media->document()) {
 					entry.document = document->createMediaView();
+					auto fileName = QFileInfo(document->filename()).fileName();
+					if (fileName.isEmpty()) {
+						fileName = document->isVideoMessage()
+							? u"round.mp4"_q
+							: document->isVoiceMessage()
+							? u"voice.ogg"_q
+							: document->isVideoFile()
+							? u"video.mp4"_q
+							: u"file"_q;
+					}
 					entry.path = _directory->filePath(QString::number(index++)
-						+ u"-"_q + QFileInfo(document->filename()).fileName());
+						+ u"-"_q + fileName);
 					document->save(Data::FileOrigin(item->fullId()), entry.path);
 				} else if (const auto photo = media->photo()) {
 					entry.photo = photo->createMediaView();
@@ -85,7 +104,7 @@ private:
 		for (const auto &entry : _entries) {
 			const auto item = _session->data().message(entry.id);
 			if (!item || item->isEphemeral()) { fail(); return; }
-			if (const auto media = item->media(); media && (media->ttlSeconds() || media->invoice())) {
+			if (const auto media = item->media(); !IsAllowedMedia(media)) {
 				fail(); return;
 			}
 			if (entry.document) {
@@ -112,6 +131,7 @@ private:
 				if (!input.open(QIODevice::ReadOnly)) { fail(); return; }
 				entry.voiceBytes = input.readAll();
 				if (entry.voiceBytes.size() != entry.document->owner()->size) { fail(); return; }
+				continue;
 			}
 			if (entry.photo && !entry.photo->saveToFile(entry.path)) { fail(); return; }
 			auto list = Storage::PrepareMediaList(QStringList{ entry.path },
@@ -145,7 +165,6 @@ private:
 				_session->api().sendVoiceMessage(std::move(_entries[i].voiceBytes),
 					document->voice() ? document->voice()->waveform : VoiceWaveform(), document->duration(),
 					document->isVideoMessage(), nullptr, _action);
-				++fileIndex;
 				continue;
 			}
 			auto list = Ui::PreparedList();
@@ -182,8 +201,14 @@ private:
 } // namespace
 
 bool NeedsForwardCopy(not_null<HistoryItem*> item) {
-	return ExtraFeatureEnabled(ExtraFeature::SaveProtectedMedia)
-		&& (item->forbidsForwardRaw() || !item->history()->peer->allowsForwardingRaw());
+	if (!ExtraFeatureEnabled(ExtraFeature::SaveProtectedMedia)) {
+		return false;
+	}
+	const auto media = item->media();
+	const auto hasTtlMedia = media && media->ttlSeconds();
+	return item->forbidsForwardRaw()
+		|| !item->history()->peer->allowsForwardingRaw()
+		|| hasTtlMedia;
 }
 
 void ForwardCopy(not_null<Main::Session*> session, Data::ResolvedForwardDraft draft,

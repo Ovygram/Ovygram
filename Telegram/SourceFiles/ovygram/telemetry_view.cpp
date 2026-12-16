@@ -4,7 +4,9 @@
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "styles/palette.h"
 #include "styles/style_layers.h"
 #include "styles/style_plugin_management.h"
 
@@ -17,15 +19,41 @@ void AddDiagnosticsRows(
 		not_null<Ui::VerticalLayout*> layout,
 		QString id,
 		bool enabled,
-		Fn<void(bool)> setEnabled,
+		Fn<bool(bool)> setEnabled,
 		Fn<void()> preview) {
 	const auto toggle = layout->add(object_ptr<Ui::SettingsButton>(
 		layout,
 		TrValue(u"Send usage statistics and diagnostics"_q, u"Отправлять статистику и диагностику"_q),
 		st::settingsPluginSettingRow));
 	toggle->setAllowTextLines(2);
-	toggle->toggleOn(rpl::single(enabled));
-	toggle->toggledChanges() | rpl::on_next(std::move(setEnabled), toggle->lifetime());
+	const auto state = toggle->lifetime().make_state<rpl::variable<bool>>(enabled);
+	const auto syncing = toggle->lifetime().make_state<bool>(false);
+	toggle->toggleOn(state->value());
+	const auto saveErrorWrap = layout->add(object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
+		layout,
+		object_ptr<Ui::FlatLabel>(layout, Tr(
+			u"Could not save diagnostics setting to disk."_q,
+			u"Не удалось сохранить настройку диагностики на диск."_q),
+			st::settingsPluginCardMeta),
+		st::settingsPluginTextMargin), style::al_justify);
+	saveErrorWrap->entity()->setTextColorOverride(st::attentionButtonFg->c);
+	saveErrorWrap->hide(anim::type::instant);
+	toggle->toggledChanges() | rpl::on_next([=, setEnabled = std::move(setEnabled)](bool value) {
+		if (*syncing) {
+			return;
+		}
+		if (setEnabled && !setEnabled(value)) {
+			saveErrorWrap->show(anim::type::normal);
+			*syncing = true;
+			state->force_assign(!value);
+			*syncing = false;
+			return;
+		}
+		saveErrorWrap->hide(anim::type::normal);
+		*syncing = true;
+		*state = value;
+		*syncing = false;
+	}, toggle->lifetime());
 
 	layout->add(object_ptr<Ui::FlatLabel>(layout, Tr(
 		u"Ovygram sends your installation ID, app version, platform, openings and failure events to help measure usage and fix issues."_q,

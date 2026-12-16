@@ -228,11 +228,34 @@ bool Eligible(not_null<HistoryItem*> item) {
 }
 
 void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
-		PeerId target, MsgId topic, QString alertText, bool resolveTopic) {
+		QString ruleId, PeerId target, MsgId topic, bool resolveTopic) {
 	const auto item = owner->data().message(key);
 	const auto peer = owner->data().peerLoaded(target);
 	if (!item || !Eligible(item) || !item->allowsForward() || item->isEphemeral()
 			|| !peer || peer->starsPerMessage() || ChatListFilter::Locked(peer)) {
+		return;
+	}
+	const auto text = item->originalText().text;
+	if (text.startsWith(u"Keyword match · "_q) || text.startsWith(u"Совпадение · "_q)) {
+		return;
+	}
+	const auto rule = Rules(*owner).value(ruleId).toObject();
+	const auto mode = rule.value("mode").toInt();
+	if (rule.isEmpty() || !mode || !rule.value("enabled").toBool()) {
+		return;
+	}
+	const auto currentTarget = (mode == 1) ? owner->user()->id
+		: PeerId(rule.value("target").toString().toULongLong());
+	const auto currentTopic = MsgId(rule.value("topic").toString().toLongLong());
+	const auto sourceId = item->history()->peer->id;
+	const auto sourceTopic = item->topicRootId();
+	if (currentTarget != target || currentTopic != topic
+			|| (target == sourceId && topic == sourceTopic)
+			|| !MatchesChat(rule, sourceId.value)) {
+		return;
+	}
+	const auto matched = MatchedKeyword(rule, text);
+	if (matched.isEmpty()) {
 		return;
 	}
 	const auto history = owner->data().history(peer);
@@ -240,7 +263,7 @@ void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
 	if (topic && !resolved) {
 		if (const auto forum = peer->forum(); forum && resolveTopic) {
 			forum->requestTopic(topic, crl::guard(owner.get(), [=] {
-				SendAlert(owner, key, target, topic, alertText, false);
+				SendAlert(owner, key, ruleId, target, topic, false);
 			}));
 		}
 		return;
@@ -253,7 +276,7 @@ void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
 	action.clearDraft = false;
 	action.replyTo.topicRootId = topic;
 	auto message = Api::MessageToSend(action);
-	message.textWithTags.text = alertText;
+	message.textWithTags.text = BuildAlertText(rule, item, matched);
 	message.webPage.removed = true;
 	owner->api().sendMessage(std::move(message));
 }
@@ -344,8 +367,9 @@ void Deliver(not_null<HistoryItem*> item) {
 	const auto sourceTopic = item->topicRootId();
 	const auto rules = Rules(session);
 	auto sent = base::flat_set<std::pair<PeerId, MsgId>>();
-	for (const auto &value : rules) {
-		const auto rule = value.toObject();
+	for (auto it = rules.constBegin(); it != rules.constEnd(); ++it) {
+		const auto ruleId = it.key();
+		const auto rule = it.value().toObject();
 		const auto mode = rule.value("mode").toInt();
 		if (!mode || !rule.value("enabled").toBool() || !MatchesChat(rule, sourceId.value)) {
 			continue;
@@ -362,9 +386,8 @@ void Deliver(not_null<HistoryItem*> item) {
 			continue;
 		}
 		const auto key = item->fullId();
-		const auto alertText = BuildAlertText(rule, item, matched);
 		crl::on_main(&session, [=, owner = &session] {
-			SendAlert(owner, key, target, topic, alertText, true);
+			SendAlert(owner, key, ruleId, target, topic, true);
 		});
 	}
 }

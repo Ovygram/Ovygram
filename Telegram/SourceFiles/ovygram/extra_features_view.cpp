@@ -28,6 +28,7 @@
 #include "ui/wrap/vertical_layout.h"
 
 #include <QtCore/QDateTime>
+#include <QtGui/QAccessible>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPainterPath>
 
@@ -117,6 +118,37 @@ QString FeatureHelp(ExtraFeature feature) {
 	}
 }
 
+class SplitToggleButton final : public Ui::SettingsButton {
+public:
+	SplitToggleButton(QWidget *parent, const style::SettingsButton &st)
+	: Ui::SettingsButton(parent, nullptr, st) {
+	}
+
+	void setChecked(bool checked) {
+		if (_checked != checked) {
+			_checked = checked;
+			accessibilityStateChanged({ .checked = true });
+		}
+	}
+
+	QString accessibilityName() override {
+		return accessibleName();
+	}
+
+	Ui::AccessibilityState accessibilityState() const override {
+		return { .checkable = true, .checked = _checked };
+	}
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Role::Switch;
+	}
+#endif
+
+private:
+	bool _checked = false;
+};
+
 class SplitToggleRow final : public Ui::RpWidget {
 public:
 	SplitToggleRow(
@@ -135,7 +167,7 @@ private:
 	not_null<Ui::SettingsButton*> _main;
 	not_null<Ui::FlatLabel*> _subtitle;
 	not_null<Ui::RpWidget*> _separator;
-	not_null<Ui::SettingsButton*> _toggle;
+	not_null<SplitToggleButton*> _toggle;
 	Ui::ToggleView _toggleView;
 	not_null<Ui::RpWidget*> _toggleCanvas;
 	bool _checked = false;
@@ -159,9 +191,8 @@ SplitToggleRow::SplitToggleRow(
 	std::move(subtitle),
 	st::ovygramMessageInfoCaption))
 , _separator(Ui::CreateChild<Ui::RpWidget>(this))
-, _toggle(Ui::CreateChild<Ui::SettingsButton>(
+, _toggle(Ui::CreateChild<SplitToggleButton>(
 	this,
-	nullptr,
 	st::settingsPluginSettingRow))
 , _toggleView(
 	st::settingsPluginSwitch,
@@ -193,6 +224,7 @@ SplitToggleRow::SplitToggleRow(
 
 	std::move(toggled) | rpl::on_next([this](bool value) {
 		_checked = value;
+		_toggle->setChecked(value);
 		_toggleView.setChecked(value, anim::type::normal);
 	}, lifetime());
 	_toggleView.finishAnimating();

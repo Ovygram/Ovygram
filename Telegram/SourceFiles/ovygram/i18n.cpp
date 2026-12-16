@@ -224,18 +224,23 @@ QString TrCount(
 		QStringView ruFew,
 		QStringView ruMany) {
 	const auto absCount = std::abs(count);
+	const auto format = [&](QStringView tmpl) {
+		return tmpl.contains(QStringLiteral("%1"))
+			? tmpl.toString().arg(count)
+			: tmpl.toString();
+	};
 	if (!I18n::IsRussian()) {
-		return (absCount == 1 ? enOne : enOther).toString();
+		return format(absCount == 1 ? enOne : enOther);
 	}
 	const auto mod100 = absCount % 100;
 	const auto mod10 = absCount % 10;
 	if (mod10 == 1 && mod100 != 11) {
-		return ruOne.toString();
+		return format(ruOne);
 	}
 	if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-		return ruFew.toString();
+		return format(ruFew);
 	}
-	return ruMany.toString();
+	return format(ruMany);
 }
 
 } // namespace Ovygram

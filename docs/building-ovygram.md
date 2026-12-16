@@ -1,9 +1,10 @@
 # Building Ovygram for Windows and Linux x64
 
 Most of this document applies to Windows; the Linux differences are in the
-[Linux x64](#linux-x64) section. This document describes the preparation for a
-future build. The new SDK 2 version has not yet been compiled or validated in a
-finished client.
+[Linux x64](#linux-x64) section. Ovygram ships with an out-of-process Python
+plugin host (canonical SDK version is defined in
+`Telegram/PluginSDK/ovygram_package.py`, currently SDK 7). See `SECURITY.md`
+for the current per-platform isolation boundaries.
 
 ## Tools and dependencies
 

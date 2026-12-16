@@ -194,6 +194,9 @@ private:
 	base::flat_set<FullMsgId> _hiddenRequested;
 	rpl::event_stream<> _hiddenRowsChanged;
 	int _hiddenPending = 0;
+	bool _hiddenFailed = false;
+	mtpRequestId _hiddenRequestId = 0;
+	std::unique_ptr<Ui::FlatButton> _hiddenRetryButton;
 #endif
 	void setupClearButton();
 	void setupTranslateBar();

@@ -47,6 +47,7 @@ private:
 	void layoutItems();
 	void ensureSelectedVisible();
 	[[nodiscard]] int avatarsTotalWidth() const;
+	[[nodiscard]] int reservedLabelWidth() const;
 	[[nodiscard]] int avatarsViewportWidth() const;
 	[[nodiscard]] int maxScrollLeft() const;
 	[[nodiscard]] QColor backgroundColor() const;
@@ -58,6 +59,7 @@ private:
 	Fn<void(uint64)> _onSelect;
 	const style::color *_bgOverride = nullptr;
 	int _scrollLeft = 0;
+	bool _needsEnsureSelected = true;
 
 };
 

@@ -16,6 +16,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/extra_features.h"
+#endif
 
 FileClickHandler::FileClickHandler(FullMsgId context)
 : _context(context) {
@@ -82,7 +85,14 @@ void DocumentSaveClickHandler::Save(
 	}
 
 	const auto toCache = (mode == Mode::ToCacheOrFile && data->saveToCache());
-	if (data->forbidsFileSave() && !(toCache && data->isVideoMessage())) {
+	const auto allowProtectedSave = false
+#ifdef OVYGRAM_ENABLED
+		|| Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::SaveProtectedMedia)
+#endif
+		;
+	if (data->forbidsFileSave()
+		&& !allowProtectedSave
+		&& !(toCache && data->isVideoMessage())) {
 		return;
 	}
 	if (toCache) {

@@ -200,12 +200,6 @@ void AddInstalledRow(
 		delta->text, u"%1   %2 →"_q.arg(id, previous), TechnicalTextStyle()));
 	current->setSelectable(true);
 	auto target = object_ptr<Ui::FlatLabel>(delta, targetVersion, TechnicalTextStyle());
-	const auto rawTarget = target.data();
-	const auto updateTargetColor = [=] {
-		rawTarget->setTextColorOverride(PluginTrustColor(u"verified"_q));
-	};
-	updateTargetColor();
-	style::PaletteChanged() | rpl::on_next(updateTargetColor, rawTarget->lifetime());
 	delta->setTrailing(std::move(target));
 	line->text->add(std::move(delta), style::al_justify);
 	line->text->add(object_ptr<Ui::FlatLabel>(line->text,

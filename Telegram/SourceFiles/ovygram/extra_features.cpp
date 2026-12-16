@@ -3,6 +3,7 @@
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/data_document.h"
 #include "history/history_item.h"
 #include "data/data_media_types.h"
 #include "ovygram/time_format.h"
@@ -152,11 +153,10 @@ bool CanSaveProtectedMedia(HistoryItem *item) {
 		return false;
 	}
 	const auto media = item->media();
-	return media
-		&& (media->photo() || media->document())
-		&& !item->isEphemeral()
-		&& !media->ttlSeconds()
-		&& !media->invoice();
+	if (!media || item->isEphemeral() || media->invoice()) {
+		return false;
+	}
+	return media->photo() || media->document();
 }
 
 } // namespace Ovygram

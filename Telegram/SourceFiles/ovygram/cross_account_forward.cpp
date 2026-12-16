@@ -91,19 +91,17 @@ struct TargetRef {
 	}
 	const auto history = session->data().history(peer);
 	if (ref.topicRootId) {
-		if (const auto forum = history->asForum()) {
-			if (const auto topic = forum->topicFor(ref.topicRootId)) {
-				return topic;
-			}
-		}
+		const auto forum = history->asForum();
+		return forum ? forum->topicFor(ref.topicRootId) : nullptr;
 	}
 	if (ref.monoforumPeerId) {
-		if (const auto monoforum = peer->monoforum()) {
-			if (const auto sublistPeer = session->data().peerLoaded(
-					ref.monoforumPeerId)) {
-				return monoforum->sublist(sublistPeer);
-			}
+		const auto monoforum = peer->monoforum();
+		if (!monoforum) {
+			return nullptr;
 		}
+		const auto sublistPeer = session->data().peerLoaded(
+			ref.monoforumPeerId);
+		return sublistPeer ? monoforum->sublist(sublistPeer) : nullptr;
 	}
 	return history;
 }
@@ -234,6 +232,7 @@ struct PreparedDocData {
 	bool spoiler = false;
 	bool invertCaption = false;
 	bool isVoice = false;
+	bool isVideoMessage = false;
 	VoiceWaveform voiceWaveform;
 	crl::time voiceDuration = 0;
 };
@@ -393,6 +392,7 @@ private:
 		if (username.isEmpty()) {
 			return false;
 		}
+		const auto expectedPeerId = firstPeer->id;
 		const auto self = shared_from_this();
 		target->api().request(MTPcontacts_ResolveUsername(
 			MTP_flags(0),
@@ -406,8 +406,12 @@ private:
 			}
 			strongTarget->data().processUsers(result.data().vusers());
 			strongTarget->data().processChats(result.data().vchats());
-			const auto resolved = strongTarget->data().peerLoaded(
-				peerFromMTP(result.data().vpeer()));
+			const auto resolvedId = peerFromMTP(result.data().vpeer());
+			if (resolvedId != expectedPeerId) {
+				self->startCopyAndResend();
+				return;
+			}
+			const auto resolved = strongTarget->data().peerLoaded(resolvedId);
 			if (const auto targetChannel = resolved ? resolved->asChannel() : nullptr) {
 				self->sendNativeChannelForward(strongTarget, targetChannel, mtpIds);
 			} else {
@@ -423,14 +427,20 @@ private:
 			not_null<Main::Session*> target,
 			not_null<ChannelData*> fromChannel,
 			const QVector<MTPint> &mtpIds) {
-		auto resolvedTargets = std::vector<not_null<Data::Thread*>>();
+		auto resolvedTargets = std::vector<std::pair<not_null<Data::Thread*>, TargetRef>>();
 		resolvedTargets.reserve(_targets.size());
+		auto unresolvedCount = 0;
 		for (const auto &ref : _targets) {
 			if (const auto thread = ResolveTarget(target, ref)) {
-				resolvedTargets.push_back(thread);
+				resolvedTargets.emplace_back(thread, ref);
+			} else {
+				++unresolvedCount;
 			}
 		}
 		if (resolvedTargets.empty()) {
+			ShowToast(_show, Tr(
+				u"Selected chat or topic is no longer available.",
+				u"Выбранный чат или тема больше недоступны."));
 			finish(false);
 			return;
 		}
@@ -454,17 +464,18 @@ private:
 
 		struct NativeBatch {
 			int remaining = 0;
-			bool anySucceeded = false;
-			bool shouldFallback = false;
-			bool commentSent = false;
+			int failedCount = 0;
+			std::vector<TargetRef> succeededTargets;
+			std::vector<TargetRef> fallbackTargets;
 			QString hardError;
 		};
 		const auto batch = std::make_shared<NativeBatch>();
 		batch->remaining = int(resolvedTargets.size());
+		batch->failedCount = unresolvedCount;
 		const auto self = shared_from_this();
 
 		auto remainingStars = _options.starsApproved;
-		for (const auto &thread : resolvedTargets) {
+		for (const auto &[thread, threadRef] : resolvedTargets) {
 			const auto peer = thread->peer();
 			const auto history = thread->owningHistory();
 			const auto topicRootId = thread->topicRootId();
@@ -494,7 +505,6 @@ private:
 				value = base::RandomValue<MTPlong>();
 			}
 
-			const auto threadRef = MakeTargetRef(thread);
 			target->api().request(MTPmessages_ForwardMessages(
 				MTP_flags(flags),
 				fromChannel->input(),
@@ -526,9 +536,13 @@ private:
 						}
 					}
 				}
-				batch->anySucceeded = true;
+				batch->succeededTargets.push_back(threadRef);
 				if (--batch->remaining == 0) {
-					self->finishNativeBatch(batch->anySucceeded, batch->shouldFallback, batch->hardError);
+					self->finishNativeBatch(
+						std::move(batch->succeededTargets),
+						std::move(batch->fallbackTargets),
+						batch->failedCount,
+						batch->hardError);
 				}
 			}).fail([=](const MTP::Error &error) {
 				const auto type = error.type();
@@ -537,34 +551,59 @@ private:
 					|| type.startsWith(u"SLOWMODE_WAIT_"_q)
 					|| type == u"USER_IS_BLOCKED"_q) {
 					batch->hardError = type;
+					++batch->failedCount;
 				} else {
-					batch->shouldFallback = true;
+					batch->fallbackTargets.push_back(threadRef);
 				}
 				if (--batch->remaining == 0) {
-					self->finishNativeBatch(batch->anySucceeded, batch->shouldFallback, batch->hardError);
+					self->finishNativeBatch(
+						std::move(batch->succeededTargets),
+						std::move(batch->fallbackTargets),
+						batch->failedCount,
+						batch->hardError);
 				}
 			}).send();
 		}
 	}
 
-	void finishNativeBatch(bool anySucceeded, bool shouldFallback, const QString &hardError) {
-		if (anySucceeded) {
-			ShowToast(_show, FormatSuccessToast(_targets, _targetAccountName));
-			finish(true);
-			return;
-		}
-		if (!hardError.isEmpty()) {
-			ShowToast(_show, Tr(
-				u"Could not forward: %1",
-				u"Не удалось переслать: %1").arg(hardError));
-			finish(false);
-			return;
-		}
-		if (shouldFallback) {
+	void finishNativeBatch(
+			std::vector<TargetRef> succeededTargets,
+			std::vector<TargetRef> fallbackTargets,
+			int failedCount,
+			const QString &hardError) {
+		if (!fallbackTargets.empty()) {
+			_nativeSucceededTargets = std::move(succeededTargets);
+			_failedTargetCount += failedCount;
+			_targets = std::move(fallbackTargets);
 			startCopyAndResend();
 			return;
 		}
-		finish(false);
+		if (succeededTargets.empty()) {
+			if (!hardError.isEmpty()) {
+				ShowToast(_show, Tr(
+					u"Could not forward: %1",
+					u"Не удалось переслать: %1").arg(hardError));
+			} else {
+				ShowToast(_show, Tr(
+					u"Could not forward messages.",
+					u"Не удалось переслать сообщения."));
+			}
+			finish(false);
+			return;
+		}
+		if (failedCount > 0) {
+			const auto total = int(succeededTargets.size()) + failedCount;
+			ShowToast(_show, Tr(
+				u"Forwarded to %1 of %2 chats (%3)",
+				u"Переслано в %1 из %2 чатов (%3)")
+				.arg(succeededTargets.size())
+				.arg(total)
+				.arg(_targetAccountName));
+			finish(true);
+			return;
+		}
+		ShowToast(_show, FormatSuccessToast(succeededTargets, _targetAccountName));
+		finish(true);
 	}
 
 	void startCopyAndResend() {
@@ -637,19 +676,22 @@ private:
 				u"Подготовка медиа для «%1»...").arg(_targetAccountName));
 		}
 
-		// Send optional user comment first (matching Telegram's forward order).
-		if (!_comment.text.isEmpty()) {
-			for (const auto &ref : _targets) {
-				if (const auto thread = ResolveTarget(target, ref)) {
-					auto msg = Api::MessageToSend(Api::SendAction(thread, _options));
-					msg.textWithTags = _comment;
-					msg.action.clearDraft = false;
-					target->api().sendMessage(std::move(msg));
-				}
+		processNextEntry();
+	}
+
+	void sendCommentIfNeeded(not_null<Main::Session*> target) {
+		if (_commentSent || _comment.text.isEmpty()) {
+			return;
+		}
+		_commentSent = true;
+		for (const auto &ref : _targets) {
+			if (const auto thread = ResolveTarget(target, ref)) {
+				auto msg = Api::MessageToSend(Api::SendAction(thread, _options));
+				msg.textWithTags = _comment;
+				msg.action.clearDraft = false;
+				target->api().sendMessage(std::move(msg));
 			}
 		}
-
-		processNextEntry();
 	}
 
 	void processNextEntry() {
@@ -660,7 +702,27 @@ private:
 			return;
 		}
 		if (_queue.empty()) {
-			ShowToast(_show, FormatSuccessToast(_targets, _targetAccountName));
+			if (_sentUnits == 0 && _nativeSucceededTargets.empty()) {
+				ShowToast(_show, _hadMissingTarget
+					? Tr(
+						u"Selected chat or topic is no longer available.",
+						u"Выбранный чат или тема больше недоступны.")
+					: Tr(
+						u"Could not forward messages.",
+						u"Не удалось переслать сообщения."));
+				finish(false);
+				return;
+			}
+			if (_failedUnits > 0 || _failedTargetCount > 0 || _hadMissingTarget) {
+				ShowToast(_show, Tr(
+					u"Forwarded partially (%1)",
+					u"Переслано частично (%1)").arg(_targetAccountName));
+				finish(true);
+				return;
+			}
+			auto allTargets = _nativeSucceededTargets;
+			allTargets.insert(allTargets.end(), _targets.begin(), _targets.end());
+			ShowToast(_show, FormatSuccessToast(allTargets, _targetAccountName));
 			finish(true);
 			return;
 		}
@@ -674,6 +736,7 @@ private:
 		}
 		const auto item = source->data().message(entry.itemIds.front());
 		if (!item) {
+			++_failedUnits;
 			processNextEntry();
 			return;
 		}
@@ -714,12 +777,7 @@ private:
 			const auto self = shared_from_this();
 			downloadPhoto(source, photo, itemId, [=](QImage image, QByteArray bytes) {
 				if (image.isNull() && bytes.isEmpty()) {
-					if (!caption.text.isEmpty()) {
-						auto fallback = PreparedUnit();
-						fallback.kind = PreparedUnit::Kind::Text;
-						fallback.text = caption;
-						self->sendPreparedUnit(fallback);
-					}
+					++self->_failedUnits;
 					self->processNextEntry();
 					return;
 				}
@@ -754,12 +812,13 @@ private:
 			const auto spoiler = media->hasSpoiler();
 			const auto invertCaption = item->invertMedia();
 			const auto isVoice = doc->isVoiceMessage();
+			const auto isVideoMessage = doc->isVideoMessage();
 			const auto waveform = (isVoice && doc->voice())
 				? doc->voice()->waveform
 				: VoiceWaveform();
 			const auto duration = doc->duration();
 			const auto sendType = (doc->isVideoFile()
-					|| doc->isVideoMessage()
+					|| isVideoMessage
 					|| doc->isAnimation()
 					|| doc->isGifv())
 				? SendMediaType::Photo
@@ -768,12 +827,7 @@ private:
 			const auto self = shared_from_this();
 			downloadDocument(source, doc, itemId, [=](QString filePath) {
 				if (filePath.isEmpty()) {
-					if (!caption.text.isEmpty()) {
-						auto fallback = PreparedUnit();
-						fallback.kind = PreparedUnit::Kind::Text;
-						fallback.text = caption;
-						self->sendPreparedUnit(fallback);
-					}
+					++self->_failedUnits;
 					self->processNextEntry();
 					return;
 				}
@@ -788,6 +842,7 @@ private:
 					.spoiler = spoiler,
 					.invertCaption = invertCaption,
 					.isVoice = isVoice,
+					.isVideoMessage = isVideoMessage,
 					.voiceWaveform = waveform,
 					.voiceDuration = duration,
 				};
@@ -892,12 +947,17 @@ private:
 			unit.albumMediaType = state->hasMediaType
 				? SendMediaType::Photo
 				: SendMediaType::File;
+			auto missingAny = false;
 			for (auto &slot : state->items) {
 				if (slot.has_value()) {
 					unit.albumItems.push_back(std::move(*slot));
+				} else {
+					missingAny = true;
 				}
 			}
-			if (!unit.albumItems.empty()) {
+			if (missingAny || unit.albumItems.empty()) {
+				++self->_failedUnits;
+			} else {
 				self->sendPreparedUnit(unit);
 			}
 			self->processNextEntry();
@@ -987,6 +1047,7 @@ private:
 				? item->media()->document()
 				: nullptr;
 			if (!sourceDoc) {
+				++self->_failedUnits;
 				self->processNextEntry();
 				return;
 			}
@@ -1010,6 +1071,8 @@ private:
 						textUnit.kind = PreparedUnit::Kind::Text;
 						textUnit.text = { unit.stickerAlt, {} };
 						self->sendPreparedUnit(textUnit);
+					} else {
+						++self->_failedUnits;
 					}
 					self->processNextEntry();
 				});
@@ -1044,13 +1107,23 @@ private:
 				fallbackDownload();
 				return;
 			}
+			self->sendCommentIfNeeded(strongTarget);
+			auto queuedAny = false;
 			for (const auto &ref : self->_targets) {
 				if (const auto thread = ResolveTarget(strongTarget, ref)) {
 					auto message = Api::MessageToSend(
 						Api::SendAction(thread, self->_options));
 					message.action.clearDraft = false;
 					Api::SendExistingDocument(std::move(message), matched);
+					queuedAny = true;
+				} else {
+					self->_hadMissingTarget = true;
 				}
+			}
+			if (queuedAny) {
+				++self->_sentUnits;
+			} else {
+				++self->_failedUnits;
 			}
 			self->processNextEntry();
 		}).fail([=](const MTP::Error &) {
@@ -1092,31 +1165,39 @@ private:
 
 		struct WaitState {
 			std::shared_ptr<Data::PhotoMedia> view;
+			Fn<void(QImage, QByteArray)> done;
 			rpl::lifetime lifetime;
 			base::Timer timeout;
 			bool finished = false;
 		};
 		const auto wait = std::make_shared<WaitState>();
 		wait->view = view;
+		wait->done = std::move(done);
 		const auto self = shared_from_this();
 
-		auto complete = [=](QImage image, QByteArray bytes) {
+		auto complete = [wait](QImage image, QByteArray bytes) {
 			if (wait->finished) {
 				return;
 			}
 			wait->finished = true;
+			const auto keepAlive = wait;
+			auto cb = base::take(wait->done);
 			wait->timeout.cancel();
+			wait->timeout.setCallback(nullptr);
 			wait->lifetime.destroy();
-			done(std::move(image), std::move(bytes));
+			wait->view.reset();
+			if (cb) {
+				cb(std::move(image), std::move(bytes));
+			}
 		};
 
-		wait->timeout.setCallback([=] {
+		wait->timeout.setCallback([complete] {
 			complete({}, {});
 		});
 		wait->timeout.callOnce(kDownloadTimeout);
 
 		source->downloaderTaskFinished(
-		) | rpl::on_next([=] {
+		) | rpl::on_next_done([=] {
 			if (!self->_sourceSession) {
 				complete({}, {});
 				return;
@@ -1126,6 +1207,8 @@ private:
 			} else if (photo->failed(Data::PhotoSize::Large)) {
 				complete({}, {});
 			}
+		}, [=] {
+			complete({}, {});
 		}, wait->lifetime);
 	}
 
@@ -1202,31 +1285,39 @@ private:
 
 		struct WaitState {
 			std::shared_ptr<Data::DocumentMedia> view;
+			Fn<void(QString)> done;
 			rpl::lifetime lifetime;
 			base::Timer timeout;
 			bool finished = false;
 		};
 		const auto wait = std::make_shared<WaitState>();
 		wait->view = view;
+		wait->done = std::move(done);
 		const auto self = shared_from_this();
 
-		auto complete = [=](QString path) {
+		auto complete = [wait](QString path) {
 			if (wait->finished) {
 				return;
 			}
 			wait->finished = true;
+			const auto keepAlive = wait;
+			auto cb = base::take(wait->done);
 			wait->timeout.cancel();
+			wait->timeout.setCallback(nullptr);
 			wait->lifetime.destroy();
-			done(std::move(path));
+			wait->view.reset();
+			if (cb) {
+				cb(std::move(path));
+			}
 		};
 
-		wait->timeout.setCallback([=] {
+		wait->timeout.setCallback([complete] {
 			complete(QString());
 		});
 		wait->timeout.callOnce(kDownloadTimeout);
 
 		source->downloaderTaskFinished(
-		) | rpl::on_next([=] {
+		) | rpl::on_next_done([=] {
 			if (!self->_sourceSession) {
 				complete(QString());
 				return;
@@ -1236,19 +1327,25 @@ private:
 			} else if (!doc->loading() || doc->cancelled()) {
 				complete(QString());
 			}
+		}, [=] {
+			complete(QString());
 		}, wait->lifetime);
 	}
 
 	void sendPreparedUnit(const PreparedUnit &unit) {
 		const auto target = _targetSession.get();
 		if (!target) {
+			++_failedUnits;
 			return;
 		}
+		auto queuedAny = false;
 		for (const auto &ref : _targets) {
 			const auto thread = ResolveTarget(target, ref);
 			if (!thread) {
+				_hadMissingTarget = true;
 				continue;
 			}
+			sendCommentIfNeeded(target);
 			auto action = Api::SendAction(thread, _options);
 			action.clearDraft = false;
 
@@ -1261,6 +1358,7 @@ private:
 				msg.textWithTags = unit.text;
 				msg.webPage = unit.webPage;
 				target->api().sendMessage(std::move(msg));
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Photo: {
@@ -1281,10 +1379,11 @@ private:
 					SendMediaType::Photo,
 					nullptr,
 					action);
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Document: {
-				if (unit.document.isVoice) {
+				if (unit.document.isVoice || unit.document.isVideoMessage) {
 					auto file = QFile(unit.document.filePath);
 					if (file.open(QIODevice::ReadOnly)) {
 						auto bytes = file.readAll();
@@ -1294,7 +1393,7 @@ private:
 								std::move(bytes),
 								unit.document.voiceWaveform,
 								unit.document.voiceDuration,
-								false,
+								unit.document.isVideoMessage,
 								nullptr,
 								action);
 							if (!unit.document.caption.text.isEmpty()) {
@@ -1302,6 +1401,7 @@ private:
 								captionMsg.textWithTags = unit.document.caption;
 								target->api().sendMessage(std::move(captionMsg));
 							}
+							queuedAny = true;
 							break;
 						}
 					}
@@ -1325,6 +1425,7 @@ private:
 					unit.document.mediaType,
 					nullptr,
 					action);
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Album: {
@@ -1369,6 +1470,7 @@ private:
 					unit.albumMediaType,
 					album,
 					action);
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Contact: {
@@ -1377,10 +1479,12 @@ private:
 					unit.contact.firstName,
 					unit.contact.lastName,
 					action);
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Location: {
 				Api::SendLocation(action, unit.lat, unit.lon);
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Poll: {
@@ -1404,6 +1508,7 @@ private:
 						action,
 						[] {},
 						[](bool) {});
+					queuedAny = true;
 				}
 			} break;
 
@@ -1411,11 +1516,17 @@ private:
 				auto msg = Api::MessageToSend(action);
 				msg.textWithTags = { unit.diceEmoji, {} };
 				Api::SendDice(msg);
+				queuedAny = true;
 			} break;
 
 			case PreparedUnit::Kind::Sticker:
 				break;
 			}
+		}
+		if (queuedAny) {
+			++_sentUnits;
+		} else {
+			++_failedUnits;
 		}
 	}
 
@@ -1437,6 +1548,12 @@ private:
 	std::optional<TimeId> _videoTimestamp;
 	Fn<void()> _done;
 	std::deque<RawEntry> _queue;
+	std::vector<TargetRef> _nativeSucceededTargets;
+	int _sentUnits = 0;
+	int _failedUnits = 0;
+	int _failedTargetCount = 0;
+	bool _hadMissingTarget = false;
+	bool _commentSent = false;
 
 };
 

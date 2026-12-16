@@ -575,7 +575,7 @@ class Element:
         """Calls callback() on click. With replace=True Telegram's own action
         is not run."""
         if not callable(callback):
-            raise TypeError("callback должен быть функцией.")
+            raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
         runtime = self.owner.manager.runtime
         with runtime.lock:
             runtime.element_handlers[(self.owner.installation_id, self.name)] = callback
@@ -812,7 +812,7 @@ def hide_widgets(**selector):
 
 def on_widget_click(callback, replace=False, **selector):
     if not callable(callback):
-        raise TypeError("callback должен быть функцией.")
+        raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
     return WidgetRule(context(), "ui.widgets.rule", callback, action="click",
                       replace=bool(replace), selector=_selector(selector))
 
@@ -827,7 +827,7 @@ def on_key(sequence, callback, replace=False, element=None):
     if not isinstance(sequence, str) or not sequence:
         raise ValueError("Ожидается сочетание клавиш, например Ctrl+Alt+K.")
     if not callable(callback):
-        raise TypeError("callback должен быть функцией.")
+        raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
     if element is not None and element not in ELEMENTS:
         raise ValueError(f"Неизвестный элемент {element!r}.")
     return WidgetRule(context(), "ui.keys.add", callback, sequence=sequence,
@@ -899,7 +899,7 @@ def on_compose_change(callback):
     is a dict with text, cursor, selection_start and selection_end; the
     positions index state["text"]. Returns a rule with remove()."""
     if not callable(callback):
-        raise TypeError("callback должен быть функцией.")
+        raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
     return WidgetRule(context(), "ui.compose.watch", callback, enabled=True)
 
 
@@ -1191,7 +1191,7 @@ def add_menu_item(menu, text, callback, kinds=None, *, before=None, after=None, 
     "chat" (basic group), "channel" (also supergroups). The item shows from
     the next time the menu opens. Returns a rule with remove()."""
     if not callable(callback):
-        raise TypeError("callback должен быть функцией.")
+        raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
     return _add_menu_entry(menu, text, callback, kinds, when=when, **_menu_anchor(menu, before, after))
 
 
@@ -1280,7 +1280,7 @@ class MenuBuilder:
     def add_item(self, text, callback, *, before=None, after=None):
         self._check_open()
         if not callable(callback):
-            raise TypeError("callback должен быть функцией.")
+            raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
         label = _menu_text(text)
         placement = _menu_anchor(self.menu, before, after)
         action_id = _identity()
@@ -1340,7 +1340,7 @@ def on_menu_open(menu, callback, kinds=None, *, when=None):
         raise ValueError(tr("Dynamic menu providers require a popup menu.",
                             "Динамические обработчики меню доступны во всплывающих меню."))
     if not callable(callback):
-        raise TypeError("callback должен быть функцией.")
+        raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
     if inspect.iscoroutinefunction(callback):
         raise TypeError(tr("on_menu_open callback must be synchronous.",
                            "Обработчик on_menu_open должен быть синхронным."))
@@ -1511,7 +1511,7 @@ class PanelButton(WidgetRule):
     def __init__(self, panel, text, callback, *, tooltip="", width=40, priority=0,
                  enabled=True, visible=True, chat=None, kinds=None, icon=None):
         if not callable(callback):
-            raise TypeError("callback должен быть функцией.")
+            raise TypeError(tr("callback must be callable.", "callback должен быть функцией."))
         self.panel = panel
         self._chat = chat
         self._kinds = None if kinds is None else list(kinds) if not isinstance(kinds, str) else kinds

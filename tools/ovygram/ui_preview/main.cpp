@@ -1287,7 +1287,7 @@ private:
 		auto layer = object_ptr<SettingsLayer>(&_layers,
 			Ovygram::Tr(u"Diagnostics", u"Диагностика"), st::settingsPluginsLayerWidth, false);
 		Ovygram::Telemetry::AddDiagnosticsRows(layer->content(), SampleInstallationId, _telemetryEnabled,
-			[this](bool enabled) { _telemetryEnabled = enabled; }, [this] {
+			[this](bool enabled) { _telemetryEnabled = enabled; return true; }, [this] {
 				_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
 					Ovygram::Telemetry::BuildSupportBox(box, Ovygram::Tr(
 						u"Installation ID: %1\nOvygram: 0.1.1 (build 4)\nPlatform: linux-x64\nUpdate channel: stable"_q,

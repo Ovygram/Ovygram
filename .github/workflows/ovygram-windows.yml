@@ -50,8 +50,8 @@ jobs:
 
       - name: Establish report directory
         env:
-          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
-          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          TDESKTOP_API_ID: ${{ inputs.mode == 'plugins' && secrets.TDESKTOP_API_ID || '' }}
+          TDESKTOP_API_HASH: ${{ inputs.mode == 'plugins' && secrets.TDESKTOP_API_HASH || '' }}
         run: |
           New-Item -ItemType Directory -Path "$env:GITHUB_WORKSPACE/reports" -Force | Out-Null
           python control/tools/ovygram/baseline.py init --root "$env:GITHUB_WORKSPACE" --mode '${{ inputs.mode }}'
@@ -224,8 +224,8 @@ jobs:
       - name: Configure Windows build
         if: (inputs.mode == 'build' || inputs.mode == 'plugins')
         env:
-          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
-          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          TDESKTOP_API_ID: ${{ inputs.mode == 'plugins' && secrets.TDESKTOP_API_ID || '' }}
+          TDESKTOP_API_HASH: ${{ inputs.mode == 'plugins' && secrets.TDESKTOP_API_HASH || '' }}
         run: python control/tools/ovygram/baseline.py configure --root "$env:GITHUB_WORKSPACE"
 
       - name: Compile plugin integration units first
@@ -235,11 +235,18 @@ jobs:
           TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
         run: python control/tools/ovygram/baseline.py verify-integration --root "$env:GITHUB_WORKSPACE"
 
+      - name: Verify native Ed25519 update verification
+        if: inputs.mode == 'plugins'
+        env:
+          OVYGRAM_REQUIRE_NATIVE_UPDATE_VERIFY: '1'
+          OVYGRAM_UPDATE_VERIFY_BIN: ${{ github.workspace }}/TBuild/tdesktop/out/Release/OvygramUpdateVerifyTest.exe
+        run: python -m unittest control/tools/ovygram/tests/test_auto_update.py -v
+
       - name: Build baseline Telegram
         if: (inputs.mode == 'build' || inputs.mode == 'plugins')
         env:
-          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
-          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          TDESKTOP_API_ID: ${{ inputs.mode == 'plugins' && secrets.TDESKTOP_API_ID || '' }}
+          TDESKTOP_API_HASH: ${{ inputs.mode == 'plugins' && secrets.TDESKTOP_API_HASH || '' }}
         run: python control/tools/ovygram/baseline.py build --root "$env:GITHUB_WORKSPACE"
 
       - name: Verify Windows restart and update handoff

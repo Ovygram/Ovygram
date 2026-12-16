@@ -13,7 +13,7 @@ void AddDiagnosticsRows(
 	not_null<Ui::VerticalLayout*> layout,
 	QString id,
 	bool enabled,
-	Fn<void(bool)> setEnabled,
+	Fn<bool(bool)> setEnabled,
 	Fn<void()> preview);
 void BuildSupportBox(not_null<Ui::GenericBox*> box, const QString &details);
 

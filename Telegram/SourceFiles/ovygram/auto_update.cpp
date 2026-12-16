@@ -502,7 +502,6 @@ void AutoUpdate::handleManifestReply(
 	const auto body = reply->read(kMaxUpdateManifestSize + 1);
 	reply->deleteLater();
 
-	cSetLastUpdateCheck(base::unixtime::now());
 	if (netError != QNetworkReply::NoError || httpStatus != 200) {
 		LOG(("Ovygram Update Error: manifest request failed (http=%1, err=%2).")
 			.arg(httpStatus)
@@ -531,6 +530,7 @@ void AutoUpdate::handleManifestReply(
 		_channel,
 		ReadInstalledVersion());
 	if (!selected) {
+		cSetLastUpdateCheck(base::unixtime::now());
 		LOG(("Ovygram Update: client is up to date on channel '%1'.")
 			.arg(UpdateChannelName(_channel)));
 		_state = State::None;
@@ -541,6 +541,7 @@ void AutoUpdate::handleManifestReply(
 
 	if (const auto staged = VerifyStagedUpdate();
 		staged && staged->sha256 == selected->sha256) {
+		cSetLastUpdateCheck(base::unixtime::now());
 		_readyRelease = *staged;
 		_state = State::Ready;
 		_ready.fire({});
@@ -726,6 +727,7 @@ void AutoUpdate::handleDownloadFinished(QPointer<QNetworkReply> reply) {
 		return;
 	}
 
+	cSetLastUpdateCheck(base::unixtime::now());
 	_readyRelease = release;
 	_state = State::Ready;
 	_already = _size;

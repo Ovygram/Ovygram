@@ -28,6 +28,8 @@ START_TIMEOUT = 30
 # Seconds the client waits for plugin code before it stops the host.
 TIMEOUTS = {"load": 120, "unload": 30, "settings": 30, "settings_action": 30, "shutdown": 10,
             "client_action": 0.1, "menu_open": 0.5}
+SOFT_TIMEOUT_ACTIONS = frozenset({"menu_open"})
+MAX_PENDING_IGNORED = 4
 HOOK_TIMEOUT = 10
 MAX_ERROR = 4096
 MAX_LOG = 16384
@@ -59,6 +61,7 @@ class Session:
         self.output = []  # The last lines of the error stream.
         self.dead = False
         self.guard = None  # Of the sandbox, released after the process.
+        self.ignored_replies = set()
 
 
 class ProcessHost:
@@ -303,6 +306,29 @@ class ProcessHost:
 
     # Calls.
 
+    def _drain_ignored(self, session):
+        """Consume already-arrived replies for previous soft-timed-out calls."""
+        while session.ignored_replies:
+            try:
+                message = session.inbox.get_nowait()
+            except queue.Empty:
+                break
+            if message is None:
+                reason = self.exit_reason(session)
+                self.fail(reason)
+                raise HostError(reason)
+            if "call" in message:
+                self.answer(session, message)
+            elif message.get("reply") in session.ignored_replies:
+                session.ignored_replies.discard(message["reply"])
+            else:
+                reason = tr(
+                    "Invalid response from the plugin process.",
+                    "Некорректный ответ процесса плагинов.",
+                )
+                self.fail(reason)
+                raise HostError(reason)
+
     def call(self, action, **params):
         """Runs an action of the executor and returns its result. Raises
         HostError with the message of the plugin's exception, HookCancelled
@@ -312,6 +338,13 @@ class ProcessHost:
         if self.session is None:
             self.start()
         session = self.session
+        if session.ignored_replies:
+            self._drain_ignored(session)
+            if action in SOFT_TIMEOUT_ACTIONS and session.ignored_replies:
+                raise HostError(tr(
+                    f"Skipped {action}: previous plugin call is still finishing.",
+                    f"Пропущен {action}: предыдущий вызов плагина ещё завершается.",
+                ))
         identity = next(self.calls)
         timeout = TIMEOUTS.get(action, HOOK_TIMEOUT)
         deadline = time.monotonic() + timeout
@@ -325,6 +358,12 @@ class ProcessHost:
             try:
                 message = session.inbox.get(timeout=max(deadline - time.monotonic(), 0))
             except queue.Empty:
+                if action in SOFT_TIMEOUT_ACTIONS and len(session.ignored_replies) < MAX_PENDING_IGNORED:
+                    session.ignored_replies.add(identity)
+                    raise HostError(tr(
+                        f"Plugins did not respond within {timeout} s ({action}).",
+                        f"Плагины не ответили за {timeout} с ({action}).",
+                    )) from None
                 reason = tr(
                     f"Plugins did not respond within {timeout} s ({action}). The plugin process was stopped.",
                     f"Плагины не ответили за {timeout} с ({action}). Процесс плагинов остановлен.",
@@ -337,6 +376,8 @@ class ProcessHost:
                 raise HostError(reason)
             if "call" in message:
                 self.answer(session, message)
+            elif message.get("reply") in session.ignored_replies:
+                session.ignored_replies.discard(message["reply"])
             elif message.get("reply") == identity:
                 if "error" in message:
                     text = _text(message["error"], MAX_ERROR) or tr("Plugin error.", "Ошибка плагина.")

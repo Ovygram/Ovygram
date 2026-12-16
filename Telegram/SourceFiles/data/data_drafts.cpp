@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_page.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "ovygram/extra_features.h"
 #include "storage/localstorage.h"
 #include "ui/widgets/fields/input_field.h"
 
@@ -191,7 +192,10 @@ void ApplyPeerCloudDraft(
 		const auto previous = history->cloudDraft(
 			topicRootId,
 			monoforumPeerId);
-		if (previous && !previous->hasRichMessage()) {
+		const auto keepLocal = Ovygram::ExtraFeatureEnabled(
+				Ovygram::ExtraFeature::LocalDrafts)
+			&& !DraftIsNull(history->localDraft(topicRootId, monoforumPeerId));
+		if (previous && !previous->hasRichMessage() && !keepLocal) {
 			history->clearLocalDraft(topicRootId, monoforumPeerId);
 		}
 	}

@@ -487,7 +487,10 @@ class Runtime:
         menu_ctx = _menu_context(menu_name, value)
         entries = {}
         menu_actions = {}
+        budget_deadline = time.monotonic() + 0.35
         for rule_id in rules:
+            if time.monotonic() >= budget_deadline:
+                break
             with self.lock:
                 registered = self.widget_rules.get(rule_id)
             if registered is None:

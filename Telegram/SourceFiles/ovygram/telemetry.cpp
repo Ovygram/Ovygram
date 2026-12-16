@@ -48,11 +48,42 @@ QString CrashMarkerPath() {
 }
 #endif // TDESKTOP_DISABLE_CRASH_REPORTS
 
-QJsonObject Read() {
-	auto file = QFile(FilePath());
-	return file.open(QIODevice::ReadOnly)
-		? QJsonDocument::fromJson(file.read(128 * 1024)).object()
-		: QJsonObject();
+struct ReadResult {
+	enum class Status {
+		Missing,
+		Ok,
+		Invalid,
+	};
+	Status status = Status::Missing;
+	QJsonObject object;
+};
+
+ReadResult Read() {
+	const auto path = FilePath();
+	if (!QFileInfo::exists(path)) {
+		return { ReadResult::Status::Missing, {} };
+	}
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		return { ReadResult::Status::Invalid, {} };
+	}
+	auto parseError = QJsonParseError();
+	const auto doc = QJsonDocument::fromJson(file.read(128 * 1024), &parseError);
+	if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+		return { ReadResult::Status::Invalid, {} };
+	}
+	return { ReadResult::Status::Ok, doc.object() };
+}
+
+bool EnabledFromRead(const ReadResult &read) {
+	if (read.status == ReadResult::Status::Missing) {
+		return true;
+	}
+	if (read.status != ReadResult::Status::Ok) {
+		return false;
+	}
+	const auto value = read.object.value(u"enabled"_q);
+	return value.isBool() ? value.toBool() : false;
 }
 
 QJsonObject Event(const QString &kind) {
@@ -81,17 +112,19 @@ public:
 			return;
 		}
 		_lock = std::move(lock);
-		auto data = Read();
+		const auto read = Read();
+		_enabled = EnabledFromRead(read);
+		auto data = (read.status == ReadResult::Status::Ok) ? read.object : QJsonObject();
 		_id = data.value(u"installation_id"_q).toString();
 		if (QUuid(_id).version() != QUuid::Random) {
 			_id = NewId();
-			data = QJsonObject();
+			data.remove(u"queue"_q);
+			data.remove(u"previous_exit"_q);
 		}
 		_token = data.value(u"installation_token"_q).toString();
 		if (QUuid(_token).version() != QUuid::Random) {
 			_token = NewId();
 		}
-		_enabled = data.value(u"enabled"_q).toBool(true);
 		if (_enabled) {
 #ifdef TDESKTOP_DISABLE_CRASH_REPORTS
 			confirmedPreviousCrash = confirmedPreviousCrash || QFileInfo(CrashMarkerPath()).size() > 0;
@@ -105,7 +138,9 @@ public:
 			}
 			beginSession();
 		}
-		persist();
+		if (read.status != ReadResult::Status::Invalid) {
+			persist();
+		}
 	}
 
 	void finish() {
@@ -143,17 +178,29 @@ public:
 	}
 
 	bool enabled() const {
-		return _lock ? _enabled : Read().value(u"enabled"_q).toBool(true);
+		return _lock ? _enabled : EnabledFromRead(Read());
 	}
 
 	QString id() const {
-		return _lock ? _id : Read().value(u"installation_id"_q).toString();
+		if (_lock) {
+			return _id;
+		}
+		const auto read = Read();
+		return (read.status == ReadResult::Status::Ok)
+			? read.object.value(u"installation_id"_q).toString()
+			: QString();
 	}
 
-	void setEnabled(bool enabled) {
-		if (!_lock || _enabled == enabled) {
-			return;
+	bool setEnabled(bool enabled) {
+		if (!_lock) {
+			return false;
 		}
+		if (_enabled == enabled) {
+			return persist();
+		}
+		const auto previousEnabled = _enabled;
+		const auto previousQueue = _queue;
+		const auto previousExit = _previousExit;
 		_enabled = enabled;
 		if (_enabled) {
 			beginSession();
@@ -163,14 +210,22 @@ public:
 			if (_windowOpened) {
 				append(Event(u"window_opened"_q));
 			}
-		} else {
-			stopTransport();
-			disarmCrashMarker();
-			_queue = QJsonArray();
-			_previousExit = QJsonObject();
+			if (!persist()) {
+				stopTransport();
+				disarmCrashMarker();
+				_enabled = previousEnabled;
+				_queue = previousQueue;
+				_previousExit = previousExit;
+				return false;
+			}
+			schedule();
+			return true;
 		}
-		persist();
-		schedule();
+		stopTransport();
+		disarmCrashMarker();
+		_queue = QJsonArray();
+		_previousExit = QJsonObject();
+		return persist();
 	}
 
 private:
@@ -205,10 +260,10 @@ private:
 		schedule();
 	}
 
-	void persist() const {
+	bool persist() const {
 		auto file = QSaveFile(FilePath());
 		if (!file.open(QIODevice::WriteOnly)) {
-			return;
+			return false;
 		}
 		file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 		const auto data = QJsonDocument(QJsonObject{
@@ -218,9 +273,7 @@ private:
 			{ u"queue"_q, _queue },
 			{ u"previous_exit"_q, _previousExit },
 		}).toJson(QJsonDocument::Compact);
-		if (file.write(data) == data.size()) {
-			file.commit();
-		}
+		return (file.write(data) == data.size()) && file.commit();
 	}
 
 	void stopTransport() {
@@ -332,7 +385,7 @@ void WindowOpened() { Instance().windowOpened(); }
 void PluginHostStarted() { Instance().hostStarted(); }
 void PluginHostFailed() { Instance().hostFailed(); }
 bool Enabled() { return Instance().enabled(); }
-void SetEnabled(bool enabled) { Instance().setEnabled(enabled); }
+bool SetEnabled(bool enabled) { return Instance().setEnabled(enabled); }
 QString InstallationId() { return Instance().id(); }
 
 QString SupportDetails() {

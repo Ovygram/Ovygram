@@ -489,15 +489,47 @@ bool ReplaceFileAtomic(const fs::path &src, const fs::path &dst) {
 	return false;
 }
 
-bool SwapPythonDirectory(const fs::path &stagedPython, const fs::path &targetPython) {
+struct BackedUpFile {
+	fs::path targetPath;
+	fs::path backupPath;
+	bool existed = false;
+};
+
+bool BackupFileIfPresent(
+		const fs::path &targetPath,
+		const fs::path &backupPath,
+		std::vector<BackedUpFile> &backedUp) {
+	std::error_code ec;
+	const auto existed = fs::exists(targetPath, ec);
+	if (ec) {
+		Log(L"Failed checking existing file before backup: " + targetPath.wstring());
+		return false;
+	}
+	if (existed) {
+		fs::create_directories(backupPath.parent_path(), ec);
+		if (!CopyFileW(targetPath.c_str(), backupPath.c_str(), FALSE)) {
+			Log(L"Failed backing up file: " + targetPath.wstring() + L" err=" + std::to_wstring(GetLastError()));
+			return false;
+		}
+	}
+	backedUp.push_back({ targetPath, backupPath, existed });
+	return true;
+}
+
+bool SwapPythonDirectory(
+		const fs::path &stagedPython,
+		const fs::path &targetPython,
+		const fs::path &oldPython,
+		const fs::path &backupRoot,
+		bool &movedOld,
+		std::vector<BackedUpFile> &backedUp) {
+	movedOld = false;
 	if (!fs::exists(stagedPython)) {
 		return true;
 	}
 	std::error_code ec;
-	const auto oldPython = fs::path(targetPython.wstring() + L".old");
 	fs::remove_all(oldPython, ec);
 
-	auto movedOld = false;
 	if (fs::exists(targetPython)) {
 		for (int attempt = 0; attempt < 20; ++attempt) {
 			if (MoveFileExW(targetPython.c_str(), oldPython.c_str(), MOVEFILE_REPLACE_EXISTING)) {
@@ -513,7 +545,9 @@ bool SwapPythonDirectory(const fs::path &stagedPython, const fs::path &targetPyt
 					continue;
 				}
 				const auto rel = fs::relative(entry.path(), stagedPython);
-				if (!ReplaceFileAtomic(entry.path(), targetPython / rel)) {
+				const auto dstPath = targetPython / rel;
+				if (!BackupFileIfPresent(dstPath, backupRoot / L"python" / rel, backedUp)
+					|| !ReplaceFileAtomic(entry.path(), dstPath)) {
 					return false;
 				}
 			}
@@ -529,15 +563,9 @@ bool SwapPythonDirectory(const fs::path &stagedPython, const fs::path &targetPyt
 			fs::remove_all(targetPython, ec);
 			if (movedOld) {
 				MoveFileExW(oldPython.c_str(), targetPython.c_str(), 0);
+				movedOld = false;
 			}
 			return false;
-		}
-	}
-
-	if (movedOld) {
-		fs::remove_all(oldPython, ec);
-		if (fs::exists(oldPython)) {
-			MoveFileExW(oldPython.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
 		}
 	}
 	return true;
@@ -650,12 +678,42 @@ int InstallUpdate(
 		return 6;
 	}
 
+	const auto backupDir = targetDir / L".ovygram_update_backup";
+	fs::remove_all(backupDir, ec);
+	fs::create_directories(backupDir, ec);
+
+	const auto targetPython = targetDir / L"python";
+	const auto oldPython = fs::path(targetPython.wstring() + L".old");
+	auto movedOldPython = false;
+	auto backedUp = std::vector<BackedUpFile>();
+
+	const auto rollback = [&] {
+		Log(L"Rolling back incomplete update.");
+		std::error_code rbEc;
+		for (auto it = backedUp.rbegin(); it != backedUp.rend(); ++it) {
+			if (it->existed) {
+				ReplaceFileAtomic(it->backupPath, it->targetPath);
+			} else {
+				fs::remove(it->targetPath, rbEc);
+			}
+		}
+		if (movedOldPython) {
+			fs::remove_all(targetPython, rbEc);
+			if (!MoveFileExW(oldPython.c_str(), targetPython.c_str(), 0)) {
+				Log(L"Failed restoring previous python directory err=" + std::to_wstring(GetLastError()));
+			}
+			movedOldPython = false;
+		}
+		fs::remove_all(backupDir, rbEc);
+		fs::remove_all(stagingDir, rbEc);
+	};
+
 	// Swap python/ atomically so deleted/renamed SDK files are cleaned up.
 	const auto stagedPython = stagingDir / L"python";
 	if (fs::exists(stagedPython)) {
-		if (!SwapPythonDirectory(stagedPython, targetDir / L"python")) {
+		if (!SwapPythonDirectory(stagedPython, targetPython, oldPython, backupDir, movedOldPython, backedUp)) {
 			Log(L"Failed to update python directory.");
-			fs::remove_all(stagingDir, ec);
+			rollback();
 			return 7;
 		}
 	}
@@ -674,17 +732,32 @@ int InstallUpdate(
 		if (ToLower(rel.wstring()) == L"ovygram.exe" && ToLower(exeName) != L"ovygram.exe") {
 			dstRel = fs::path(exeName);
 		}
-		if (!ReplaceFileAtomic(entry.path(), targetDir / dstRel)) {
+		const auto dstPath = targetDir / dstRel;
+		if (!BackupFileIfPresent(dstPath, backupDir / dstRel, backedUp)
+			|| !ReplaceFileAtomic(entry.path(), dstPath)) {
 			Log(L"Failed replacing " + dstRel.wstring());
-			fs::remove_all(stagingDir, ec);
+			rollback();
 			return 8;
 		}
 	}
 
 	if (!metaPath.empty() && fs::exists(metaPath)) {
-		ReplaceFileAtomic(metaPath, targetDir / L"ovygram_build.json");
+		const auto metaDst = targetDir / L"ovygram_build.json";
+		if (!BackupFileIfPresent(metaDst, backupDir / L"ovygram_build.json", backedUp)
+			|| !ReplaceFileAtomic(metaPath, metaDst)) {
+			Log(L"Failed updating ovygram_build.json");
+			rollback();
+			return 8;
+		}
 	}
 
+	if (movedOldPython) {
+		fs::remove_all(oldPython, ec);
+		if (fs::exists(oldPython)) {
+			MoveFileExW(oldPython.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+		}
+	}
+	fs::remove_all(backupDir, ec);
 	fs::remove_all(stagingDir, ec);
 	fs::remove(packagePath, ec);
 	if (!metaPath.empty()) {

@@ -126,15 +126,19 @@ void AddSaveDocumentAction(
 		HistoryItem *item,
 		not_null<DocumentData*> document,
 		not_null<ListWidget*> list) {
-	if (!item || ItemHasTtl(item)) {
+	if (!item) {
+		return;
+	}
+	const auto allowProtected = false
+#ifdef OVYGRAM_ENABLED
+		|| Ovygram::CanSaveProtectedMedia(item)
+#endif
+		;
+	if (ItemHasTtl(item) && !allowProtected) {
 		return;
 	}
 	const auto restricted = list->hasCopyMediaRestriction(item);
-	if (restricted
-#ifdef OVYGRAM_ENABLED
-		&& !Ovygram::CanSaveProtectedMedia(item)
-#endif
-	) {
+	if (restricted && !allowProtected) {
 		return;
 	}
 	AddSaveDocumentAction(

@@ -65,10 +65,11 @@ body:
         4. Copy the Crash ID on next launch
   - type: textarea
     attributes:
-      label: Logs
-      description: >
+      label: Logs (sanitized snippet)
+      description: |
         Type the word `viewlogs`
         [directly into your settings menu](https://github.com/telegramdesktop/tdesktop/wiki/Cheat-Codes)
         to open the logs folder.
-      placeholder: Insert log.txt here
+        **Do not paste full raw `log.txt`.** Attach only the short relevant snippet and redact usernames, phone numbers, chat titles, tokens, API keys, and local file paths containing your username (see `SECURITY.md`).
+      placeholder: Paste a short, sanitized log snippet here
       render: shell

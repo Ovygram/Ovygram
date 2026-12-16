@@ -138,16 +138,23 @@ public:
 			int sendersCount = 0;
 			int captionsCount = 0;
 			bool show = false;
+			bool dropNames = false;
+			bool dropCaptions = false;
 		} forwardOptions;
 
 		using MoneyRestrictionError = RecipientMoneyRestrictionError;
 		Fn<MoneyRestrictionError(
 			not_null<UserData*>)> moneyRestrictionError;
 #ifdef OVYGRAM_ENABLED
-		Fn<object_ptr<Ui::RpWidget>(not_null<Ui::RpWidget*>)> createAccountStrip;
+		TextWithTags initialComment;
+		Fn<object_ptr<Ui::RpWidget>(not_null<ShareBox*>)> createAccountStrip;
 #endif // OVYGRAM_ENABLED
 	};
 	ShareBox(QWidget*, Descriptor &&descriptor);
+#ifdef OVYGRAM_ENABLED
+	[[nodiscard]] TextWithTags commentTextWithTags() const;
+	[[nodiscard]] Ui::ForwardOptions forwardOptions() const;
+#endif // OVYGRAM_ENABLED
 
 protected:
 	void prepare() override;

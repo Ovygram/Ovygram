@@ -1225,6 +1225,22 @@ class DesktopUiTests(unittest.TestCase):
         self.assertIn(self.a, self.manager.errors)
         self.assertNotIn(self.b, self.manager.errors)
 
+    def test_on_menu_open_callback_error_is_localized(self):
+        import ovygram_i18n
+        previous = ovygram_i18n.get_language()
+        try:
+            ovygram_i18n.set_language("en")
+            with self.assertRaises(TypeError) as en_err:
+                self.as_plugin(self.a, lambda: ui.on_menu_open("message", 123))
+            self.assertIn("callback must be callable", str(en_err.exception))
+
+            ovygram_i18n.set_language("ru")
+            with self.assertRaises(TypeError) as ru_err:
+                self.as_plugin(self.a, lambda: ui.on_menu_open("message", 123))
+            self.assertIn("callback должен быть функцией", str(ru_err.exception))
+        finally:
+            ovygram_i18n.set_language(previous)
+
 
 if __name__ == "__main__":
     unittest.main()

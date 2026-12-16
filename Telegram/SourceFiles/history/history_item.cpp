@@ -3524,7 +3524,7 @@ bool HistoryItem::canStopPoll() const {
 bool HistoryItem::forbidsForward() const {
 #ifdef OVYGRAM_ENABLED
 	if (!isEphemeral()
-		&& (!_media || (!_media->ttlSeconds() && !_media->invoice()))
+		&& (!_media || !_media->invoice())
 		&& Ovygram::ExtraFeatureEnabled(Ovygram::ExtraFeature::SaveProtectedMedia)) {
 		return false;
 	}
@@ -3539,7 +3539,11 @@ bool HistoryItem::forbidsForwardRaw() const {
 bool HistoryItem::forbidsSaving() const {
 	if (forbidsForward()) {
 		return true;
-	} else if (_media && _media->ttlSeconds()) {
+	} else if (_media && _media->ttlSeconds()
+#ifdef OVYGRAM_ENABLED
+		&& !Ovygram::CanSaveProtectedMedia(const_cast<HistoryItem*>(this))
+#endif
+	) {
 		return true;
 	} else if (const auto invoice = _media ? _media->invoice() : nullptr) {
 		return HasExtendedMedia(*invoice);
