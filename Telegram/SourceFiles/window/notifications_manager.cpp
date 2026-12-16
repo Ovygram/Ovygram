@@ -1876,34 +1876,44 @@ void Manager::showNotification(NotificationFields fields) {
 #ifdef OVYGRAM_ENABLED
 	checkPluginRules = checkPluginRules || Ovygram::HasPluginClientActions();
 #endif // OVYGRAM_ENABLED
-	if (checkPluginRules && !fields.reactionFrom
-		&& fields.pollVoteOption.isEmpty() && !fields.forwardedCount) {
+	if (!fields.reactionFrom && fields.pollVoteOption.isEmpty() && !fields.forwardedCount) {
 		const auto options = getNotificationOptions(fields.item, Data::ItemNotificationType::Message);
 		if (!options.hideNameAndPhoto && !options.hideMessageText
 				&& !options.spoilerLoginCode && !Core::App().screenIsLocked()) {
-			const auto preview = TextWithPermanentSpoiler(fields.item->notificationText({}));
 #ifdef OVYGRAM_ENABLED
 			if (!fields.item->groupId()) {
-				const auto decision = Ovygram::BeforeClientAction(
-					u"notification"_q, nullptr, fields.item, preview);
-				if (decision.cancelled) return;
-				fields.pluginText = decision.text;
+				if (const auto keywordText = Ovygram::Keywords::NotificationText(fields.item)) {
+					fields.pluginText = keywordText;
+				}
 			}
 #endif // OVYGRAM_ENABLED
-			const auto context = ItemContextId(fields.item);
-			const auto now = crl::now();
-			std::vector<PluginRule*> grouping;
-			for (auto &[key, rule] : PluginRules()) {
-				if (!MatchesPreview(rule, fields.item, preview)) continue;
-				if (rule.hide) return;
-				if (!rule.groupSeconds) continue;
-				const auto previous = rule.groups.find(context);
-				if (previous != end(rule.groups) && now < previous->second) return;
-				grouping.push_back(&rule);
-			}
-			for (auto rule : grouping) {
-				std::erase_if(rule->groups, [&](const auto &entry) { return entry.second <= now; });
-				if (rule->groups.size() < 1024) rule->groups[context] = now + 1000 * rule->groupSeconds;
+			if (checkPluginRules) {
+				const auto preview = TextWithPermanentSpoiler(fields.item->notificationText({}));
+#ifdef OVYGRAM_ENABLED
+				if (!fields.item->groupId()) {
+					const auto decision = Ovygram::BeforeClientAction(
+						u"notification"_q, nullptr, fields.item, preview);
+					if (decision.cancelled) return;
+					if (decision.text) {
+						fields.pluginText = decision.text;
+					}
+				}
+#endif // OVYGRAM_ENABLED
+				const auto context = ItemContextId(fields.item);
+				const auto now = crl::now();
+				std::vector<PluginRule*> grouping;
+				for (auto &[key, rule] : PluginRules()) {
+					if (!MatchesPreview(rule, fields.item, preview)) continue;
+					if (rule.hide) return;
+					if (!rule.groupSeconds) continue;
+					const auto previous = rule.groups.find(context);
+					if (previous != end(rule.groups) && now < previous->second) return;
+					grouping.push_back(&rule);
+				}
+				for (auto rule : grouping) {
+					std::erase_if(rule->groups, [&](const auto &entry) { return entry.second <= now; });
+					if (rule->groups.size() < 1024) rule->groups[context] = now + 1000 * rule->groupSeconds;
+				}
 			}
 		}
 	}

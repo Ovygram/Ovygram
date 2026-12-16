@@ -530,17 +530,76 @@ public:
 				{ "a", QJsonObject{ { "pattern", Ovygram::Tr(u"Meeting", u"Встреча") },
 					{ "mode", 0 }, { "enabled", true } } },
 				{ "b", QJsonObject{ { "pattern", Ovygram::Tr(u"Order", u"Заказ") },
-					{ "mode", 1 }, { "enabled", true } } },
+					{ "patterns", QJsonArray{ Ovygram::Tr(u"Order", u"Заказ"), Ovygram::Tr(u"Invoice", u"Счёт") } },
+					{ "mode", 1 }, { "enabled", true }, { "chatScope", 1 },
+					{ "chats", QJsonArray{
+						QJsonObject{ { "id", u"101"_q }, { "name", Ovygram::Tr(u"Work", u"Работа") } },
+						QJsonObject{ { "id", u"102"_q }, { "name", Ovygram::Tr(u"Orders", u"Заказы") } },
+					} } } },
 				{ "c", QJsonObject{ { "pattern", Ovygram::Tr(u"Project deadline", u"Срок сдачи проекта") },
-					{ "mode", 2 }, { "recipient", Ovygram::Tr(u"Work", u"Работа") }, { "enabled", false } } },
+					{ "mode", 2 }, { "recipient", Ovygram::Tr(u"Work", u"Работа") }, { "enabled", false },
+					{ "chatScope", 2 },
+					{ "chats", QJsonArray{
+						QJsonObject{ { "id", u"103"_q }, { "name", Ovygram::Tr(u"Off-topic", u"Флудилка") } },
+					} } } },
 			};
 			showFeaturePage(Ovygram::FeaturePage::Keywords);
 			finishSoon();
 		} else if (_scenario == u"keywords"_q) {
-			_layers.showBox(Box([](not_null<Ui::GenericBox*> box) {
+			const auto pickChats = [this](int scope, QJsonArray current, Fn<void(QJsonArray)> done) {
+				_layers.showBox(Box([=](not_null<Ui::GenericBox*> picker) {
+					picker->setTitle(Ovygram::TrValue(
+						scope == 1 ? u"Watch only these chats"_q : u"Exclude chats"_q,
+						scope == 1 ? u"Искать только в чатах"_q : u"Исключить чаты"_q));
+					auto checkedIds = std::set<QString>();
+					for (const auto &entry : current) {
+						checkedIds.insert(entry.toObject().value("id").toString());
+					}
+					const auto boxes = std::make_shared<std::vector<std::tuple<QString, QString, QPointer<Ui::Checkbox>>>>();
+					for (const auto &[id, en, ru] : std::array<std::tuple<QString, QString, QString>, 4>{ {
+							{ u"101"_q, u"Work"_q, u"Работа"_q },
+							{ u"102"_q, u"Team"_q, u"Команда"_q },
+							{ u"103"_q, u"Off-topic"_q, u"Флудилка"_q },
+							{ u"104"_q, u"News"_q, u"Новости"_q },
+						} }) {
+						const auto name = Ovygram::Tr(en, ru);
+						const auto cb = picker->addRow(object_ptr<Ui::Checkbox>(
+							picker, name, checkedIds.contains(id), st::defaultBoxCheckbox));
+						boxes->push_back({ id, name, cb });
+					}
+					picker->addButton(Ovygram::TrValue(u"Done"_q, u"Готово"_q), [=] {
+						auto result = QJsonArray();
+						for (const auto &[id, name, cb] : *boxes) {
+							if (cb && cb->checked()) {
+								result.push_back(QJsonObject{ { "id", id }, { "name", name } });
+							}
+						}
+						done(std::move(result));
+						picker->closeBox();
+					});
+					picker->addButton(Ovygram::TrValue(u"Cancel"_q, u"Отмена"_q), [=] { picker->closeBox(); });
+				}), Ui::LayerOption::KeepOther, anim::type::instant);
+			};
+			_layers.showBox(Box([=](not_null<Ui::GenericBox*> box) {
 				Ovygram::Keywords::Editor(box,
-					{ { "pattern", u"Кот спал"_q }, { "similar", true } },
-					[](QJsonObject) {}, nullptr);
+					QJsonObject{
+						{ "pattern", Ovygram::Tr(u"Meeting", u"Встреча") },
+						{ "patterns", QJsonArray{
+							Ovygram::Tr(u"Meeting", u"Встреча"),
+							Ovygram::Tr(u"Call", u"Созвон"),
+						} },
+						{ "similar", true },
+						{ "mode", 1 },
+						{ "chatScope", 1 },
+						{ "chats", QJsonArray{
+							QJsonObject{ { "id", u"101"_q }, { "name", Ovygram::Tr(u"Work", u"Работа") } },
+							QJsonObject{ { "id", u"102"_q }, { "name", Ovygram::Tr(u"Team", u"Команда") } },
+						} },
+						{ "template", Ovygram::Tr(
+							u"[{keyword}] in {chat} ({sender})\n{link}"_q,
+							u"[{keyword}] в чате «{chat}» ({sender})\n{link}"_q) },
+					},
+					[](QJsonObject) {}, nullptr, pickChats);
 			}), Ui::LayerOption::KeepOther, anim::type::instant);
 			finishSoon();
 		} else if (_scenario.startsWith(u"extra-features"_q)) {
@@ -2447,6 +2506,68 @@ void Preview::verify() {
 		Check(Matches(rule, u"Котик спала."_q), "Regex mismatch");
 		rule.insert("pattern", u"["_q);
 		Check(!Expression(rule).isValid(), "Invalid expression accepted");
+		// Chat scope matching.
+		auto scoped = QJsonObject{
+			{ "chatScope", int(ChatScope::Include) },
+			{ "chats", QJsonArray{ QJsonObject{ { "id", u"101"_q }, { "name", u"Work"_q } } } },
+		};
+		Check(MatchesChat(scoped, 101) && !MatchesChat(scoped, 102), "Include chat filter failed");
+		scoped.insert("chatScope", int(ChatScope::Exclude));
+		Check(!MatchesChat(scoped, 101) && MatchesChat(scoped, 102), "Exclude chat filter failed");
+		scoped.insert("chatScope", int(ChatScope::All));
+		Check(MatchesChat(scoped, 101) && MatchesChat(scoped, 102), "All chats filter failed");
+		// Single-pass template formatting (values containing tokens must not expand).
+		const auto formatted = FormatAlertText(u"{keyword} | {chat} | {link}"_q, TemplateValues{
+			.keyword = u"Meeting"_q,
+			.chat = u"{link}"_q,
+			.link = u"https://t.me/c/1/2"_q,
+		});
+		Check(formatted == u"Meeting | {link} | https://t.me/c/1/2"_q,
+			"Alert template formatting failed.");
+		// Ukrainian word forms.
+		auto uk = QJsonObject{ { "similar", true }, { "pattern", u"зустріч"_q } };
+		for (const auto text : { u"Зустріч"_q, u"зустрічі"_q, u"зустрічей"_q, u"зустрічам"_q, u"зустріччю"_q }) {
+			Check(Matches(uk, text), "Ukrainian normalization failed");
+		}
+		uk.insert("pattern", u"замовлення"_q);
+		for (const auto text : { u"замовлення"_q, u"замовленням"_q, u"замовлень"_q }) {
+			Check(Matches(uk, text), "Ukrainian -ння/-нь normalization failed");
+		}
+		uk.insert("pattern", u"Кіт спав"_q);
+		Check(Matches(uk, u"Кіт спала."_q), "Ukrainian past tense mismatch");
+		auto stemV = QJsonObject{ { "similar", true }, { "pattern", u"архив"_q } };
+		for (const auto text : { u"архив"_q, u"архива"_q, u"архивов"_q, u"архивом"_q }) {
+			Check(Matches(stemV, text), "Trailing -в stem consistency failed");
+		}
+		// English word forms.
+		auto en = QJsonObject{ { "similar", true }, { "pattern", u"meeting"_q } };
+		for (const auto text : { u"Meeting"_q, u"meetings"_q, u"meet"_q }) {
+			Check(Matches(en, text), "English meeting normalization failed");
+		}
+		en.insert("pattern", u"update"_q);
+		for (const auto text : { u"update"_q, u"updates"_q, u"updated"_q, u"updating"_q }) {
+			Check(Matches(en, text), "English update normalization failed");
+		}
+		en.insert("pattern", u"reply"_q);
+		for (const auto text : { u"reply"_q, u"replies"_q, u"replied"_q }) {
+			Check(Matches(en, text), "English -y/-ies/-ied normalization failed");
+		}
+		en.insert("pattern", u"run"_q);
+		Check(Matches(en, u"running fast"_q) && Matches(en, u"runs"_q), "English run/running normalization failed");
+		en.insert("pattern", u"note"_q);
+		Check(Matches(en, u"notes"_q) && !Matches(en, u"not here"_q), "English note/not false positive");
+		// Multiple OR patterns without regex.
+		auto multi = QJsonObject{
+			{ "pattern", u"встреча"_q },
+			{ "patterns", QJsonArray{ u"встреча"_q, u"созвон"_q } },
+			{ "similar", true },
+		};
+		Check(MatchedKeyword(multi, u"Начинаем созвоны в 15:00"_q) == u"созвон"_q,
+			"Multi-pattern OR matching failed.");
+		Check(MatchedKeyword(multi, u"Обычное сообщение"_q).isEmpty(),
+			"Multi-pattern matched unrelated message.");
+		Click(this, Ovygram::Tr(u"+ Add alternative (OR)"_q, u"+ Добавить вариант (ИЛИ)"_q));
+		Click(this, u"{keyword}"_q);
 		Click(this, Ovygram::Tr(u"Saved Messages", u"В Избранное"));
 		return;
 	}

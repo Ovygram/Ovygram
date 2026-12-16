@@ -2,10 +2,14 @@
 
 #include "apiwrap.h"
 #include "api/api_common.h"
+#include "base/flat_set.h"
+#include "boxes/peer_list_box.h"
+#include "boxes/peer_list_controllers.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_session.h"
 #include "data/data_forum_topic.h"
 #include "data/data_forum.h"
+#include "data/data_peer.h"
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -18,9 +22,12 @@
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QUuid>
+
+#include <vector>
 
 namespace Ovygram::Keywords {
 namespace {
@@ -55,6 +62,60 @@ void Save(not_null<Window::SessionController*> window, QString id, QJsonObject r
 	window->showToast(Tr(u"Alerts updated", u"Уведомления обновлены"));
 }
 
+class KeywordChatsPicker final : public ChatsListBoxController {
+public:
+	KeywordChatsPicker(
+		not_null<Main::Session*> session,
+		std::vector<PeerId> preselected,
+		QString title)
+	: ChatsListBoxController(session)
+	, _session(session)
+	, _preselected(std::move(preselected))
+	, _title(std::move(title)) {
+	}
+
+	Main::Session &session() const override {
+		return *_session;
+	}
+
+	void rowClicked(not_null<PeerListRow*> row) override {
+		const auto checked = row->checked();
+		if (checked || delegate()->peerListSelectedRowsCount() < 100) {
+			delegate()->peerListSetRowChecked(row, !checked);
+		}
+	}
+
+protected:
+	std::unique_ptr<Row> createRow(not_null<History*> history) override {
+		const auto peer = history->peer;
+		if (peer->isSelf() || ChatListFilter::Locked(peer)) {
+			return nullptr;
+		}
+		return std::make_unique<Row>(history);
+	}
+
+	void prepareViewHook() override {
+		delegate()->peerListSetTitle(rpl::single(_title));
+		auto &owner = _session->data();
+		auto peers = std::vector<not_null<PeerData*>>();
+		peers.reserve(_preselected.size());
+		for (const auto peerId : _preselected) {
+			if (peerIsUser(peerId) || peerIsChat(peerId) || peerIsChannel(peerId)) {
+				const auto peer = owner.peer(peerId);
+				if (!peer->isSelf() && !ChatListFilter::Locked(peer)) {
+					peers.push_back(peer);
+				}
+			}
+		}
+		delegate()->peerListAddSelectedPeers(peers);
+	}
+
+private:
+	const not_null<Main::Session*> _session;
+	std::vector<PeerId> _preselected;
+	const QString _title;
+};
+
 void Edit(not_null<Window::SessionController*> window, QString id, QJsonObject rule) {
 	window->show(Box([=](not_null<Ui::GenericBox*> box) {
 		ProtectSurface(box);
@@ -86,8 +147,77 @@ void Edit(not_null<Window::SessionController*> window, QString id, QJsonObject r
 		if (!rule.isEmpty()) {
 			remove = [=] { Save(window, id, {}); };
 		}
-		Editor(box, rule, save, remove);
+		const auto pickChats = [=](int scope, QJsonArray current, Fn<void(QJsonArray)> done) {
+			auto preselected = std::vector<PeerId>();
+			auto savedNames = QHash<quint64, QString>();
+			for (const auto &entry : current) {
+				const auto obj = entry.toObject();
+				const auto rawId = obj.value("id").toString().toULongLong();
+				if (rawId) {
+					preselected.push_back(PeerId(rawId));
+					if (const auto name = obj.value("name").toString().trimmed(); !name.isEmpty()) {
+						savedNames.insert(rawId, name);
+					}
+				}
+			}
+			const auto title = (scope == int(ChatScope::Include))
+				? Tr(u"Watch only these chats", u"Искать только в чатах")
+				: Tr(u"Exclude chats", u"Исключить чаты");
+			window->show(Box<PeerListBox>(
+				std::make_unique<KeywordChatsPicker>(&window->session(), std::move(preselected), title),
+				[=](not_null<PeerListBox*> picker) {
+					ProtectSurface(picker);
+					picker->addButton(TrValue(u"Done"_q, u"Готово"_q), [=] {
+						auto result = QJsonArray();
+						for (const auto peer : picker->collectSelectedRows()) {
+							auto name = peer->name().trimmed();
+							if (name.isEmpty()) {
+								name = savedNames.value(peer->id.value);
+							}
+							result.push_back(QJsonObject{
+								{ u"id"_q, QString::number(peer->id.value) },
+								{ u"name"_q, name },
+							});
+						}
+						done(std::move(result));
+						picker->closeBox();
+					});
+					picker->addButton(TrValue(u"Cancel"_q, u"Отмена"_q), [=] {
+						picker->closeBox();
+					});
+				}), Ui::LayerOption::KeepOther);
+		};
+		Editor(box, rule, save, remove, pickChats);
 	}), Ui::LayerOption::KeepOther);
+}
+
+QString MessageLink(not_null<HistoryItem*> item) {
+	const auto source = item->history()->peer;
+	if (source->isChannel()) {
+		const auto username = source->username();
+		if (!username.isEmpty()) {
+			return u"https://t.me/%1/%2"_q.arg(username).arg(item->id.bare);
+		}
+		return u"https://t.me/c/%1/%2"_q.arg(peerToChannel(source->id).bare).arg(item->id.bare);
+	}
+	return u"#%1"_q.arg(item->id.bare);
+}
+
+QString BuildAlertText(
+		const QJsonObject &rule,
+		not_null<HistoryItem*> item,
+		const QString &matched) {
+	auto excerpt = item->originalText().text.trimmed();
+	if (excerpt.size() > 300) {
+		excerpt = excerpt.left(299) + QChar(0x2026);
+	}
+	return FormatAlertText(rule.value("template").toString(), TemplateValues{
+		.keyword = matched,
+		.chat = item->history()->peer->name(),
+		.link = MessageLink(item),
+		.sender = item->author()->name(),
+		.text = excerpt,
+	});
 }
 
 bool Eligible(not_null<HistoryItem*> item) {
@@ -98,7 +228,7 @@ bool Eligible(not_null<HistoryItem*> item) {
 }
 
 void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
-		PeerId target, MsgId topic, bool resolveTopic) {
+		PeerId target, MsgId topic, QString alertText, bool resolveTopic) {
 	const auto item = owner->data().message(key);
 	const auto peer = owner->data().peerLoaded(target);
 	if (!item || !Eligible(item) || !item->allowsForward() || item->isEphemeral()
@@ -110,7 +240,7 @@ void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
 	if (topic && !resolved) {
 		if (const auto forum = peer->forum(); forum && resolveTopic) {
 			forum->requestTopic(topic, crl::guard(owner.get(), [=] {
-				SendAlert(owner, key, target, topic, false);
+				SendAlert(owner, key, target, topic, alertText, false);
 			}));
 		}
 		return;
@@ -123,12 +253,7 @@ void SendAlert(not_null<Main::Session*> owner, FullMsgId key,
 	action.clearDraft = false;
 	action.replyTo.topicRootId = topic;
 	auto message = Api::MessageToSend(action);
-	const auto source = item->history()->peer;
-	const auto ref = source->isChannel()
-		? u"https://t.me/c/%1/%2"_q.arg(peerToChannel(source->id).bare).arg(key.msg.bare)
-		: u"#%1"_q.arg(key.msg.bare);
-	message.textWithTags.text = Tr(u"Keyword match · ", u"Совпадение · ")
-		+ source->name() + u"\n"_q + ref;
+	message.textWithTags.text = alertText;
 	message.webPage.removed = true;
 	owner->api().sendMessage(std::move(message));
 }
@@ -169,15 +294,40 @@ bool Notify(not_null<HistoryItem*> item) {
 	if (!Eligible(item)) {
 		return false;
 	}
+	const auto peerId = item->history()->peer->id.value;
+	const auto text = item->originalText().text;
 	const auto rules = Rules(item->history()->session());
 	for (const auto &value : rules) {
 		const auto rule = value.toObject();
 		if (rule.value("enabled").toBool() && rule.value("mode").toInt() == 0
-				&& Matches(rule, item->originalText().text)) {
+				&& MatchesChat(rule, peerId)
+				&& Matches(rule, text)) {
 			return true;
 		}
 	}
 	return false;
+}
+
+std::optional<QString> NotificationText(not_null<HistoryItem*> item) {
+	if (!Eligible(item)) {
+		return std::nullopt;
+	}
+	const auto peerId = item->history()->peer->id.value;
+	const auto text = item->originalText().text;
+	const auto rules = Rules(item->history()->session());
+	for (const auto &value : rules) {
+		const auto rule = value.toObject();
+		if (!rule.value("enabled").toBool()
+				|| rule.value("mode").toInt() != 0
+				|| rule.value("template").toString().trimmed().isEmpty()
+				|| !MatchesChat(rule, peerId)) {
+			continue;
+		}
+		if (const auto matched = MatchedKeyword(rule, text); !matched.isEmpty()) {
+			return BuildAlertText(rule, item, matched);
+		}
+	}
+	return std::nullopt;
 }
 
 void Deliver(not_null<HistoryItem*> item) {
@@ -190,23 +340,31 @@ void Deliver(not_null<HistoryItem*> item) {
 		return;
 	}
 	auto &session = item->history()->session();
+	const auto sourceId = item->history()->peer->id;
+	const auto sourceTopic = item->topicRootId();
 	const auto rules = Rules(session);
 	auto sent = base::flat_set<std::pair<PeerId, MsgId>>();
 	for (const auto &value : rules) {
 		const auto rule = value.toObject();
 		const auto mode = rule.value("mode").toInt();
-		if (!mode || !rule.value("enabled").toBool() || !Matches(rule, text)) {
+		if (!mode || !rule.value("enabled").toBool() || !MatchesChat(rule, sourceId.value)) {
+			continue;
+		}
+		const auto matched = MatchedKeyword(rule, text);
+		if (matched.isEmpty()) {
 			continue;
 		}
 		const auto target = (mode == 1) ? session.user()->id
 			: PeerId(rule.value("target").toString().toULongLong());
 		const auto topic = MsgId(rule.value("topic").toString().toLongLong());
-		if (!target || !sent.emplace(target, topic).second) {
+		if (!target || (target == sourceId && topic == sourceTopic)
+				|| !sent.emplace(target, topic).second) {
 			continue;
 		}
 		const auto key = item->fullId();
+		const auto alertText = BuildAlertText(rule, item, matched);
 		crl::on_main(&session, [=, owner = &session] {
-			SendAlert(owner, key, target, topic, true);
+			SendAlert(owner, key, target, topic, alertText, true);
 		});
 	}
 }

@@ -1,7 +1,10 @@
 #pragma once
 
 #include <QtCore/QJsonObject>
+#include <QtCore/QString>
 #include <rpl/producer.h>
+
+#include <optional>
 
 class HistoryItem;
 namespace Ui { class VerticalLayout; }
@@ -23,5 +26,6 @@ void BuildPage(
 	Fn<void(QString, bool)> toggle);
 void Deliver(not_null<HistoryItem*> item);
 [[nodiscard]] bool Notify(not_null<HistoryItem*> item);
+[[nodiscard]] std::optional<QString> NotificationText(not_null<HistoryItem*> item);
 
 } // namespace Ovygram::Keywords

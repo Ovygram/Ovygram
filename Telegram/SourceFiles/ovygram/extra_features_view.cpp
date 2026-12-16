@@ -1,4 +1,5 @@
 #include "ovygram/extra_features.h"
+#include "ovygram/keyword_match.h"
 #include "ovygram/keywords.h"
 #include "ui/vertical_list.h"
 #include "styles/style_layers.h"
@@ -881,16 +882,22 @@ void Keywords::BuildPage(
 		for (auto i = rows.begin(); i != rows.end(); ++i) {
 			const auto id = i.key();
 			const auto rule = i.value().toObject();
-			const auto pattern = rule.value("pattern").toString();
+			const auto pattern = PatternSummary(rule);
 			const auto destination = [&] {
-				switch (rule.value("mode").toInt()) {
-				case 1: return TrValue(u"Saved Messages"_q, u"Избранное"_q);
-				case 2: {
-					const auto recipient = rule.value("recipient").toString();
-					return TrValue(u"Chat · %1"_q.arg(recipient), u"Чат · %1"_q.arg(recipient));
+				auto base = [&] {
+					switch (rule.value("mode").toInt()) {
+					case 1: return Tr(u"Saved Messages", u"Избранное");
+					case 2: {
+						const auto recipient = rule.value("recipient").toString();
+						return Tr(u"Chat · %1", u"Чат · %1").arg(recipient);
+					}
+					default: return Tr(u"Normal notification", u"Обычное уведомление");
+					}
+				}();
+				if (const auto scope = ChatScopeSummary(rule); !scope.isEmpty()) {
+					base += u" · "_q + scope;
 				}
-				default: return TrValue(u"Normal notification"_q, u"Обычное уведомление"_q);
-				}
+				return rpl::single(base);
 			};
 			list->add(object_ptr<SplitToggleRow>(list,
 				rpl::single(pattern),
