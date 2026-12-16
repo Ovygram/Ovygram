@@ -209,22 +209,45 @@ if (WIN32)
         "${CMAKE_CURRENT_SOURCE_DIR}/../tools/ovygram/tests/auto_update_verify_driver.cpp"
     )
     target_compile_features(OvygramUpdateVerifyTest PRIVATE cxx_std_20)
+    target_compile_options(OvygramUpdateVerifyTest PRIVATE
+        /Zc:__cplusplus
+        /permissive-
+        /utf-8
+        /EHsc
+    )
+    target_compile_definitions(OvygramUpdateVerifyTest PRIVATE
+        UNICODE
+        _UNICODE
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+        QT_CORE_LIB
+        _SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING
+    )
     target_include_directories(OvygramUpdateVerifyTest PRIVATE SourceFiles)
+    target_include_directories(OvygramUpdateVerifyTest SYSTEM PRIVATE
+        "${qt_loc}/include"
+        "${qt_loc}/include/QtCore"
+        "${qt_loc}/mkspecs/win32-msvc"
+    )
     set_target_properties(OvygramUpdateVerifyTest PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
     )
     target_link_libraries(OvygramUpdateVerifyTest PRIVATE
-        Qt6::Core
+        "${qt_loc}/lib/Qt${QT_VERSION_MAJOR}Core$<$<CONFIG:Debug>:d>.lib"
+        "${qt_loc}/lib/Qt${QT_VERSION_MAJOR}BundledPcre2$<$<CONFIG:Debug>:d>.lib"
         desktop-app::external_zlib
         desktop-app::external_openssl_crypto
         ws2_32
         crypt32
         bcrypt
+        ncrypt
+        secur32
         advapi32
         user32
         shell32
         ole32
+        oleaut32
         uuid
         netapi32
         userenv
@@ -233,6 +256,9 @@ if (WIN32)
         mpr
         authz
         synchronization
+        runtimeobject
+        shlwapi
+        psapi
     )
 endif()
 add_custom_command(TARGET Telegram POST_BUILD
