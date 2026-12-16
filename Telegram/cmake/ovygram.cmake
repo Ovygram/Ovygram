@@ -259,6 +259,7 @@ if (WIN32)
         runtimeobject
         shlwapi
         psapi
+        ntdll
     )
 endif()
 add_custom_command(TARGET Telegram POST_BUILD
