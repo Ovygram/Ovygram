@@ -1,4 +1,3 @@
-#include "ovygram/chat_selection_badge.h"
 #include "base/integration.h"
 #include "QtCore/QUuid"
 #include "ovygram/keywords.h"
@@ -625,53 +624,6 @@ public:
 						_featureValues[int(Ovygram::ExtraFeature::TimestampSeconds)].value());
 				}), Ui::LayerOption::KeepOther, anim::type::instant);
 			}
-			finishSoon();
-		} else if (_scenario == u"marked-chats"_q) {
-			auto layer = object_ptr<SettingsLayer>(&_layers,
-				Ovygram::Tr(u"Chats", u"Чаты"), 360, false);
-			const auto layout = layer->content();
-			auto marked = std::make_shared<std::array<bool, 3>>();
-			for (auto i = 0; i != 3; ++i) {
-				const auto row = layout->add(object_ptr<Ui::RpWidget>(layout));
-				row->resize(320, style::ConvertScale(62));
-				const auto button = Ui::CreateChild<Ui::SettingsButton>(
-					row, rpl::single(QString()), st::settingsPluginSettingRow);
-				row->sizeValue() | rpl::on_next([=](QSize size) {
-					button->resize(size);
-				}, row->lifetime());
-				button->addClickHandler([=] {
-					(*marked)[i] = !(*marked)[i];
-					button->update();
-				});
-				const auto label = (i == 0)
-					? Ovygram::Tr(u"Reading club", u"Книжный клуб")
-					: (i == 1)
-					? Ovygram::Tr(u"Work", u"Работа")
-					: Ovygram::Tr(u"Family", u"Семья");
-				const auto overlay = Ui::CreateChild<Ui::RpWidget>(row);
-				overlay->setAttribute(Qt::WA_TransparentForMouseEvents);
-				row->sizeValue() | rpl::on_next([=](QSize size) {
-					overlay->resize(size);
-				}, row->lifetime());
-				overlay->paintRequest() | rpl::on_next([=] {
-					auto p = QPainter(overlay);
-					p.setRenderHint(QPainter::Antialiasing);
-					const auto scale = [](int n) { return style::ConvertScale(n); };
-					const auto avatar = QRect(scale(12), scale(8), scale(46), scale(46));
-					p.setPen(Qt::NoPen);
-					p.setBrush(st::windowActiveTextFg->c);
-					p.drawEllipse(avatar);
-					p.setPen(st::windowFg->c);
-					p.setFont(st::semiboldFont->f);
-					p.drawText(QPoint(scale(74), scale(35)), label);
-					if ((*marked)[i]) {
-						Ovygram::PaintMarkedChatBadge(p, avatar.bottomRight(),
-							st::windowBg->c, QColor(60, 155, 66));
-					}
-				}, overlay->lifetime());
-				(*marked)[i] = i != 1;
-			}
-			_layers.showSpecialLayer(std::move(layer), anim::type::instant);
 			finishSoon();
 		} else if (_scenario.startsWith(u"hidden-messages"_q)) {
 			showHiddenMessagesPreview();
@@ -3315,7 +3267,7 @@ int main(int argc, char **argv) {
 			u"forward-accounts"_q, u"forward-accounts-many"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,
 			u"plugin-selection-text"_q, u"plugin-selection-messages"_q, u"plugin-selection-protected"_q,
-			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"profile-info-member"_q, u"marked-chats"_q,
+			u"profile-info-user"_q, u"profile-info-group"_q, u"profile-info-channel"_q, u"profile-info-member"_q,
 			u"message-info"_q, u"message-info-protected"_q, u"message-info-video"_q,
 			u"message-info-voice"_q, u"stacked-drafts"_q, u"stacked-drafts-menu"_q,
 			u"device"_q, u"keywords"_q, u"keyword-rules"_q, u"extra-features"_q, u"extra-features-linux"_q,

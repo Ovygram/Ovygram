@@ -76,7 +76,8 @@ void FillDialogsEntryMenu(
 	Dialogs::EntryState request,
 	const PeerMenuCallback &addAction,
 	Ui::PopupMenu *popup = nullptr,
-	Fn<void()> restartBot = nullptr);
+	Fn<void()> restartBot = nullptr,
+	Fn<void()> selectChat = nullptr);
 bool FillVideoChatMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,

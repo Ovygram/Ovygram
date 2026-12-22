@@ -23,8 +23,8 @@ def read_version_constant(name, repo_root=None):
     return match.group(1)
 
 
-UPSTREAM = '2ace1e894515be4cf8c9e9c69347346404effe42'
-CLIENT_VERSION = '7.5.3'
+UPSTREAM = 'be80088b699f1e9e3f1a1c1f9cc7302d97978441'
+CLIENT_VERSION = '7.5.4'
 OVYGRAM_VERSION = read_version_constant('OvygramVersionStr')
 GIB = 1024 ** 3
 # The engines set update=none for their JavaScript conformance suites.
@@ -239,16 +239,16 @@ def release_cache_identity(debug_identity):
 
 
 def release_seed_identity(build_root, toolchain):
-    # The v7.4.6 snapshots store absolute paths. On the same toolchain and
-    # workspace, prepare.py rebuilds the stages whose recipe or inputs changed.
-    if (CLIENT_VERSION == '7.5.3'
+    # The v7.5.3 snapshots store absolute paths. On the same toolchain and
+    # workspace, prepare.py rebuilds only the stages whose recipe or inputs changed.
+    if (CLIENT_VERSION == '7.5.4'
             and str(build_root).lower() == r'd:\a\ovygram\ovygram\tbuild'
             and toolchain['image'] == 'win25-vs2026'
             and toolchain['msvc'] == '14.44.35207'
             and toolchain['sdk'].rstrip('\\') == '10.0.26100.0'
             and toolchain.get('cmake_version') == 'cmake version 4.5.0'
             and toolchain['python_version'] == 'Python 3.12.10'):
-        return 'pd-win64-qt6-release-v1-05e53c075bd633159dccba1dbca63d0aaf61e2eecc6bec2f9fa059a637aa20ae'
+        return 'pd-win64-qt6-release-v1-1dce9972c1c44a5aa105ac9a3f17c7b005397e33a771d3afd0d242f1d7fa0c9e'
     return ''
 
 
@@ -346,7 +346,7 @@ def main():
                     f'No compatible dependency cache for {args.group}. '
                     'Stopping before dependency preparation to preserve the build time allowance. '
                     'Prepare dependencies separately, then retry on the same branch.')
-            print('Snapshot restored:', restored, '(v7.4.6 seed)' if seeded else '')
+            print('Snapshot restored:', restored, '(v7.5.3 seed)' if seeded else '')
             return
         elif args.action == 'cache-key':
             value = (f'key={identity}\ndebug-key={debug_identity}\n'
@@ -446,6 +446,7 @@ def main():
                             'settings/sections/settings_main', 'settings/sections/settings_plugins',
                             'api/api_plugins', 'api/api_updates', 'mtproto/mtp_instance',
                             'mtproto/session', 'dialogs/dialogs_widget', 'dialogs/dialogs_inner_widget',
+                            'dialogs/dialogs_selection',
                             'boxes/peer_list_box', 'boxes/send_files_box',
                             'history/history_widget', 'history/history_inner_widget',
                             'history/view/controls/history_view_compose_controls',

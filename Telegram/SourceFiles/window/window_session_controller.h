@@ -350,6 +350,10 @@ public:
 
 	[[nodiscard]] virtual std::shared_ptr<ChatHelpers::Show> uiShow();
 
+	bool forwardDroppedPost(
+		not_null<Data::Thread*> thread,
+		not_null<const QMimeData*> data);
+
 protected:
 	void fullInfoLoadedHook(not_null<PeerData*> peer);
 
@@ -648,7 +652,8 @@ public:
 
 	void showInNewWindow(
 		SeparateId id,
-		MsgId msgId = ShowAtUnreadMsgId);
+		MsgId msgId = ShowAtUnreadMsgId,
+		const MessageHighlightId &highlight = {});
 
 	void toggleChooseChatTheme(
 		not_null<PeerData*> peer,
@@ -663,6 +668,12 @@ public:
 	}
 	void setMainSectionShown(bool value) {
 		_mainSectionShown = value;
+	}
+	[[nodiscard]] rpl::producer<bool> mainWidgetShownValue() const {
+		return _mainWidgetShown.value();
+	}
+	void setMainWidgetShownValue(rpl::producer<bool> shown) {
+		_mainWidgetShown = std::move(shown);
 	}
 
 	[[nodiscard]] bool chatsForceDisplayWide() const {
@@ -723,7 +734,8 @@ public:
 	void openPeerStory(
 		not_null<PeerData*> peer,
 		StoryId storyId,
-		Data::StoriesContext context);
+		Data::StoriesContext context,
+		bool onlyLive = false);
 	void openPeerStories(
 		PeerId peerId,
 		std::optional<Data::StorySourcesList> list = std::nullopt,
@@ -876,6 +888,7 @@ private:
 	const std::unique_ptr<SendingAnimation> _sendingAnimation;
 
 	std::unique_ptr<Passport::FormController> _passportForm;
+	rpl::variable<bool> _mainWidgetShown = false;
 	std::unique_ptr<FiltersMenu> _filters;
 
 	GifPauseReasons _gifPauseReasons = 0;
