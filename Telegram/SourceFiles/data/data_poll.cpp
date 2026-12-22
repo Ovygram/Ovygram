@@ -210,11 +210,40 @@ bool PollData::applyResults(const MTPPollResults &results) {
 			setCanViewStats(results.is_can_view_stats());
 		}
 		if (const auto list = results.vresults()) {
+#ifdef OVYGRAM_ENABLED
+			auto seenOptions = std::vector<QByteArray>();
+			auto seenTotalVotes = int64(0);
+#endif
 			for (const auto &result : list->v) {
 				if (applyResultToAnswers(result, results.is_min())) {
 					changed = true;
 				}
+#ifdef OVYGRAM_ENABLED
+				result.match([&](const MTPDpollAnswerVoters &voters) {
+					if (const auto count = voters.vvoters()) {
+						seenOptions.push_back(voters.voption().v);
+						seenTotalVotes += count->v;
+					}
+				});
+#endif
 			}
+#ifdef OVYGRAM_ENABLED
+			if (!seenOptions.empty()
+				&& (!results.is_min() || seenTotalVotes >= newTotalVoters)) {
+				for (auto &answer : answers) {
+					if (!ranges::contains(seenOptions, answer.option)) {
+						if (!answer.votesKnown) {
+							answer.votesKnown = true;
+							changed = true;
+						}
+						if (answer.votes != 0) {
+							answer.votes = 0;
+							changed = true;
+						}
+					}
+				}
+			}
+#endif
 		} else if (!results.is_min()
 			&& newTotalVoters == 0
 			&& voted()) {

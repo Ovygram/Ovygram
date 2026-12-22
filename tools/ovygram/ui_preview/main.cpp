@@ -667,6 +667,21 @@ public:
 			finishSoon();
 		} else if (_scenario.startsWith(u"list-"_q)) {
 			_listPlugins = SamplePluginList();
+			if (_scenario == u"list-recovery"_q) {
+				_listRecovery = true;
+				_listLaunchBlocked = true;
+				for (auto i = 0; i != _listPlugins.size(); ++i) {
+					auto plugin = _listPlugins.at(i).toObject();
+					if (plugin.value(u"enabled"_q).toBool()) {
+						plugin.insert(u"loaded"_q, false);
+					} else if (i == 1) {
+						plugin.insert(u"error"_q, Ovygram::Tr(
+							u"Plugin startup is currently disabled."_q,
+							u"Запуск плагинов сейчас отключён."_q));
+					}
+					_listPlugins.replace(i, plugin);
+				}
+			}
 			showPluginList();
 			finishSoon();
 		} else {
@@ -1278,6 +1293,7 @@ private:
 	QJsonArray _listPlugins;
 	rpl::variable<QString> _listNotice;
 	bool _listLaunchBlocked = false;
+	bool _listRecovery = false;
 	QJsonObject _plugin;
 	QJsonArray _fields;
 	QString _installChoice;
@@ -2102,7 +2118,9 @@ void Preview::showPluginList() {
 		_listSearch = Ovygram::AddPluginListSearch(layout);
 		Ovygram::AddPluginListActions(layout, import, check);
 		Ovygram::AddPluginListNotice(layout, _listNotice.value());
-		check();
+		if (!_listRecovery) {
+			check();
+		}
 	}
 	_listRows = layout->add(object_ptr<Ui::VerticalLayout>(layout));
 	_listSearch->changes() | rpl::on_next([this] { buildPluginList(); }, _listSearch->lifetime());
@@ -2168,6 +2186,26 @@ void Preview::buildPluginList() {
 				buildPluginList();
 			});
 		};
+		if (_listRecovery) {
+			Ovygram::AddPluginRecoveryNotice(_listRows, [this] {
+				QTimer::singleShot(0, this, [this] {
+					if (!_list) {
+						return;
+					}
+					_listRecovery = false;
+					_listLaunchBlocked = false;
+					for (auto i = 0; i != _listPlugins.size(); ++i) {
+						auto plugin = _listPlugins.at(i).toObject();
+						if (plugin.value(u"enabled"_q).toBool()) {
+							plugin.insert(u"loaded"_q, true);
+						}
+						plugin.remove(u"error"_q);
+						_listPlugins.replace(i, plugin);
+					}
+					buildPluginList();
+				});
+			});
+		}
 		Ovygram::AddPluginListRows(_listRows, _listPlugins, query, _listLaunchBlocked,
 			open, setEnabled, applyUpdate, log);
 	}
@@ -3158,6 +3196,23 @@ void Preview::verify() {
 			"Plugin details did not open.");
 		Click(_details, Ovygram::Tr(u"Back", u"Назад"));
 		Check(_list && ByName(_list, first), "Back did not return to the plugin list.");
+	} else if (_scenario == u"list-recovery"_q) {
+		const auto first = Ovygram::Tr(u"VLESS · Subscriptions (Windows)", u"VLESS · Подписки (Windows)");
+		const auto wiki = Ovygram::Tr(u"What is this? (Wikipedia)", u"Что это? (Википедия)");
+		const auto enableWiki = Ovygram::Tr(u"Enable %1", u"Включить %1").arg(wiki);
+		const auto resume = Ovygram::Tr(u"Resume plugins", u"Возобновить запуск плагинов");
+		Check(ByName(_list, Ovygram::Tr(u"Plugins are paused", u"Запуск плагинов приостановлен"))
+			&& ByName(_list, resume),
+			"Recovery banner or resume button is missing.");
+		const auto startBefore = dynamic_cast<Ui::SettingsButton*>(ByName(_list, enableWiki));
+		Check(startBefore && startBefore->isDisabled(),
+			"Stopped plugins must stay disabled during recovery.");
+		Click(_list, resume);
+		Check(!ByName(_list, resume) && ByName(_list, first),
+			"Resuming plugins did not dismiss the recovery notice.");
+		const auto startAfter = dynamic_cast<Ui::SettingsButton*>(ByName(_list, enableWiki));
+		Check(startAfter && !startAfter->isDisabled(),
+			"Stopped plugins did not become toggleable after resuming.");
 	} else if (_scenario == u"list-before"_q) {
 		Check(ByName(_list, Ovygram::Tr(u"Share", u"Отправить"))
 			&& ByName(_list, Ovygram::Tr(u"Remove", u"Удалить")),
@@ -3241,7 +3296,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, forward-accounts, forward-accounts-many, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
+		{ u"scenario"_q, u"list-before, list-after, list-recovery, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, forward-accounts, forward-accounts-many, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -3262,7 +3317,7 @@ int main(int argc, char **argv) {
 		const auto scenario = parser.value(u"scenario"_q);
 		const auto plugin = parser.value(u"plugin-file"_q);
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
-		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
+		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"list-recovery"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"forward-accounts"_q, u"forward-accounts-many"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,

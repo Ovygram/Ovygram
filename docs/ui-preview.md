@@ -31,6 +31,8 @@ xxHash, Vulkan, OpenGL и zlib. Qt можно указать через `CMAKE_P
 tools/ovygram/ui-preview --scenario list-before --height 1000 --screenshot /tmp/plugin-list-before.png
 tools/ovygram/ui-preview --scenario list-after --height 1000 --screenshot /tmp/plugin-list-after.png
 tools/ovygram/ui-preview --scenario list-after --check
+tools/ovygram/ui-preview --scenario list-recovery --lang ru --height 1000 --screenshot /tmp/plugin-list-recovery.png
+tools/ovygram/ui-preview --scenario list-recovery --check
 tools/ovygram/ui-preview --scenario details --check --screenshot /tmp/plugin-details.png
 tools/ovygram/ui-preview --scenario install-new --check --screenshot /tmp/install-new.png
 tools/ovygram/ui-preview --scenario install-update --check --screenshot /tmp/install-update.png

@@ -406,6 +406,72 @@ void AddPluginListNotice(
 	}), anim::type::instant);
 }
 
+void AddPluginRecoveryNotice(
+		not_null<Ui::VerticalLayout*> layout,
+		Fn<void()> resume) {
+	const auto card = layout->add(object_ptr<Ui::VerticalLayout>(layout),
+		Inset(0, 14), style::al_justify);
+	const auto accent = [] {
+		const auto color = PluginTrustColor(u"unverified"_q);
+		return (st::windowBg->c.lightnessF() >= 0.5)
+			? anim::color(color, st::windowFg, st::settingsPluginBadgeLightTextBlend)
+			: color;
+	};
+	const auto header = card->add(object_ptr<Ui::VerticalLayout>(card),
+		{ Px(14), Px(12), Px(14), Px(4) }, style::al_justify);
+	const auto &icon = st::settingsPluginBadgeWarning;
+	header->add(object_ptr<Ui::FlatLabel>(
+		header,
+		Tr(u"Plugins are paused"_q, u"Запуск плагинов приостановлен"_q),
+		st::settingsPluginStatus),
+		{ icon.width() + Px(8), 0, 0, 0 },
+		style::al_justify);
+	header->paintRequest() | rpl::on_next([=, &icon] {
+		auto p = QPainter(header);
+		const auto iconTop = std::max(0, (st::settingsPluginStatus.style.font->height - icon.height()) / 2);
+		icon.paint(p, 0, iconTop, header->width(), accent());
+	}, header->lifetime());
+
+	const auto body = card->add(object_ptr<Ui::FlatLabel>(
+		card,
+		Tr(u"The previous session crashed, so plugins were not started automatically. Click below to start them again."_q,
+			u"Предыдущий сеанс завершился аварийно, поэтому плагины пока не запущены. Нажмите кнопку ниже, чтобы запустить их снова."_q),
+		st::settingsPluginCardMeta),
+		{ Px(14), 0, Px(14), Px(12) },
+		style::al_justify);
+	UseSecondaryText(body);
+
+	const auto button = card->add(object_ptr<Ui::RoundButton>(
+		card,
+		rpl::single(Tr(u"Resume plugins"_q, u"Возобновить запуск плагинов"_q)),
+		st::settingsPluginInstallButton),
+		{ Px(14), 0, Px(14), Px(14) },
+		style::al_left);
+	button->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+	button->setClickedCallback(std::move(resume));
+
+	card->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(card);
+		const auto quality = PainterHighQualityEnabler(p);
+		const auto tone = accent();
+		auto fill = tone;
+		fill.setAlpha(st::settingsPluginBadgeTrustFillAlpha);
+		auto border = tone;
+		border.setAlpha(76);
+		const auto half = st::lineWidth / 2.;
+		p.setPen(QPen(border, st::lineWidth));
+		p.setBrush(fill);
+		p.drawRoundedRect(
+			QRectF(card->rect()).adjusted(half, half, -half, -half),
+			st::settingsPluginCardRadius,
+			st::settingsPluginCardRadius);
+	}, card->lifetime());
+	style::PaletteChanged() | rpl::on_next([=] {
+		header->update();
+		card->update();
+	}, card->lifetime());
+}
+
 not_null<Ui::RoundButton*> AddPluginListActions(
 		not_null<Ui::VerticalLayout*> layout,
 		Fn<void()> import,

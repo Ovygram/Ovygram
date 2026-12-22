@@ -91,19 +91,6 @@ constexpr auto kDependencyPoll = crl::time(1500);
 	return {};
 }
 
-not_null<Ui::SettingsButton*> AddAction(
-		not_null<Ui::VerticalLayout*> layout,
-		QString text,
-		Fn<void()> callback,
-		const style::SettingsButton &style = st::settingsButtonNoIcon) {
-	const auto button = layout->add(object_ptr<Ui::SettingsButton>(
-		layout,
-		rpl::single(std::move(text)),
-		style));
-	button->setClickedCallback(std::move(callback));
-	return button;
-}
-
 void Clear(not_null<Ui::VerticalLayout*> layout) {
 	while (layout->count()) {
 		delete layout->widgetAt(0);
@@ -587,8 +574,17 @@ void Plugins::populate() {
 	for (const auto &notice : _snapshot.value(u"distribution"_q).toObject().value(u"notices"_q).toArray()) {
 		Ovygram::AddPluginListNotice(_content, rpl::single(notice.toString()));
 	}
+	const auto canResume = _snapshot.value(u"recovery"_q).toBool()
+		&& !_snapshot.value(u"disabled"_q).toBool()
+		&& !_snapshot.value(u"restart_required"_q).toBool();
 	const auto status = RuntimeStatus(_snapshot);
-	if (!status.isEmpty()) {
+	if (canResume) {
+		Ovygram::AddPluginRecoveryNotice(_content, [this] {
+			_notice = QString();
+			(void)Request({ { u"action"_q, u"resume"_q } }, _notice);
+			crl::on_main(this, [this] { refresh(); });
+		});
+	} else if (!status.isEmpty()) {
 		Ovygram::AddPluginListNotice(_content, rpl::single(status));
 	}
 	if (const auto text = DependencyStatus(_snapshot); !text.isEmpty()) {
@@ -596,15 +592,6 @@ void Plugins::populate() {
 	}
 	if (const auto text = IsolationStatus(_snapshot); !text.isEmpty()) {
 		Ovygram::AddPluginListNotice(_content, rpl::single(text));
-	}
-	if (_snapshot.value(u"recovery"_q).toBool()
-		&& !_snapshot.value(u"disabled"_q).toBool()
-		&& !_snapshot.value(u"restart_required"_q).toBool()) {
-		AddAction(_content, Ovygram::Tr(u"Resume plugins"_q, u"Возобновить запуск плагинов"_q), [this] {
-			_notice = QString();
-			(void)Request({ { u"action"_q, u"resume"_q } }, _notice);
-			crl::on_main(this, [this] { refresh(); });
-		});
 	}
 	Ovygram::AddPluginListRows(
 		_content,

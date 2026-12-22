@@ -20,6 +20,9 @@ namespace Ovygram {
 void AddPluginListNotice(
 	not_null<Ui::VerticalLayout*> layout,
 	rpl::producer<QString> text);
+void AddPluginRecoveryNotice(
+	not_null<Ui::VerticalLayout*> layout,
+	Fn<void()> resume);
 not_null<Ui::RoundButton*> AddPluginListActions(
 	not_null<Ui::VerticalLayout*> layout,
 	Fn<void()> import,
