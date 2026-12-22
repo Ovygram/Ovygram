@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef OVYGRAM_ENABLED
 #include "ovygram/extra_features.h"
+#include "ovygram/poll_results_cache.h"
 #endif
 
 #include "api/api_polls.h"
@@ -2240,7 +2241,10 @@ Poll::Poll(
 	history()->owner().registerPollView(_poll, _parent);
 #ifdef OVYGRAM_ENABLED
 	Ovygram::ExtraFeatureValue(Ovygram::ExtraFeature::PollResults
-	) | rpl::skip(1) | rpl::on_next([=] {
+	) | rpl::skip(1) | rpl::on_next([=](bool enabled) {
+		if (enabled) {
+			(void)Ovygram::RestoreCachedPollResults(*_poll, _poll->totalVoters);
+		}
 		_optionsPart->updateAnswerVotes();
 		history()->owner().requestViewResize(_parent);
 	}, _earlyResultsLifetime);

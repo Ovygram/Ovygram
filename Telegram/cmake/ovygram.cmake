@@ -81,6 +81,8 @@ target_sources(Telegram PRIVATE
     SourceFiles/ovygram/feature_dialogs.h
     SourceFiles/ovygram/extra_features.h
     SourceFiles/ovygram/extra_features_view.cpp
+    SourceFiles/ovygram/poll_results_cache.cpp
+    SourceFiles/ovygram/poll_results_cache.h
     SourceFiles/settings/sections/settings_extra_features.cpp
     SourceFiles/settings/sections/settings_extra_features.h
     SourceFiles/ovygram/profile_registration_anchors.h

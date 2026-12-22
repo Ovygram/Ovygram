@@ -12,6 +12,7 @@
 #include "ovygram/auto_update_view.h"
 #include "ovygram/details_view.h"
 #include "ovygram/extra_features.h"
+#include "ovygram/poll_results_cache.h"
 #include "ovygram/forward_account_strip.h"
 #include "ovygram/i18n.h"
 #include "ovygram/plugin_install_view.h"
@@ -2887,6 +2888,42 @@ void Preview::verify() {
 		Click(this, first);
 		Check(answer->checked(), "The choice should remain selectable.");
 		Click(this, first);
+		{
+			constexpr auto kDay = qint64(24) * 3600;
+			constexpr auto kBase = qint64(1'750'000'000);
+			auto store = Ovygram::PollResultsStore();
+			Check(store.put(101, 2, { { QByteArray("0"), 1 }, { QByteArray("1"), 1 } }, kBase),
+				"Poll cache must save initial results.");
+			Check(store.put(202, 5, { { QByteArray("0"), 5 } }, kBase),
+				"Poll cache must save second poll.");
+			const auto raw = store.serialize();
+			Check(!raw.isEmpty(), "Serialized poll cache must not be empty.");
+			// Reload after 10 days: touch poll 101 so it stays active, leave poll 202 untouched.
+			auto reloaded = Ovygram::PollResultsStore();
+			Check(!reloaded.load(raw, kBase + 10 * kDay),
+				"Nothing should expire after 10 days.");
+			auto dirty = false;
+			const auto active = reloaded.lookup(101, kBase + 10 * kDay, &dirty);
+			Check(active.has_value() && dirty && active->totalVoters == 2
+				&& active->options.size() == 2 && active->options[0].second == 1,
+				"Active poll must restore and refresh its lastActive timestamp.");
+			// Reload after 15 days from kBase: poll 202 expires (>14d inactive), poll 101 stays (5d since touch).
+			const auto raw2 = reloaded.serialize();
+			auto aged = Ovygram::PollResultsStore();
+			Check(aged.load(raw2, kBase + 15 * kDay),
+				"Expired poll 202 must be pruned on load.");
+			Check(!aged.lookup(202, kBase + 15 * kDay).has_value(),
+				"Poll inactive for >14 days must be deleted.");
+			Check(aged.lookup(101, kBase + 15 * kDay).has_value(),
+				"Recently active poll must survive past original 14 days.");
+			// That lookup refreshed lastActive to day 15; 15 days later (day 30) it expires.
+			Check(!aged.lookup(101, kBase + 30 * kDay).has_value() && aged.empty(),
+				"Poll 101 must expire after 14 days without activity.");
+			// Corrupt data must not crash and must signal cleanup.
+			auto corrupt = Ovygram::PollResultsStore();
+			Check(corrupt.load(QByteArray("bad-bytes"), kBase) && corrupt.empty(),
+				"Corrupt poll cache must recover cleanly.");
+		}
 	} else if (_scenario == u"stacked-drafts"_q) {
 		verifyStackedDrafts();
 	} else if (_scenario == u"stacked-drafts-menu"_q) {

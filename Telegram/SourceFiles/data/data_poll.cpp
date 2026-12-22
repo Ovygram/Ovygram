@@ -17,6 +17,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_web_page.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#ifdef OVYGRAM_ENABLED
+#include "ovygram/poll_results_cache.h"
+#endif // OVYGRAM_ENABLED
 #include "ui/text/text_options.h"
 
 namespace {
@@ -83,6 +86,9 @@ bool PollData::closeByTimer() {
 		return false;
 	}
 	_flags |= Flag::Closed;
+#ifdef OVYGRAM_ENABLED
+	Ovygram::RemoveCachedPollResults(*this);
+#endif // OVYGRAM_ENABLED
 	++version;
 	base::call_delayed(kReloadAfterAutoCloseDelay, &_owner->session(), [=] {
 		_lastResultsUpdate = -1; // Force reload results.
@@ -209,6 +215,9 @@ bool PollData::applyResults(const MTPPollResults &results) {
 		if (!results.is_min() || results.is_can_view_stats()) {
 			setCanViewStats(results.is_can_view_stats());
 		}
+#ifdef OVYGRAM_ENABLED
+		auto hasServerVotes = false;
+#endif
 		if (const auto list = results.vresults()) {
 #ifdef OVYGRAM_ENABLED
 			auto seenOptions = std::vector<QByteArray>();
@@ -228,7 +237,8 @@ bool PollData::applyResults(const MTPPollResults &results) {
 #endif
 			}
 #ifdef OVYGRAM_ENABLED
-			if (!seenOptions.empty()
+			hasServerVotes = !seenOptions.empty();
+			if (hasServerVotes
 				&& (!results.is_min() || seenTotalVotes >= newTotalVoters)) {
 				for (auto &answer : answers) {
 					if (!ranges::contains(seenOptions, answer.option)) {
@@ -254,6 +264,16 @@ bool PollData::applyResults(const MTPPollResults &results) {
 				}
 			}
 		}
+#ifdef OVYGRAM_ENABLED
+		if (closed() || (!results.is_min() && newTotalVoters == 0)) {
+			Ovygram::RemoveCachedPollResults(*this);
+		} else if (hasServerVotes) {
+			Ovygram::SaveCachedPollResults(*this, newTotalVoters);
+		} else if (newTotalVoters > 0
+			&& Ovygram::RestoreCachedPollResults(*this, newTotalVoters)) {
+			changed = true;
+		}
+#endif
 		if (const auto recent = results.vrecent_voters()) {
 			const auto recentChanged = !ranges::equal(
 				recentVoters,
