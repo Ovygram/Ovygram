@@ -676,3 +676,58 @@ class DepUpdPlugin(BasePlugin):
         self.manager.host_exited("late crash")
         self.assertTrue(self.manager.recovery)
         self.assertTrue(self.manager.marker.exists())
+
+    def test_os_shutdown_and_begin_shutdown_do_not_trigger_recovery(self):
+        installation_id = self.manager.install(str(self.copy()))
+        self.manager.enable(installation_id)
+        self.manager.marker.unlink(missing_ok=True)
+        self.manager.host_exited("os shutdown", os_shutdown=True)
+        self.assertFalse(self.manager.recovery)
+        self.assertFalse(self.manager.marker.exists())
+        self.manager.shutdown()
+
+        restarted = Manager(self.profile)
+        self.addCleanup(restarted.shutdown)
+        self.assertIn(installation_id, restarted.loaded)
+        self.assertTrue(restarted.begin_shutdown())
+        self.assertFalse(restarted.marker.exists())
+        restarted.host_exited("host closed during quit")
+        self.assertFalse(restarted.recovery)
+        self.assertFalse(restarted.marker.exists())
+
+    def test_auto_safe_mode_disabled_only_recovers_on_startup_crash(self):
+        installation_id = self.manager.install(str(self.copy()))
+        self.manager.enable(installation_id)
+        self.assertTrue(self.manager.snapshot()["auto_safe_mode"])
+        self.assertFalse(self.manager.set_auto_safe_mode(False))
+        self.assertFalse(self.manager.marker.exists())
+
+        # Mid-session host exit does not trigger recovery when auto safe mode is off.
+        self.manager.host_exited("mid-session exit")
+        self.assertFalse(self.manager.recovery)
+        self.assertFalse(self.manager.marker.exists())
+
+        # Stale running marker is ignored on restart when auto safe mode is off.
+        self.manager.marker.write_text("stale", encoding="utf-8")
+        self.manager.shutdown()
+        restarted = Manager(self.profile)
+        self.addCleanup(restarted.shutdown)
+        self.assertFalse(restarted.auto_safe_mode)
+        self.assertFalse(restarted.recovery)
+        self.assertFalse(restarted.marker.exists())
+        self.assertIn(installation_id, restarted.loaded)
+
+        # Confirmed 15s startup crash or 4 consecutive crashes trigger recovery even with auto safe mode off.
+        restarted.shutdown()
+        (self.profile / "startup_crash").write_text("consecutive_crashes", encoding="utf-8")
+        (self.profile / "crash_streak").write_text("4", encoding="utf-8")
+        crashed = Manager(self.profile)
+        self.addCleanup(crashed.shutdown)
+        self.assertFalse(crashed.auto_safe_mode)
+        self.assertTrue(crashed.recovery)
+        self.assertFalse(crashed.loaded)
+        crashed.resume()
+        self.assertFalse(crashed.recovery)
+        self.assertFalse((self.profile / "startup_crash").exists())
+        self.assertFalse((self.profile / "crash_streak").exists())
+        self.assertIn(installation_id, crashed.loaded)

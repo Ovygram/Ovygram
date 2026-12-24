@@ -809,10 +809,13 @@ bool IsAnchoredEphemeral(not_null<const HistoryItem*> item) {
 
 std::vector<ForwardRange> CollectForwardRanges(
 		const std::vector<not_null<HistoryItem*>> &items) {
+	constexpr auto kMaxForwardBatch = size_t(100);
 	auto ordered = items;
 	ranges::sort(ordered, ranges::less(), &HistoryItem::position);
 	auto result = std::vector<ForwardRange>();
-	for (const auto &item : ordered) {
+	const auto count = ordered.size();
+	for (auto index = size_t(0); index != count; ++index) {
+		const auto item = ordered[index];
 		if (item->isSavedMusicItem()) {
 			result.push_back({ .items = { item } });
 			continue;
@@ -824,9 +827,25 @@ std::vector<ForwardRange> CollectForwardRanges(
 				: !IsServerMsgId(item->id)) {
 			continue;
 		}
-		if (result.empty()
+		auto needNewRange = result.empty()
 			|| result.back().items.front()->isSavedMusicItem()
-			|| result.back().fromEphemeral != fromEphemeral) {
+			|| result.back().fromEphemeral != fromEphemeral
+			|| (result.back().items.size() >= kMaxForwardBatch);
+		if (!needNewRange) {
+			const auto groupId = item->groupId();
+			if (groupId && result.back().items.back()->groupId() != groupId) {
+				auto groupSize = size_t(1);
+				while (index + groupSize < count
+					&& ordered[index + groupSize]->groupId() == groupId) {
+					++groupSize;
+				}
+				if (result.back().items.size() + groupSize
+					> kMaxForwardBatch) {
+					needNewRange = true;
+				}
+			}
+		}
+		if (needNewRange) {
 			result.push_back({ .fromEphemeral = fromEphemeral });
 		}
 		result.back().items.push_back(item);

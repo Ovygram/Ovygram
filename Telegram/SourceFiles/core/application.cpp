@@ -2438,6 +2438,16 @@ void Quit(QuitReason reason) {
 	   return;
    }
    SetLaunchState(LaunchState::QuitRequested);
+#ifdef OVYGRAM_ENABLED
+   if (IsAppLaunched()) {
+	   if (const auto runtime = App().pluginRuntime()) {
+		   try {
+			   (void)runtime->dispatch(R"({"action":"begin_shutdown"})");
+		   } catch (...) {
+		   }
+	   }
+   }
+#endif // OVYGRAM_ENABLED
 
    QuitAttempt();
 }

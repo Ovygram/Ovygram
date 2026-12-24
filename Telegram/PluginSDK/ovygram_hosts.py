@@ -8,6 +8,7 @@ LocalHost runs the same executor inside the calling process. It gives no
 protection and exists for the SDK tests and tools.
 """
 
+import ctypes
 import itertools
 import json
 import os
@@ -38,6 +39,24 @@ _WINDOWS_ENV_ALLOWLIST = (
     "SystemRoot", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
     "NUMBER_OF_PROCESSORS", "OS", "PROCESSOR_ARCHITECTURE",
 )
+_WINDOWS_SHUTDOWN_EXIT_CODES = frozenset({
+    0x40010004,       # DBG_TERMINATE_PROCESS (Windows shutdown)
+    0xC000013A,       # STATUS_CONTROL_C_EXIT (unsigned)
+    -1073741510,      # STATUS_CONTROL_C_EXIT (signed)
+})
+
+
+def is_windows_shutting_down():
+    if os.name != "nt":
+        return False
+    try:
+        return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))
+    except Exception:
+        return False
+
+
+def is_os_shutdown_exit_code(code):
+    return os.name == "nt" and code in _WINDOWS_SHUTDOWN_EXIT_CODES
 
 
 class HostError(RuntimeError):
@@ -60,6 +79,8 @@ class Session:
         self.threads = []
         self.output = []  # The last lines of the error stream.
         self.dead = False
+        self.exit_code = None
+        self.os_shutdown = False
         self.guard = None  # Of the sandbox, released after the process.
         self.ignored_replies = set()
 
@@ -223,21 +244,23 @@ class ProcessHost:
             self.session = None
             self.stop(session)
 
-    def fail(self, reason):
+    def fail(self, reason, *, os_shutdown=False):
         """The host is gone or must go; on the main thread."""
         session, self.session = self.session, None
+        shutting_down = bool(os_shutdown or is_windows_shutting_down())
         if session is not None:
+            shutting_down = shutting_down or session.os_shutdown or is_os_shutdown_exit_code(session.exit_code)
             try:
                 session.process.kill()
             except OSError:
                 pass
             self.stop(session)
-        self.manager.host_exited(reason)
+        self.manager.host_exited(reason, os_shutdown=shutting_down)
 
     def check(self):
         session = self.session
         if session is not None and session.dead:
-            self.fail(self.exit_reason(session))
+            self.fail(self.exit_reason(session), os_shutdown=session.os_shutdown)
 
     @staticmethod
     def exit_reason(session):
@@ -263,6 +286,14 @@ class ProcessHost:
             pass
         finally:
             session.dead = True
+            try:
+                session.exit_code = session.process.poll()
+            except OSError:
+                session.exit_code = None
+            session.os_shutdown = (
+                is_windows_shutting_down()
+                or is_os_shutdown_exit_code(session.exit_code)
+            )
             try:
                 session.process.kill()
             except OSError:

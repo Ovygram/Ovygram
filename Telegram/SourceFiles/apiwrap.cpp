@@ -4442,8 +4442,9 @@ FullMsgId ApiWrap::forwardMessages(
 		localIds = nullptr;
 	};
 
-	ids.reserve(count);
-	randomIds.reserve(count);
+	constexpr auto kMaxForwardBatch = 100;
+	ids.reserve(std::min(count, kMaxForwardBatch));
+	randomIds.reserve(std::min(count, kMaxForwardBatch));
 	for (const auto &range : collected) {
 		if (const auto item = range.items.front(); item->isSavedMusicItem()) {
 			if (shared) {
@@ -4493,7 +4494,7 @@ FullMsgId ApiWrap::forwardMessages(
 				localId = newId;
 			}
 			const auto newFrom = item->history()->peer;
-			if (forwardFrom != newFrom) {
+			if (forwardFrom != newFrom || ids.size() >= kMaxForwardBatch) {
 				sendAccumulated();
 				forwardFrom = newFrom;
 			}

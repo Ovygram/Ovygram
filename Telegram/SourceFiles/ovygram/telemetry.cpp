@@ -29,6 +29,8 @@ constexpr auto kMaxQueued = 256;
 constexpr auto kMaxEventAgeDays = 30;
 constexpr auto kFirstRetryMs = 30'000;
 constexpr auto kMaxRetryMs = 60 * 60 * 1000;
+constexpr auto kStartupCrashWindowMs = 15'000;
+constexpr auto kConsecutiveCrashThreshold = 4;
 
 QString NewId() {
 	return QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -42,11 +44,43 @@ QString FilePath() {
 	return Directory() + u"ovygram_diagnostics.json"_q;
 }
 
-#ifdef TDESKTOP_DISABLE_CRASH_REPORTS
 QString CrashMarkerPath() {
 	return Directory() + u"ovygram_fatal_exit"_q;
 }
-#endif // TDESKTOP_DISABLE_CRASH_REPORTS
+
+QString PluginsDirectory() {
+	return cWorkingDir() + u"plugins/"_q;
+}
+
+QString StartupWindowPath() {
+	return PluginsDirectory() + u"startup_window"_q;
+}
+
+QString StartupCrashPath() {
+	return PluginsDirectory() + u"startup_crash"_q;
+}
+
+QString CrashStreakPath() {
+	return PluginsDirectory() + u"crash_streak"_q;
+}
+
+int ReadCrashStreak() {
+	auto file = QFile(CrashStreakPath());
+	if (!file.open(QIODevice::ReadOnly)) {
+		return 0;
+	}
+	auto ok = false;
+	const auto value = QString::fromUtf8(file.read(32)).trimmed().toInt(&ok);
+	return (ok && value > 0) ? value : 0;
+}
+
+void WriteCrashStreak(int value) {
+	QDir().mkpath(PluginsDirectory());
+	auto file = QFile(CrashStreakPath());
+	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		file.write(QByteArray::number(std::max(0, value)));
+	}
+}
 
 struct ReadResult {
 	enum class Status {
@@ -125,14 +159,33 @@ public:
 		if (QUuid(_token).version() != QUuid::Random) {
 			_token = NewId();
 		}
+		const auto fatalExit = QFileInfo(CrashMarkerPath()).size() > 0;
+		const auto realCrash = confirmedPreviousCrash || fatalExit;
+		const auto hadStartupWindow = QFileInfo::exists(StartupWindowPath());
+		QFile::remove(StartupWindowPath());
+		auto crashStreak = 0;
+		if (realCrash) {
+			crashStreak = ReadCrashStreak() + 1;
+			WriteCrashStreak(crashStreak);
+		} else {
+			QFile::remove(CrashStreakPath());
+		}
+		if (realCrash
+			&& (hadStartupWindow || crashStreak >= kConsecutiveCrashThreshold)) {
+			QDir().mkpath(PluginsDirectory());
+			auto marker = QFile(StartupCrashPath());
+			if (marker.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+				marker.write(hadStartupWindow
+					? "startup_crash"
+					: "consecutive_crashes");
+			}
+		}
+		armStartupCrashGuard();
 		if (_enabled) {
-#ifdef TDESKTOP_DISABLE_CRASH_REPORTS
-			confirmedPreviousCrash = confirmedPreviousCrash || QFileInfo(CrashMarkerPath()).size() > 0;
-#endif // TDESKTOP_DISABLE_CRASH_REPORTS
 			_queue = data.value(u"queue"_q).toArray();
 			auto previous = data.value(u"previous_exit"_q).toObject();
 			if (!previous.isEmpty()) {
-				previous.insert(u"kind"_q, confirmedPreviousCrash ? u"client_crash"_q : u"unclean_exit"_q);
+				previous.insert(u"kind"_q, realCrash ? u"client_crash"_q : u"unclean_exit"_q);
 				previous.insert(u"occurred_at"_q, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
 				append(previous);
 			}
@@ -148,6 +201,7 @@ public:
 			return;
 		}
 		stopTransport();
+		clearStartupWindow();
 		disarmCrashMarker();
 		_previousExit = QJsonObject();
 		persist();
@@ -212,7 +266,6 @@ public:
 			}
 			if (!persist()) {
 				stopTransport();
-				disarmCrashMarker();
 				_enabled = previousEnabled;
 				_queue = previousQueue;
 				_previousExit = previousExit;
@@ -222,26 +275,43 @@ public:
 			return true;
 		}
 		stopTransport();
-		disarmCrashMarker();
 		_queue = QJsonArray();
 		_previousExit = QJsonObject();
 		return persist();
 	}
 
 private:
+	void armStartupCrashGuard() {
+		QDir().mkpath(PluginsDirectory());
+		auto windowFile = QFile(StartupWindowPath());
+		if (windowFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			windowFile.write(QByteArray::number(QDateTime::currentSecsSinceEpoch()));
+		}
+		CrashMarker::Arm(CrashMarkerPath());
+		_startupWindowTimer = std::make_unique<QTimer>();
+		_startupWindowTimer->setSingleShot(true);
+		QObject::connect(_startupWindowTimer.get(), &QTimer::timeout, [] {
+			QFile::remove(StartupWindowPath());
+		});
+		_startupWindowTimer->start(kStartupCrashWindowMs);
+	}
+
+	void clearStartupWindow() {
+		if (_startupWindowTimer) {
+			_startupWindowTimer->stop();
+			_startupWindowTimer.reset();
+		}
+		QFile::remove(StartupWindowPath());
+	}
+
 	void beginSession() {
 		_previousExit = Event(u"unclean_exit"_q);
 		append(Event(u"app_started"_q));
-#ifdef TDESKTOP_DISABLE_CRASH_REPORTS
-		CrashMarker::Arm(CrashMarkerPath());
-#endif // TDESKTOP_DISABLE_CRASH_REPORTS
 	}
 
 	void disarmCrashMarker() {
-#ifdef TDESKTOP_DISABLE_CRASH_REPORTS
 		CrashMarker::Disarm();
 		QFile::remove(CrashMarkerPath());
-#endif // TDESKTOP_DISABLE_CRASH_REPORTS
 	}
 
 	void append(const QJsonObject &event) {
@@ -367,6 +437,7 @@ private:
 	bool _hostRunning = false;
 	QElapsedTimer _lastOpen;
 	std::unique_ptr<QTimer> _timer;
+	std::unique_ptr<QTimer> _startupWindowTimer;
 	std::unique_ptr<QNetworkAccessManager> _network;
 	QPointer<QNetworkReply> _reply;
 	int _retryMs = kFirstRetryMs;

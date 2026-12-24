@@ -372,17 +372,27 @@ private:
 			return false;
 		}
 
-		auto mtpIds = QVector<MTPint>();
-		mtpIds.reserve(items.size());
-		for (const auto &item : items) {
-			mtpIds.push_back(MTP_int(item->id));
+		const auto ranges = CollectForwardRanges(items);
+		auto mtpChunks = std::vector<QVector<MTPint>>();
+		mtpChunks.reserve(ranges.size());
+		for (const auto &range : ranges) {
+			if (range.items.empty() || range.items.front()->isSavedMusicItem()) {
+				return false;
+			}
+			auto ids = ForwardRangeIds(source, range);
+			if (!ids.isEmpty()) {
+				mtpChunks.push_back(std::move(ids));
+			}
+		}
+		if (mtpChunks.empty()) {
+			return false;
 		}
 
 		if (const auto loaded = target->data().peerLoaded(firstPeer->id)) {
 			if (const auto targetChannel = loaded->asChannel()) {
 				if (targetChannel->amIn()
 					|| !targetChannel->username().isEmpty()) {
-					sendNativeChannelForward(target, targetChannel, mtpIds);
+					sendNativeChannelForward(target, targetChannel, mtpChunks);
 					return true;
 				}
 			}
@@ -413,7 +423,7 @@ private:
 			}
 			const auto resolved = strongTarget->data().peerLoaded(resolvedId);
 			if (const auto targetChannel = resolved ? resolved->asChannel() : nullptr) {
-				self->sendNativeChannelForward(strongTarget, targetChannel, mtpIds);
+				self->sendNativeChannelForward(strongTarget, targetChannel, mtpChunks);
 			} else {
 				self->startCopyAndResend();
 			}
@@ -426,7 +436,7 @@ private:
 	void sendNativeChannelForward(
 			not_null<Main::Session*> target,
 			not_null<ChannelData*> fromChannel,
-			const QVector<MTPint> &mtpIds) {
+			const std::vector<QVector<MTPint>> &mtpChunks) {
 		auto resolvedTargets = std::vector<std::pair<not_null<Data::Thread*>, TargetRef>>();
 		resolvedTargets.reserve(_targets.size());
 		auto unresolvedCount = 0;
@@ -462,6 +472,11 @@ private:
 				? Flag::f_video_timestamp
 				: Flag(0));
 
+		auto totalItems = 0;
+		for (const auto &chunk : mtpChunks) {
+			totalItems += int(chunk.size());
+		}
+
 		struct NativeBatch {
 			int remaining = 0;
 			int failedCount = 0;
@@ -473,96 +488,139 @@ private:
 		batch->remaining = int(resolvedTargets.size());
 		batch->failedCount = unresolvedCount;
 		const auto self = shared_from_this();
+		const auto fromChannelId = fromChannel->id;
 
 		auto remainingStars = _options.starsApproved;
 		for (const auto &[thread, threadRef] : resolvedTargets) {
 			const auto peer = thread->peer();
-			const auto history = thread->owningHistory();
-			const auto topicRootId = thread->topicRootId();
-			const auto realTopMsgId = (topicRootId == Data::ForumTopic::kGeneralId)
-				? MsgId(0)
-				: topicRootId;
-			const auto sublistPeer = thread->maybeSublistPeer();
-
-			const auto starsPaid = std::min(
+			const auto targetStars = std::min(
 				remainingStars,
-				int(mtpIds.size()) * peer->starsPerMessageChecked());
-			remainingStars -= starsPaid;
+				totalItems * peer->starsPerMessageChecked());
+			remainingStars -= targetStars;
 
-			auto flags = commonFlags
-				| (ShouldSendSilent(peer, _options) ? Flag::f_silent : Flag(0))
-				| (_options.shortcutId
-					? Flag::f_quick_reply_shortcut
-					: Flag(0))
-				| (starsPaid ? Flag::f_allow_paid_stars : Flag(0))
-				| (realTopMsgId ? Flag::f_top_msg_id : Flag(0))
-				| (sublistPeer ? Flag::f_reply_to : Flag(0))
-				| (_options.suggest ? Flag::f_suggested_post : Flag(0))
-				| (_options.effectId ? Flag::f_effect : Flag(0));
+			struct TargetChunkState {
+				int remainingStars = 0;
+				Fn<void(size_t)> sendNext;
+			};
+			const auto targetState = std::make_shared<TargetChunkState>();
+			targetState->remainingStars = targetStars;
+			targetState->sendNext = [=](size_t chunkIndex) {
+				const auto finishTarget = [=](bool succeeded, bool fallback, const QString &hardError) {
+					targetState->sendNext = nullptr;
+					if (succeeded) {
+						batch->succeededTargets.push_back(threadRef);
+					} else if (fallback) {
+						batch->fallbackTargets.push_back(threadRef);
+					} else {
+						if (!hardError.isEmpty()) {
+							batch->hardError = hardError;
+						}
+						++batch->failedCount;
+					}
+					if (--batch->remaining == 0) {
+						self->finishNativeBatch(
+							std::move(batch->succeededTargets),
+							std::move(batch->fallbackTargets),
+							batch->failedCount,
+							batch->hardError);
+					}
+				};
 
-			auto randoms = QVector<MTPlong>(mtpIds.size());
-			for (auto &value : randoms) {
-				value = base::RandomValue<MTPlong>();
-			}
+				const auto strongTarget = self->_targetSession.get();
+				if (!strongTarget) {
+					finishTarget(false, false, QString());
+					return;
+				}
+				const auto currentFrom = strongTarget->data().peerLoaded(fromChannelId);
+				const auto currentFromChannel = currentFrom ? currentFrom->asChannel() : nullptr;
+				const auto currentThread = ResolveTarget(strongTarget, threadRef);
+				if (!currentFromChannel || !currentThread) {
+					finishTarget(false, chunkIndex == 0, QString());
+					return;
+				}
 
-			target->api().request(MTPmessages_ForwardMessages(
-				MTP_flags(flags),
-				fromChannel->input(),
-				MTP_vector<MTPint>(mtpIds),
-				MTP_vector<MTPlong>(randoms),
-				history->peer->input(),
-				MTP_int(realTopMsgId),
-				(sublistPeer
-					? MTP_inputReplyToMonoForum(sublistPeer->input())
-					: MTPInputReplyTo()),
-				MTP_int(_options.scheduled),
-				MTP_int(_options.scheduleRepeatPeriod),
-				MTP_inputPeerEmpty(),
-				Data::ShortcutIdToMTP(target, _options.shortcutId),
-				MTP_long(_options.effectId),
-				MTP_int(_videoTimestamp.value_or(0)),
-				MTP_long(starsPaid),
-				Api::SuggestToMTP(_options.suggest)
-			)).done([=](const MTPUpdates &updates) {
-				if (const auto strongTarget = self->_targetSession.get()) {
-					strongTarget->api().applyUpdates(updates);
-					if (!self->_comment.text.isEmpty()) {
-						if (const auto t = ResolveTarget(strongTarget, threadRef)) {
-							auto msg = Api::MessageToSend(
-								Api::SendAction(t, self->_options));
-							msg.textWithTags = self->_comment;
-							msg.action.clearDraft = false;
-							strongTarget->api().sendMessage(std::move(msg));
+				const auto &chunkIds = mtpChunks[chunkIndex];
+				const auto currentPeer = currentThread->peer();
+				const auto history = currentThread->owningHistory();
+				const auto topicRootId = currentThread->topicRootId();
+				const auto realTopMsgId = (topicRootId == Data::ForumTopic::kGeneralId)
+					? MsgId(0)
+					: topicRootId;
+				const auto sublistPeer = currentThread->maybeSublistPeer();
+
+				const auto starsPaid = std::min(
+					targetState->remainingStars,
+					int(chunkIds.size()) * currentPeer->starsPerMessageChecked());
+				targetState->remainingStars -= starsPaid;
+
+				auto flags = commonFlags
+					| (ShouldSendSilent(currentPeer, self->_options) ? Flag::f_silent : Flag(0))
+					| (self->_options.shortcutId
+						? Flag::f_quick_reply_shortcut
+						: Flag(0))
+					| (starsPaid ? Flag::f_allow_paid_stars : Flag(0))
+					| (realTopMsgId ? Flag::f_top_msg_id : Flag(0))
+					| (sublistPeer ? Flag::f_reply_to : Flag(0))
+					| (self->_options.suggest ? Flag::f_suggested_post : Flag(0))
+					| (self->_options.effectId ? Flag::f_effect : Flag(0));
+
+				auto randoms = QVector<MTPlong>(chunkIds.size());
+				for (auto &value : randoms) {
+					value = base::RandomValue<MTPlong>();
+				}
+
+				strongTarget->api().request(MTPmessages_ForwardMessages(
+					MTP_flags(flags),
+					currentFromChannel->input(),
+					MTP_vector<MTPint>(chunkIds),
+					MTP_vector<MTPlong>(randoms),
+					history->peer->input(),
+					MTP_int(realTopMsgId),
+					(sublistPeer
+						? MTP_inputReplyToMonoForum(sublistPeer->input())
+						: MTPInputReplyTo()),
+					MTP_int(self->_options.scheduled),
+					MTP_int(self->_options.scheduleRepeatPeriod),
+					MTP_inputPeerEmpty(),
+					Data::ShortcutIdToMTP(strongTarget, self->_options.shortcutId),
+					MTP_long(self->_options.effectId),
+					MTP_int(self->_videoTimestamp.value_or(0)),
+					MTP_long(starsPaid),
+					Api::SuggestToMTP(self->_options.suggest)
+				)).done([=](const MTPUpdates &updates) {
+					if (const auto activeTarget = self->_targetSession.get()) {
+						activeTarget->api().applyUpdates(updates);
+					}
+					if (chunkIndex + 1 < mtpChunks.size()) {
+						targetState->sendNext(chunkIndex + 1);
+						return;
+					}
+					if (const auto activeTarget = self->_targetSession.get()) {
+						if (!self->_comment.text.isEmpty()) {
+							if (const auto t = ResolveTarget(activeTarget, threadRef)) {
+								auto msg = Api::MessageToSend(
+									Api::SendAction(t, self->_options));
+								msg.textWithTags = self->_comment;
+								msg.action.clearDraft = false;
+								activeTarget->api().sendMessage(std::move(msg));
+							}
 						}
 					}
-				}
-				batch->succeededTargets.push_back(threadRef);
-				if (--batch->remaining == 0) {
-					self->finishNativeBatch(
-						std::move(batch->succeededTargets),
-						std::move(batch->fallbackTargets),
-						batch->failedCount,
-						batch->hardError);
-				}
-			}).fail([=](const MTP::Error &error) {
-				const auto type = error.type();
-				if (type.startsWith(u"ALLOW_PAYMENT_REQUIRED_"_q)
-					|| type == u"CHAT_WRITE_FORBIDDEN"_q
-					|| type.startsWith(u"SLOWMODE_WAIT_"_q)
-					|| type == u"USER_IS_BLOCKED"_q) {
-					batch->hardError = type;
-					++batch->failedCount;
-				} else {
-					batch->fallbackTargets.push_back(threadRef);
-				}
-				if (--batch->remaining == 0) {
-					self->finishNativeBatch(
-						std::move(batch->succeededTargets),
-						std::move(batch->fallbackTargets),
-						batch->failedCount,
-						batch->hardError);
-				}
-			}).send();
+					finishTarget(true, false, QString());
+				}).fail([=](const MTP::Error &error) {
+					const auto type = error.type();
+					const auto isHardError = type.startsWith(u"ALLOW_PAYMENT_REQUIRED_"_q)
+						|| type == u"CHAT_WRITE_FORBIDDEN"_q
+						|| type.startsWith(u"SLOWMODE_WAIT_"_q)
+						|| type == u"USER_IS_BLOCKED"_q;
+					if (isHardError || chunkIndex > 0) {
+						finishTarget(false, false, type);
+					} else {
+						finishTarget(false, true, QString());
+					}
+				}).send();
+			};
+			targetState->sendNext(0);
 		}
 	}
 

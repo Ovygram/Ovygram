@@ -71,12 +71,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 
 #ifdef OVYGRAM_ENABLED
+#include "core/plugin_runtime.h"
 #include "ovygram/auto_update.h"
 #include "ovygram/auto_update_view.h"
 #include "ovygram/i18n_rpl.h"
+#include "ovygram/plugin_list_view.h"
 #include "ovygram/protected_ui.h"
 #include "ovygram/telemetry.h"
 #include "ovygram/telemetry_view.h"
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #endif // OVYGRAM_ENABLED
 
 #ifdef Q_OS_MACOS
@@ -1407,6 +1411,38 @@ void BuildExportSection(SectionBuilder &builder) {
 }
 
 #ifdef OVYGRAM_ENABLED
+[[nodiscard]] bool PluginAutoSafeModeEnabled() {
+	if (const auto runtime = Core::App().pluginRuntime()) {
+		try {
+			const auto response = runtime->dispatch(
+				QJsonDocument(QJsonObject{
+					{ u"action"_q, u"snapshot"_q },
+				}).toJson(QJsonDocument::Compact).toStdString());
+			const auto result = QJsonDocument::fromJson(
+				QByteArray::fromStdString(response)).object()
+				.value(u"result"_q).toObject();
+			if (result.contains(u"auto_safe_mode"_q)) {
+				return result.value(u"auto_safe_mode"_q).toBool(true);
+			}
+		} catch (...) {
+		}
+	}
+	return true;
+}
+
+void SetPluginAutoSafeModeEnabled(bool enabled) {
+	if (const auto runtime = Core::App().pluginRuntime()) {
+		try {
+			(void)runtime->dispatch(
+				QJsonDocument(QJsonObject{
+					{ u"action"_q, u"set_auto_safe_mode"_q },
+					{ u"enabled"_q, enabled },
+				}).toJson(QJsonDocument::Compact).toStdString());
+		} catch (...) {
+		}
+	}
+}
+
 void BuildDiagnosticsSection(SectionBuilder &builder) {
 	builder.addDivider();
 	builder.addSkip();
@@ -1414,7 +1450,9 @@ void BuildDiagnosticsSection(SectionBuilder &builder) {
 		.id = u"advanced/diagnostics"_q,
 		.title = Ovygram::TrValue(u"Diagnostics"_q, u"Диагностика"_q),
 		.keywords = { u"diagnostics"_q, u"telemetry"_q, u"installation id"_q,
-			u"диагностика"_q, u"телеметрия"_q, u"id установки"_q },
+			u"safe mode"_q, u"plugins"_q,
+			u"диагностика"_q, u"телеметрия"_q, u"id установки"_q,
+			u"безопасный режим"_q, u"плагины"_q },
 	});
 	if (const auto container = builder.container()) {
 		const auto controller = builder.controller();
@@ -1429,6 +1467,11 @@ void BuildDiagnosticsSection(SectionBuilder &builder) {
 					Ovygram::Telemetry::BuildSupportBox(box, Ovygram::Telemetry::SupportDetails());
 				}));
 			});
+		Ui::AddSkip(container);
+		Ovygram::AddPluginAutoSafeModeToggle(
+			container,
+			PluginAutoSafeModeEnabled(),
+			SetPluginAutoSafeModeEnabled);
 	}
 }
 #endif // OVYGRAM_ENABLED

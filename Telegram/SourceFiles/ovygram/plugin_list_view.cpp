@@ -1,9 +1,11 @@
 #include "ovygram/plugin_list_view.h"
 #include "ovygram/i18n.h"
+#include "ovygram/i18n_rpl.h"
 #include "ovygram/plugin_trust_badge.h"
 #include "styles/style_layers.h"
 #include "styles/style_plugin_management.h"
 #include "ui/effects/animation_value.h"
+#include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -470,6 +472,57 @@ void AddPluginRecoveryNotice(
 		header->update();
 		card->update();
 	}, card->lifetime());
+}
+
+void AddPluginAutoSafeModeToggle(
+		not_null<Ui::VerticalLayout*> layout,
+		bool enabled,
+		Fn<void(bool)> changed) {
+	const auto button = layout->add(object_ptr<Ui::SettingsButton>(
+		layout,
+		TrValue(u"Auto plugin safe mode"_q, u"Авто безопасный режим плагинов"_q),
+		st::settingsPluginSettingRow));
+	button->setAllowTextLines(2);
+	button->toggleOn(rpl::single(enabled));
+	button->toggledChanges() | rpl::on_next([callback = std::move(changed)](bool value) {
+		if (callback) {
+			callback(value);
+		}
+	}, button->lifetime());
+	const auto hint = layout->add(object_ptr<Ui::FlatLabel>(
+		layout,
+		TrValue(
+			u"When off, safe mode activates only on a crash within 15 seconds of startup or after 4 crashes in a row."_q,
+			u"Если выключить, безопасный режим включается только при падении в первые 15 секунд после запуска или после 4 падений подряд."_q),
+		st::settingsPluginCardMeta),
+		st::settingsPluginTextMargin,
+		style::al_justify);
+	UseSecondaryText(hint);
+}
+
+void BuildSafeModeStartupBox(
+		not_null<Ui::GenericBox*> box,
+		Fn<void()> openPlugins) {
+	box->setTitle(TrValue(
+		u"Safe mode is enabled"_q,
+		u"Включён безопасный режим"_q));
+	box->addRow(object_ptr<Ui::FlatLabel>(
+		box,
+		TrValue(
+			u"Plugins are paused after an unexpected crash. Click \"Disable\" to open Plugins and resume them."_q,
+			u"Запуск плагинов приостановлен после аварийного завершения. Нажмите «Отключить», чтобы перейти в раздел плагинов."_q),
+		st::boxLabel));
+	box->addButton(
+		TrValue(u"Disable"_q, u"Отключить"_q),
+		[box, callback = std::move(openPlugins)] {
+			box->closeBox();
+			if (callback) {
+				callback();
+			}
+		});
+	box->addButton(
+		TrValue(u"Close"_q, u"Закрыть"_q),
+		[box] { box->closeBox(); });
 }
 
 not_null<Ui::RoundButton*> AddPluginListActions(

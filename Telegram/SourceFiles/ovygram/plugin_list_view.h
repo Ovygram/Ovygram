@@ -7,6 +7,7 @@
 #include <rpl/producer.h>
 
 namespace Ui {
+class GenericBox;
 class InputField;
 class RoundButton;
 class VerticalLayout;
@@ -23,6 +24,13 @@ void AddPluginListNotice(
 void AddPluginRecoveryNotice(
 	not_null<Ui::VerticalLayout*> layout,
 	Fn<void()> resume);
+void AddPluginAutoSafeModeToggle(
+	not_null<Ui::VerticalLayout*> layout,
+	bool enabled,
+	Fn<void(bool)> changed);
+void BuildSafeModeStartupBox(
+	not_null<Ui::GenericBox*> box,
+	Fn<void()> openPlugins);
 not_null<Ui::RoundButton*> AddPluginListActions(
 	not_null<Ui::VerticalLayout*> layout,
 	Fn<void()> import,

@@ -88,6 +88,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
+constexpr auto kMaxMusicSelectedItems = 100;
+
 constexpr auto kSearchRequestDelay = crl::time(400);
 constexpr auto kFirstLimit = 10;
 
@@ -297,7 +299,7 @@ private:
 	QString _nextOffset;
 	mtpRequestId _resolveRequestId = 0;
 	mtpRequestId _requestId = 0;
-	int _selectedLimit = MaxSelectedItems;
+	int _selectedLimit = kMaxMusicSelectedItems;
 	int _titleHeight = 0;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
@@ -1702,9 +1704,9 @@ void MusicAttachBox(
 	}));
 	for (const auto section : { savedMusic, yourChats }) {
 		section->list()->setSelectOnClick(true);
-		section->list()->setSelectedLimit(MaxSelectedItems);
+		section->list()->setSelectedLimit(kMaxMusicSelectedItems);
 	}
-	globalSearch->setSelectedLimit(MaxSelectedItems);
+	globalSearch->setSelectedLimit(kMaxMusicSelectedItems);
 
 	struct ViewportAnchor {
 		enum class Kind : uchar {
@@ -1918,7 +1920,7 @@ void MusicAttachBox(
 			state->globalSelection);
 		const auto remaining = std::max(
 			0,
-			MaxSelectedItems - int(state->selection.size()));
+			kMaxMusicSelectedItems - int(state->selection.size()));
 		savedMusic->list()->setSelectedLimit(
 			int(state->savedSelection.list.size()) + remaining);
 		yourChats->list()->setSelectedLimit(

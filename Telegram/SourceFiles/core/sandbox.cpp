@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 
 #ifdef OVYGRAM_ENABLED
+#include "core/plugin_runtime.h"
 #include "ovygram/telemetry.h"
 #endif // OVYGRAM_ENABLED
 
@@ -211,6 +212,19 @@ int Sandbox::start() {
 	// and https://github.com/telegramdesktop/tdesktop/issues/5022
 	connect(this, &QGuiApplication::saveStateRequest, [](auto &manager) {
 		manager.setRestartHint(QSessionManager::RestartNever);
+	});
+	connect(this, &QGuiApplication::commitDataRequest, [](auto &manager) {
+		manager.setRestartHint(QSessionManager::RestartNever);
+#ifdef OVYGRAM_ENABLED
+		if (IsAppLaunched()) {
+			if (const auto runtime = App().pluginRuntime()) {
+				try {
+					(void)runtime->dispatch(R"({"action":"begin_shutdown"})");
+				} catch (...) {
+				}
+			}
+		}
+#endif // OVYGRAM_ENABLED
 	});
 
 	LOG(("Connecting local socket to %1...").arg(_localServerName));

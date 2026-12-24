@@ -4303,14 +4303,18 @@ base::weak_qptr<Ui::BoxContent> ShowSendNowMessagesBox(
 					MTP_int(session->scheduledMessages().lookupId(item)));
 			}
 		}
-		session->api().request(MTPmessages_SendScheduledMessages(
-			history->peer->input(),
-			MTP_vector<MTPint>(ids)
-		)).done([=](const MTPUpdates &result) {
-			session->api().applyUpdates(result);
-		}).fail([=](const MTP::Error &error) {
-			session->api().sendMessageFail(error, history->peer);
-		}).send();
+		constexpr auto kMaxSendScheduledBatch = 100;
+		for (auto offset = 0; offset < ids.size(); offset += kMaxSendScheduledBatch) {
+			const auto batchIds = ids.mid(offset, kMaxSendScheduledBatch);
+			session->api().request(MTPmessages_SendScheduledMessages(
+				history->peer->input(),
+				MTP_vector<MTPint>(batchIds)
+			)).done([=](const MTPUpdates &result) {
+				session->api().applyUpdates(result);
+			}).fail([=](const MTP::Error &error) {
+				session->api().sendMessageFail(error, history->peer);
+			}).send();
+		}
 		if (callback) {
 			callback();
 		}

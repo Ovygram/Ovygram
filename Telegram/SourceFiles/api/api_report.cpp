@@ -108,6 +108,10 @@ auto CreateReportMessagesOrStoriesCallback(
 		for (const auto &story : reportInput.stories) {
 			apiIds.push_back(MTP_int(story));
 		}
+		constexpr auto kMaxReportBatch = 100;
+		if (apiIds.size() > kMaxReportBatch) {
+			apiIds.resize(kMaxReportBatch);
+		}
 
 		const auto received = [=](
 				const MTPReportResult &result,

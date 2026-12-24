@@ -33,7 +33,9 @@ from ovygram_commands import Engine
 from ovygram_deps import Dependencies, normalize_all
 from ovygram_distribution import Distribution
 from ovygram_helpers import Helpers, PROXY_ROUTES
-from ovygram_hosts import HostError, LocalHost, PluginError, ProcessHost
+from ovygram_hosts import (
+    HostError, LocalHost, PluginError, ProcessHost, is_windows_shutting_down,
+)
 from ovygram_i18n import get_base_language, get_language, set_language as _set_i18n_language, tr, ui_language
 from ovygram_registry import TRUSTED, protected_author
 from ovygram_package import (MAX_PACKAGE, MAX_SOURCE, SDK_VERSION, archive_path, read_source,
@@ -313,8 +315,11 @@ class Manager:
         self.packages.mkdir(exist_ok=True)
         self.state = self.root / "state.json"
         self.marker = self.root / "running"
+        self.startup_crash_marker = self.root / "startup_crash"
+        self.crash_streak_marker = self.root / "crash_streak"
         self.disabled = disabled
-        self.recovery = self.marker.exists()
+        self.auto_safe_mode = True
+        self.recovery = False
         self.restart_required = False
         self.owner = threading.get_ident()
         self._state_lock = threading.RLock()
@@ -348,6 +353,14 @@ class Manager:
         self.helpers = Helpers(self)
         self.dependencies = Dependencies(self.root, self.python_dir, activate=self.dependencies_path)
         self.records = self.read_state()
+        if self.auto_safe_mode:
+            self.recovery = self.marker.exists() or self.startup_crash_marker.exists()
+        else:
+            self.recovery = self.startup_crash_marker.exists()
+            try:
+                self.marker.unlink(missing_ok=True)
+            except OSError:
+                pass
         self.distribution = Distribution(self, registry)
         self.recover_updates()
         if not defer_start:
@@ -613,9 +626,10 @@ class Manager:
         if self.sender is None:
             self.notify({"id": uuid.uuid4().hex, "method": "telemetry.host_failed"})
 
-    def host_exited(self, reason):
+    def host_exited(self, reason, *, os_shutdown=False):
         """The host process died or was stopped; on the main thread."""
         self._cancel_marker_timer()
+        shutting_down = bool(os_shutdown or is_windows_shutting_down())
         with self._state_lock:
             affected = set(self._loaded)
             if self.loading is not None:
@@ -623,7 +637,7 @@ class Manager:
             for installation_id in sorted(affected):
                 self.errors[installation_id] = reason
             self._loaded.clear()
-            if not self.closing:
+            if not self.closing and not shutting_down and self.auto_safe_mode:
                 self.recovery = True
                 try:
                     self.marker.write_text(",".join(sorted(affected)) or "recovery", encoding="utf-8")
@@ -636,7 +650,7 @@ class Manager:
             self.helpers.stop(owner)
         self.commands.clear()
         self.hook_mask = 0
-        if not self.closing:
+        if not self.closing and not shutting_down:
             self.logger.error("%s", reason)
             self.host_failed()
 
@@ -654,6 +668,8 @@ class Manager:
             raise ValueError(tr("Plugin state file is corrupted.", "Повреждён файл состояния плагинов."))
         self.distribution_state = state.get("distribution", {})
         self.pending_updates = state.get("pending_updates", {})
+        auto_safe = state.get("auto_safe_mode", True)
+        self.auto_safe_mode = bool(auto_safe) if isinstance(auto_safe, bool) else True
         routes = state.get("proxy_routes", {})
         if isinstance(routes, dict):
             self.proxy_routes = {route: owner for route, owner in routes.items()
@@ -729,7 +745,7 @@ class Manager:
     def save(self):
         text = json.dumps({"version": STATE_VERSION, "installations": self.records,
                            "distribution": self.distribution_state, "pending_updates": self.pending_updates,
-                           "proxy_routes": self.proxy_routes},
+                           "proxy_routes": self.proxy_routes, "auto_safe_mode": self.auto_safe_mode},
                           ensure_ascii=False, allow_nan=False, indent=2)
         temporary = self.state.with_suffix(".tmp")
         with temporary.open("w", encoding="utf-8") as stream:
@@ -865,7 +881,8 @@ class Manager:
         version = record["current"]
         namespace = "_ovygram_" + version["directory"]
         self._cancel_marker_timer()
-        self.marker.write_text(installation_id, encoding="utf-8")
+        if self.auto_safe_mode:
+            self.marker.write_text(installation_id, encoding="utf-8")
         succeeded = False
         try:
             if version.get("blocked") or self.distribution.registry.cached(version)["status"] == "blocked":
@@ -938,13 +955,14 @@ class Manager:
         finally:
             with self._state_lock:
                 self.loading = None
-            if succeeded:
-                self._schedule_marker_clear()
-            elif not (self.recovery or self.disabled or self.closing):
-                if self._loaded:
+            if self.auto_safe_mode:
+                if succeeded:
                     self._schedule_marker_clear()
-                else:
-                    self.marker.unlink(missing_ok=True)
+                elif not (self.recovery or self.disabled or self.closing):
+                    if self._loaded:
+                        self._schedule_marker_clear()
+                    else:
+                        self.marker.unlink(missing_ok=True)
 
     def unload(self, installation_id):
         for key in tuple(self._settings_option_requests):
@@ -1345,14 +1363,50 @@ class Manager:
         if not self.recovery:
             return
         self.recovery = False
+        try:
+            self.startup_crash_marker.unlink(missing_ok=True)
+            self.crash_streak_marker.unlink(missing_ok=True)
+        except OSError as error:
+            self.logger.warning("Failed to clear startup crash marker: %s", error)
         self.load_enabled()
         with self._state_lock:
-            if (not self._loaded and self.loading is None
+            if ((not self._loaded or not self.auto_safe_mode) and self.loading is None
                     and not (self.recovery or self.disabled or self.closing)):
                 try:
                     self.marker.unlink(missing_ok=True)
                 except OSError as error:
                     self.logger.warning("Failed to clear plugin start marker: %s", error)
+
+    def set_auto_safe_mode(self, enabled):
+        value = bool(enabled)
+        if self.auto_safe_mode == value:
+            return self.auto_safe_mode
+        previous = self.auto_safe_mode
+        self.auto_safe_mode = value
+        try:
+            self.save()
+        except BaseException:
+            self.auto_safe_mode = previous
+            raise
+        if not value:
+            self._cancel_marker_timer()
+            if not self.recovery:
+                try:
+                    self.marker.unlink(missing_ok=True)
+                except OSError as error:
+                    self.logger.warning("Failed to clear plugin start marker: %s", error)
+        return self.auto_safe_mode
+
+    def begin_shutdown(self):
+        with self._state_lock:
+            self.closing = True
+        self._cancel_marker_timer()
+        if not (self.recovery or self.disabled):
+            try:
+                self.marker.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return True
 
     @staticmethod
     def account_key(account_id):
@@ -1548,6 +1602,7 @@ class Manager:
             "sdk_version": SDK_VERSION,
             "disabled": self.disabled,
             "recovery": self.recovery,
+            "auto_safe_mode": self.auto_safe_mode,
             "restart_required": self.restart_required,
             "log_path": str(self.root / "plugins.log"),
             "dependencies": dependencies,
@@ -1598,7 +1653,10 @@ class Manager:
             "snapshot": self.snapshot, "inspect": self.inspect, "install": self.install,
             "enable": self.enable,
             "disable": self.disable, "rollback": self.rollback, "remove": self.remove,
-            "resume": self.resume, "settings": self.settings, "save_settings": self.save_settings,
+            "resume": self.resume,
+            "set_auto_safe_mode": self.set_auto_safe_mode,
+            "begin_shutdown": self.begin_shutdown,
+            "settings": self.settings, "save_settings": self.save_settings,
             "settings_opened": self.settings_opened,
             "reset_settings": self.reset_settings,
             "settings_action": self.settings_action, "save_setting_field": self.save_setting_field,
@@ -1697,6 +1755,7 @@ class Manager:
         # next start still asks before loading plugins.
         if not (self.recovery or self.disabled):
             self.marker.unlink(missing_ok=True)
+            self.startup_crash_marker.unlink(missing_ok=True)
         self.log_handler.close()
 
     def poll_distribution(self):

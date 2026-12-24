@@ -666,6 +666,16 @@ public:
 		} else if (_scenario.startsWith(u"install-"_q)) {
 			showInstaller(InstallInfo(_scenario));
 			finishSoon();
+		} else if (_scenario == u"safe-mode-startup"_q) {
+			_listPlugins = SamplePluginList();
+			_listRecovery = true;
+			_listLaunchBlocked = true;
+			_layers.showBox(Box([this](not_null<Ui::GenericBox*> box) {
+				Ovygram::BuildSafeModeStartupBox(box, [this] {
+					QTimer::singleShot(0, this, [this] { showPluginList(); });
+				});
+			}), Ui::LayerOption::KeepOther, anim::type::instant);
+			finishSoon();
 		} else if (_scenario.startsWith(u"list-"_q)) {
 			_listPlugins = SamplePluginList();
 			if (_scenario == u"list-recovery"_q) {
@@ -1263,6 +1273,10 @@ private:
 					).arg(SampleInstallationId));
 				}), Ui::LayerOption::KeepOther, anim::type::instant);
 			});
+		Ui::AddSkip(layer->content());
+		Ovygram::AddPluginAutoSafeModeToggle(layer->content(), _listAutoSafeMode, [this](bool enabled) {
+			_listAutoSafeMode = enabled;
+		});
 		_layers.showSpecialLayer(std::move(layer), anim::type::instant);
 	}
 
@@ -1295,6 +1309,7 @@ private:
 	rpl::variable<QString> _listNotice;
 	bool _listLaunchBlocked = false;
 	bool _listRecovery = false;
+	bool _listAutoSafeMode = true;
 	QJsonObject _plugin;
 	QJsonArray _fields;
 	QString _installChoice;
@@ -3115,6 +3130,11 @@ void Preview::verify() {
 		Check(!_telemetryEnabled, "Diagnostics toggle did not disable telemetry.");
 		Click(this, toggle);
 		Check(_telemetryEnabled, "Diagnostics toggle did not re-enable telemetry.");
+		const auto autoSafe = Ovygram::Tr(u"Auto plugin safe mode", u"Авто безопасный режим плагинов");
+		Click(this, autoSafe);
+		Check(!_listAutoSafeMode, "Toggling auto plugin safe mode off did not update state.");
+		Click(this, autoSafe);
+		Check(_listAutoSafeMode, "Toggling auto plugin safe mode on did not restore state.");
 		Click(this, Ovygram::Tr(u"Copy installation ID", u"Скопировать ID установки"));
 		Check(QGuiApplication::clipboard()->text() == SampleInstallationId, "Installation ID was not copied.");
 		Click(this, Ovygram::Tr(u"Copy details for support", u"Скопировать сведения для поддержки"));
@@ -3233,6 +3253,17 @@ void Preview::verify() {
 			"Plugin details did not open.");
 		Click(_details, Ovygram::Tr(u"Back", u"Назад"));
 		Check(_list && ByName(_list, first), "Back did not return to the plugin list.");
+	} else if (_scenario == u"safe-mode-startup"_q) {
+		const auto top = const_cast<Ui::LayerWidget*>(_layers.topShownLayer());
+		const auto disable = Ovygram::Tr(u"Disable", u"Отключить");
+		Check(top && ByName(top, Ovygram::Tr(u"Safe mode is enabled", u"Включён безопасный режим"))
+			&& ByName(top, disable),
+			"Safe mode startup notice or Disable button is missing.");
+		Click(top, disable);
+		_layers.finishAnimating();
+		QApplication::processEvents();
+		Check(_list && ByName(_list, Ovygram::Tr(u"Resume plugins", u"Возобновить запуск плагинов")),
+			"Clicking Disable did not redirect to the Plugins menu.");
 	} else if (_scenario == u"list-recovery"_q) {
 		const auto first = Ovygram::Tr(u"VLESS · Subscriptions (Windows)", u"VLESS · Подписки (Windows)");
 		const auto wiki = Ovygram::Tr(u"What is this? (Wikipedia)", u"Что это? (Википедия)");
@@ -3333,7 +3364,7 @@ int main(int argc, char **argv) {
 	parser.setApplicationDescription(u"Open Ovygram UI with a temporary profile and sample data."_q);
 	parser.addHelpOption();
 	parser.addOptions({
-		{ u"scenario"_q, u"list-before, list-after, list-recovery, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, forward-accounts, forward-accounts-many, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
+		{ u"scenario"_q, u"list-before, list-after, list-recovery, safe-mode-startup, details, stopped, long, install-new, install-update, install-multiple, install-long, proxies, removal, update-channel, update-channel-ready, forward-accounts, forward-accounts-many, diagnostics, plugin-main-menu, plugin-main-menu-long, plugin-message-menu, profile-info-user, profile-info-group, profile-info-channel, message-info, message-info-protected, message-info-video, message-info-voice, stacked-drafts, stacked-drafts-menu."_q,
 			u"name"_q, u"details"_q },
 		{ u"lang"_q, u"Ovygram UI language code (e.g. en, ru, de)."_q, u"code"_q, u"en"_q },
 		{ u"palette"_q, u"Apply a plain Telegram color palette."_q, u"file"_q },
@@ -3354,7 +3385,7 @@ int main(int argc, char **argv) {
 		const auto scenario = parser.value(u"scenario"_q);
 		const auto plugin = parser.value(u"plugin-file"_q);
 		Ovygram::I18n::SetLanguage(parser.value(u"lang"_q));
-		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"list-recovery"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
+		Check(QStringList{ u"list-before"_q, u"list-after"_q, u"list-recovery"_q, u"safe-mode-startup"_q, u"details"_q, u"stopped"_q, u"long"_q, u"install-new"_q, u"install-update"_q,
 			u"install-multiple"_q, u"install-long"_q, u"proxies"_q, u"removal"_q, u"update-channel"_q, u"update-channel-ready"_q,
 			u"forward-accounts"_q, u"forward-accounts-many"_q,
 			u"diagnostics"_q, u"plugin-main-menu"_q, u"plugin-main-menu-long"_q, u"plugin-message-menu"_q,

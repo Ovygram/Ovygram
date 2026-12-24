@@ -27,6 +27,6 @@ constexpr auto AppVersionStr = "7.5.4";
 // Ovygram's own version, shown as "<Ovygram>-<Telegram>". AppVersion and
 // AppVersionStr stay the Telegram base: the server, changelogs and the
 // upstream version scripts rely on them.
-constexpr auto OvygramVersionStr = "0.2.3";
+constexpr auto OvygramVersionStr = "0.2.4";
 constexpr auto AppBetaVersion = false;
 constexpr auto AppAlphaVersion = TDESKTOP_ALPHA_VERSION;

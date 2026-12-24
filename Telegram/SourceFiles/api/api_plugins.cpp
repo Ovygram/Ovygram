@@ -7,7 +7,9 @@
 #include "ovygram/telemetry.h"
 #include "webview/webview_embed.h"
 #include "ovygram/plugin_install.h"
+#include "ovygram/plugin_list_view.h"
 #include "ovygram/plugin_updates.h"
+#include "settings/sections/settings_plugins.h"
 
 #include "api/api_text_entities.h"
 #include "window/themes/window_theme.h"
@@ -411,6 +413,40 @@ PluginClient::PluginClient(not_null<Core::PluginRuntime*> runtime)
 		}
 	});
 	registryTimer->start(1000);
+	try {
+		const auto snapshot = dispatch({ { u"action"_q, u"snapshot"_q } }).toObject();
+		if (snapshot.value(u"recovery"_q).toBool()
+			&& !snapshot.value(u"disabled"_q).toBool()
+			&& !snapshot.value(u"restart_required"_q).toBool()) {
+			const auto promptTimer = new QTimer(this);
+			connect(promptTimer, &QTimer::timeout, this, [=] {
+				if (Core::App().passcodeLocked()
+					|| Core::App().screenIsLocked()
+					|| Ovygram::InstallationUiActive()) {
+					return;
+				}
+				const auto window = Core::App().activeWindow();
+				const auto controller = window ? window->sessionController() : nullptr;
+				if (!controller) {
+					return;
+				}
+				promptTimer->stop();
+				promptTimer->deleteLater();
+				const auto weak = base::make_weak(controller);
+				controller->show(Box([weak](not_null<Ui::GenericBox*> box) {
+					Ovygram::ProtectSurface(box);
+					Ovygram::BuildSafeModeStartupBox(box, [weak] {
+						if (const auto current = weak.get()) {
+							current->showSettings(::Settings::PluginsId());
+						}
+					});
+				}));
+			});
+			promptTimer->start(250);
+		}
+	} catch (const std::exception &error) {
+		LOG(("Ovygram startup recovery check: %1").arg(QString::fromUtf8(error.what())));
+	}
 }
 
 PluginClient::~PluginClient() {

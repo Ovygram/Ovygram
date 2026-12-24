@@ -10,7 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings.h"
 
 enum {
+#ifdef OVYGRAM_ENABLED
+	MaxSelectedItems = 10000,
+#else // OVYGRAM_ENABLED
 	MaxSelectedItems = 100,
+#endif // OVYGRAM_ENABLED
 
 	LocalEncryptIterCount = 4000, // key derivation iteration count
 	LocalEncryptNoPwdIterCount = 4, // key derivation iteration count without pwd (not secure anyway)
